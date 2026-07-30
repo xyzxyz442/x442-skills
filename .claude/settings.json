@@ -1,12 +1,14 @@
 {
-  "enabledMcpjsonServers": ["code-review-graph"],
+  "enabledMcpjsonServers": [
+    "code-review-graph"
+  ],
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.agents/handoff/scripts/hooks.sh\" --kind sessionstart --tool claude"
+            "command": "HANDOFF_REPO=x442-skills HANDOFF_HDPATH=../acme/src/.agents/handoff HANDOFF_GROUP=acme-group-a bash \"$CLAUDE_PROJECT_DIR/../acme/src/.agents/handoff/scripts/hooks.sh\" --kind sessionstart --tool claude"
           }
         ]
       }
@@ -16,32 +18,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.agents/handoff/scripts/hooks.sh\" --kind posttool-edit --tool claude"
+            "command": "HANDOFF_REPO=x442-skills HANDOFF_HDPATH=../acme/src/.agents/handoff HANDOFF_GROUP=acme-group-a bash \"$CLAUDE_PROJECT_DIR/../acme/src/.agents/handoff/scripts/hooks.sh\" --kind posttool-edit --tool claude"
           }
         ],
         "matcher": "Edit|Write|MultiEdit"
       }
-    ],
-    "PreToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.agents/handoff/scripts/hooks.sh\" --kind pretool-edit --tool claude"
-          }
-        ],
-        "matcher": "Edit|Write|MultiEdit"
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.agents/handoff/scripts/hooks.sh\" --kind stop --tool claude"
-          }
-        ]
-      }
+    ]
+  },
+  "permissions": {
+    "additionalDirectories": [
+      "../acme/src/.agents/handoff"
     ]
   }
 }

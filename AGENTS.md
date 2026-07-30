@@ -210,3 +210,38 @@ not "the doc says resolved" — it requires `--verified-by`. `blocked` requires 
 Full protocol: [.agents/handoff/README.md](.agents/handoff/README.md).
 
 <!-- handoff:end -->
+
+<!-- cross-repo-handoff:begin (managed by register-cross-repo-handoff — do not edit between markers) -->
+
+## Cross-repo handoff coordination
+
+This repo coordinates handoffs with its peers on a **shared board** at `../acme/src/.agents/handoff`, in the
+`acme-group-a` section (layout: `subfolder`). Claim before you work; release when you stop — the same
+protocol as a single-repo board, but the board is shared and sub-indexed by group.
+
+Peers in the `acme-group-a` group:
+
+| Repo | Acts-next name (`audience:`) | What lives there |
+| ---- | --------------------------- | ---------------- |
+| `acme-etl-a` | `acme-svc-a` | acme-sys postpaid data usage ETL |
+| `acme-etl-b` | `acme-svc-b` | acme-sys prepaid voice usage ETL |
+| `acme-group-b` | `acme-svc-c` | acme-group-b — Kafka consumer writing event payloads to NAS/Blob |
+| `x442-skills` ← this repo | `x442-skills` | agent skills — owns the porting/migration handoffs |
+
+**Peers you can hand off to: `acme-svc-a`, `acme-svc-b`, `acme-svc-c`.** File a handoff for another repo with its acts-next name:
+
+```text
+../acme/src/.agents/handoff/handoff new <id> --title "..." --audience <peer> --severity low|medium|high
+../acme/src/.agents/handoff/handoff list      # shows only the acme-group-a section
+../acme/src/.agents/handoff/handoff claim <id> "what you're doing"
+```
+
+Your session board and the edit gate are scoped to the `acme-group-a` section, so you only see and
+lease this group's handoffs; other groups on the board are isolated. Do not edit a doc you do not
+hold the lease for. Handoff docs are committed to git history — never paste secrets, keys, or PII.
+
+Scope comes from the `.handoff-repos.json` cascade (user → workspace → subdirectory, nearest wins).
+After editing it, re-run `sync-cross-repo-handoff.sh` so this block, the board wiring, and the
+sub-indexes agree.
+
+<!-- cross-repo-handoff:end -->
