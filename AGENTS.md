@@ -225,10 +225,9 @@ Peers in the `acme-group-a` group:
 | ---- | --------------------------- | ---------------- |
 | `acme-etl-a` | `acme-svc-a` | acme-sys postpaid data usage ETL |
 | `acme-etl-b` | `acme-svc-b` | acme-sys prepaid voice usage ETL |
-| `acme-group-b` | `acme-svc-c` | acme-group-b — Kafka consumer writing event payloads to NAS/Blob |
 | `x442-skills` ← this repo | `x442-skills` | agent skills — owns the porting/migration handoffs |
 
-**Peers you can hand off to: `acme-svc-a`, `acme-svc-b`, `acme-svc-c`.** File a handoff for another repo with its acts-next name:
+**Peers you can hand off to: `acme-svc-a`, `acme-svc-b`.** File a handoff for another repo with its acts-next name:
 
 ```text
 ../acme/src/.agents/handoff/handoff new <id> --title "..." --audience <peer> --severity low|medium|high
