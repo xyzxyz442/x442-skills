@@ -3,13 +3,18 @@
 #
 # Embeddings are optional. Without them `semantic_search_nodes_tool` falls back to keyword
 # search over node names, which is a quality difference, not an availability one. Enabling them
-# costs either a ~2 GB PyTorch install (local provider) or a running Ollama daemon holding a
+# costs either a ~2 GB PyTorch install (local provider) or a running model server holding a
 # multi-GB model. Neither is imposed: this script is never called by setup-graph-hooks.sh.
+#
+# Any OpenAI-compatible server works. Ollama (:11434) and LM Studio (:1234) are auto-detected and
+# offered by name; anything else is reachable with --provider openai --base-url URL.
 #
 # Usage:
 #   ./setup-embeddings.sh                       interactive menu (TTY) / --list (non-TTY)
 #   ./setup-embeddings.sh --list                print detected state, change nothing
-#   ./setup-embeddings.sh --provider ollama [--model NAME] [--base-url URL]
+#   ./setup-embeddings.sh --provider ollama   [--model NAME] [--base-url URL]
+#   ./setup-embeddings.sh --provider lmstudio [--model NAME] [--base-url URL]
+#   ./setup-embeddings.sh --provider openai    --base-url URL [--model NAME]
 #   ./setup-embeddings.sh --provider local  [--model HF_ID]
 #   ./setup-embeddings.sh --provider off        stop refreshing vectors
 #   ./setup-embeddings.sh --yes                 assume yes for install prompts
@@ -64,35 +69,106 @@ done
 
 # ---- detection ------------------------------------------------------------------------
 
-# Probe the HTTP API, not `ollama list` — the API is what CRG will actually call. OLLAMA_HOST
-# may be a bare host:port, which is not a URL.
-ollama_base() {
-  h="${OLLAMA_HOST:-}"
-  [ -z "$h" ] && {
-    printf 'http://localhost:11434'
-    return 0
-  }
-  case "$h" in
-    http://* | https://*) printf '%s' "${h%/}" ;;
-    *) printf 'http://%s' "${h%/}" ;;
+# Any OpenAI-compatible server will do, because CRG only ever speaks /v1/embeddings to it. What
+# differs between them is how you ask "which of your models can embed?" — /v1/models answers with
+# bare ids and no type, and a name-substring guess would both miss models and invent false ones. So
+# each flavor gets its own listing call, and every step after that is identical:
+#
+#   ollama    /api/tags + /api/show  ->  capabilities contains "embedding"
+#   lmstudio  /api/v0/models         ->  type == "embeddings"
+#   openai    /v1/models             ->  untyped; the user picks from everything
+#
+# Probe the HTTP API, never a vendor CLI — the API is what CRG will actually call.
+TAB=$(printf '\t')
+
+# A bare host:port is legal in OLLAMA_HOST but is not a URL.
+normalize_base() {
+  case "$1" in
+    http://* | https://*) printf '%s' "${1%/}" ;;
+    *) printf 'http://%s' "${1%/}" ;;
   esac
 }
 
+ollama_base() {
+  [ -n "${OLLAMA_HOST:-}" ] && {
+    normalize_base "$OLLAMA_HOST"
+    return 0
+  }
+  printf 'http://localhost:11434'
+}
+
 OLLAMA_BASE="$(ollama_base)"
+LMSTUDIO_BASE="http://localhost:1234"
 
-ollama_up() { curl -sf --max-time 2 "$OLLAMA_BASE/api/tags" > /dev/null 2>&1; }
+# Which flavor answers here, if any. Order is load-bearing and counter-intuitive:
+#
+#   /api/v0/models  is served ONLY by LM Studio (Ollama 404s), so it must be asked FIRST.
+#   /api/tags       looks Ollama-specific but is not — LM Studio ships an Ollama-compatibility
+#                   shim that answers it 200 with an empty model list. Probing it first therefore
+#                   misidentifies LM Studio as Ollama and then finds none of its models.
+#   /v1/models      every OpenAI-compatible server answers, so it is the last resort.
+endpoint_flavor() {
+  curl -sf --max-time 2 "$1/api/v0/models" > /dev/null 2>&1 && {
+    printf 'lmstudio'
+    return 0
+  }
+  curl -sf --max-time 2 "$1/api/tags" > /dev/null 2>&1 && {
+    printf 'ollama'
+    return 0
+  }
+  curl -sf --max-time 2 "$1/v1/models" > /dev/null 2>&1 && {
+    printf 'openai'
+    return 0
+  }
+  return 1
+}
 
-# Models whose /api/show capabilities include "embedding". A name-substring filter would both
-# miss models and invent false positives, so ask the daemon.
-ollama_embed_models() {
-  names=$(curl -sf --max-time 2 "$OLLAMA_BASE/api/tags" 2> /dev/null \
-    | python3 -c 'import json,sys; [print(m["name"]) for m in json.load(sys.stdin).get("models",[])]' 2> /dev/null)
-  [ -z "$names" ] && return 0
-  for n in $names; do
-    caps=$(curl -sf --max-time 5 "$OLLAMA_BASE/api/show" \
-      -H 'Content-Type: application/json' -d "{\"model\":\"$n\"}" 2> /dev/null \
-      | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin).get("capabilities") or []))' 2> /dev/null)
-    case ",$caps," in *,embedding,*) printf '%s\n' "$n" ;; esac
+# The key each server conventionally expects. None of them authenticate a localhost caller, but CRG
+# raises ValueError on an empty key, so something has to be there.
+flavor_key() {
+  case "$1" in
+    ollama) printf 'ollama' ;;
+    lmstudio) printf 'lm-studio' ;;
+    *) printf 'local' ;;
+  esac
+}
+
+endpoint_models() { # $1=base  $2=flavor  -> embedding-capable model names, one per line
+  case "$2" in
+    ollama)
+      names=$(curl -sf --max-time 2 "$1/api/tags" 2> /dev/null \
+        | python3 -c 'import json,sys; [print(m["name"]) for m in json.load(sys.stdin).get("models",[])]' 2> /dev/null)
+      [ -z "$names" ] && return 0
+      for n in $names; do
+        caps=$(curl -sf --max-time 5 "$1/api/show" \
+          -H 'Content-Type: application/json' -d "{\"model\":\"$n\"}" 2> /dev/null \
+          | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin).get("capabilities") or []))' 2> /dev/null)
+        case ",$caps," in *,embedding,*) printf '%s\n' "$n" ;; esac
+      done
+      ;;
+    lmstudio)
+      curl -sf --max-time 3 "$1/api/v0/models" 2> /dev/null \
+        | python3 -c 'import json,sys; [print(m["id"]) for m in json.load(sys.stdin).get("data",[]) if m.get("type")=="embeddings"]' 2> /dev/null
+      ;;
+    *)
+      curl -sf --max-time 3 "$1/v1/models" 2> /dev/null \
+        | python3 -c 'import json,sys; [print(m["id"]) for m in json.load(sys.stdin).get("data",[])]' 2> /dev/null
+      ;;
+  esac
+}
+
+# Every reachable endpoint as `base<TAB>flavor<TAB>model,model`. An explicit --base-url is probed
+# first so a deliberate choice takes the menu's first slot.
+discover_endpoints() {
+  seen=""
+  cands="$OLLAMA_BASE $LMSTUDIO_BASE"
+  [ -n "$BASE_URL" ] && cands="$(normalize_base "$BASE_URL") $cands"
+  for b in $cands; do
+    case "$seen" in *"|$b|"*) continue ;; esac
+    seen="$seen|$b|"
+    f=$(endpoint_flavor "$b") || continue
+    m=$(endpoint_models "$b" "$f" | paste -sd, - 2> /dev/null)
+    printf '%s%s%s%s%s\n' "$b" "$TAB" "$f" "$TAB" "${m:-}"
   done
 }
 
@@ -108,16 +184,15 @@ sentence_transformers_present() {
 current_provider() { bash "$PROBE" 2> /dev/null; }
 
 print_list() {
-  if ollama_up; then
-    models=$(ollama_embed_models | paste -sd, - 2> /dev/null)
-    echo "ollama=up"
-    echo "ollama_base=$OLLAMA_BASE"
-    echo "ollama_models=${models:-}"
-  else
-    echo "ollama=down"
-    echo "ollama_base=$OLLAMA_BASE"
-    echo "ollama_models="
-  fi
+  found=0
+  while IFS="$TAB" read -r b f m; do
+    [ -z "$b" ] && continue
+    found=$((found + 1))
+    echo "endpoint=$b flavor=$f models=${m:-}"
+  done << EOF
+$(discover_endpoints)
+EOF
+  [ "$found" = 0 ] && echo "endpoint="
   sentence_transformers_present && echo "sentence_transformers=yes" || echo "sentence_transformers=no"
   cur=$(current_provider)
   echo "current=${cur:-none}"
@@ -153,42 +228,54 @@ write_cfg() {
 # Only for a localhost endpoint. .mcp.json is committed, so a hosted provider's real API key
 # must never be written here — we print instructions instead.
 sync_mcp_env() {
-  base="$1" model="$2"
+  base="$1" model="$2" key="$3"
   case "$base" in
     *localhost* | *127.0.0.1*) ;;
     *)
       echo
-      echo "NOTE: $base is not localhost, so the API key is not written to .mcp.json."
+      echo "NOTE: $base is not localhost, so the API key is not written to any MCP config."
       echo "      Export CRG_OPENAI_BASE_URL / CRG_OPENAI_API_KEY / CRG_OPENAI_MODEL in the"
       echo "      environment that launches the MCP server, or semantic search stays keyword-only."
       return 0
       ;;
   esac
-  [ -f .mcp.json ] || {
+  if [ ! -f .mcp.json ] && [ ! -f .vscode/mcp.json ]; then
     echo
-    echo "NOTE: no .mcp.json here. Give the MCP server CRG_OPENAI_BASE_URL=$base/v1,"
-    echo "      CRG_OPENAI_API_KEY=ollama, CRG_OPENAI_MODEL=$model — otherwise it reads keyword mode."
+    echo "NOTE: no .mcp.json or .vscode/mcp.json here. Give the MCP server"
+    echo "      CRG_OPENAI_BASE_URL=$base/v1, CRG_OPENAI_API_KEY=$key, CRG_OPENAI_MODEL=$model —"
+    echo "      otherwise it reads keyword mode."
     return 0
-  }
-  python3 - "$base/v1" "$model" << 'PY'
-import json, sys
-base, model = sys.argv[1], sys.argv[2]
-with open(".mcp.json") as f:
-    cfg = json.load(f)
-srv = cfg.get("mcpServers", {}).get("code-review-graph")
-if srv is None:
-    print("  = .mcp.json has no code-review-graph server — skipped")
-    sys.exit(0)
-env = srv.setdefault("env", {})
-env.update({
-    "CRG_OPENAI_BASE_URL": base,
-    "CRG_OPENAI_API_KEY": "ollama",
-    "CRG_OPENAI_MODEL": model,
-})
-with open(".mcp.json", "w") as f:
-    json.dump(cfg, f, indent=2)
-    f.write("\n")
-print("  ~ .mcp.json env updated for the MCP read path")
+  fi
+  python3 - "$base/v1" "$model" "$key" << 'PY'
+import json, os, sys
+base, model, key = sys.argv[1], sys.argv[2], sys.argv[3]
+# The same server, described by two schemas: .mcp.json nests it under "mcpServers", VS Code's
+# .vscode/mcp.json under "servers". Either process can be the one actually serving semantic_search,
+# so both are kept in step — when they disagree, the winner reads vectors from an endpoint that
+# never wrote them and quietly answers in keyword mode.
+for path, top in ((".mcp.json", "mcpServers"), (".vscode/mcp.json", "servers")):
+    if not os.path.exists(path):
+        continue
+    try:
+        with open(path) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError) as exc:
+        print("  ! %s unreadable (%s) — left alone" % (path, exc))
+        continue
+    srv = (cfg.get(top) or {}).get("code-review-graph")
+    if not isinstance(srv, dict):
+        print("  = %s has no code-review-graph server — skipped" % path)
+        continue
+    env = srv.setdefault("env", {})
+    env.update({
+        "CRG_OPENAI_BASE_URL": base,
+        "CRG_OPENAI_API_KEY": key,
+        "CRG_OPENAI_MODEL": model,
+    })
+    with open(path, "w") as f:
+        json.dump(cfg, f, indent=2)
+        f.write("\n")
+    print("  ~ %s env updated for the MCP read path" % path)
 PY
   echo
   echo "IMPORTANT: restart the MCP server (or your editor) to pick up the new env."
@@ -200,23 +287,31 @@ PY
 # The local provider needs no env anywhere: CRG's default provider IS local, so the MCP server
 # picks the vectors up with no extra wiring. Strip any Ollama env we previously injected.
 unsync_mcp_env() {
-  [ -f .mcp.json ] || return 0
   python3 - << 'PY'
-import json
-with open(".mcp.json") as f:
-    cfg = json.load(f)
-srv = cfg.get("mcpServers", {}).get("code-review-graph", {})
-env = srv.get("env", {})
-if not any(k.startswith("CRG_OPENAI_") for k in env):
-    raise SystemExit(0)
-for k in [k for k in env if k.startswith("CRG_OPENAI_")]:
-    del env[k]
-if not env:
-    srv.pop("env", None)
-with open(".mcp.json", "w") as f:
-    json.dump(cfg, f, indent=2)
-    f.write("\n")
-print("  ~ .mcp.json env cleaned")
+import json, os
+for path, top in ((".mcp.json", "mcpServers"), (".vscode/mcp.json", "servers")):
+    if not os.path.exists(path):
+        continue
+    try:
+        with open(path) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        continue
+    srv = (cfg.get(top) or {}).get("code-review-graph")
+    if not isinstance(srv, dict):
+        continue
+    env = srv.get("env") or {}
+    stale = [k for k in env if k.startswith("CRG_OPENAI_")]
+    if not stale:
+        continue
+    for k in stale:
+        del env[k]
+    if not env:
+        srv.pop("env", None)
+    with open(path, "w") as f:
+        json.dump(cfg, f, indent=2)
+        f.write("\n")
+    print("  ~ %s env cleaned" % path)
 PY
 }
 
@@ -326,27 +421,35 @@ CRG_EMBEDDING_MODEL=$m"
   echo "vectors up with no further configuration."
 }
 
-apply_ollama() {
-  base="${BASE_URL:-$OLLAMA_BASE}"
-  ollama_up || {
-    echo "No Ollama daemon reachable at $OLLAMA_BASE." >&2
-    echo "Start it, or choose the local provider instead." >&2
-    exit 1
-  }
+# One apply path for every OpenAI-compatible backend. Only model DISCOVERY is flavor-specific
+# (endpoint_models above); the config written, the purge, the embed and the read-path sync are
+# identical — so there is exactly one place where switching providers can go wrong, and it is
+# exercised the same way no matter which backend you pick.
+apply_endpoint() { # $1=base  $2=flavor
+  base="$1" flavor="$2"
+  key=$(flavor_key "$flavor")
 
-  models=$(ollama_embed_models)
+  models=$(endpoint_models "$base" "$flavor")
   if [ -z "$models" ]; then
-    echo "Ollama is running but has no embedding-capable model."
-    echo "  ollama pull $DEFAULT_OLLAMA_MODEL"
-    confirm "Pull $DEFAULT_OLLAMA_MODEL now?" || {
-      echo "Skipped. Nothing changed."
-      exit 0
-    }
-    ollama pull "$DEFAULT_OLLAMA_MODEL" || {
-      echo "Pull failed." >&2
+    if [ "$flavor" = ollama ]; then
+      echo "Ollama is running at $base but has no embedding-capable model."
+      echo "  ollama pull $DEFAULT_OLLAMA_MODEL"
+      confirm "Pull $DEFAULT_OLLAMA_MODEL now?" || {
+        echo "Skipped. Nothing changed."
+        exit 0
+      }
+      ollama pull "$DEFAULT_OLLAMA_MODEL" || {
+        echo "Pull failed." >&2
+        exit 1
+      }
+      models=$(endpoint_models "$base" "$flavor")
+    else
+      # LM Studio downloads through its own UI and a generic endpoint exposes no pull API, so
+      # there is nothing useful to offer here beyond saying which backend came up empty.
+      echo "$flavor at $base serves no embedding model." >&2
+      echo "Download one there (or choose another backend), then re-run this." >&2
       exit 1
-    }
-    models=$(ollama_embed_models)
+    fi
   fi
 
   m="$MODEL"
@@ -355,53 +458,85 @@ apply_ollama() {
     m=$(printf '%s\n' "$models" | grep "^${DEFAULT_OLLAMA_MODEL}" | head -1)
     [ -z "$m" ] && m=$(printf '%s\n' "$models" | head -1)
   fi
-  echo "Provider: ollama (model $m, endpoint $base/v1)"
+  echo "Provider: $flavor (model $m, endpoint $base/v1)"
 
   # CRG_OPENAI_DIMENSION stays unset on purpose: CRG only sends a `dimensions` request param
   # when one is pinned, and the model should serve its native width.
   write_cfg "# Written by setup-embeddings.sh. Machine-local; .code-review-graph/.gitignore has '*'.
 CRG_OPENAI_BASE_URL=$base/v1
-CRG_OPENAI_API_KEY=ollama
+CRG_OPENAI_API_KEY=$key
 CRG_OPENAI_MODEL=$m"
   first_embed openai "$m"
-  sync_mcp_env "$base" "$m"
+  sync_mcp_env "$base" "$m" "$key"
+}
+
+# Resolve a named backend to a reachable endpoint. Keeps `--provider ollama` working unchanged,
+# adds `--provider lmstudio`, and lets `--provider openai --base-url URL` reach anything else.
+# The flavor is taken from what actually answers, not from the name, so a mislabelled port still
+# lists its models correctly.
+apply_named() { # $1=ollama|lmstudio|openai
+  case "$1" in
+    ollama) base="${BASE_URL:-$OLLAMA_BASE}" ;;
+    lmstudio) base="${BASE_URL:-$LMSTUDIO_BASE}" ;;
+    *)
+      base="${BASE_URL:-}"
+      [ -z "$base" ] && {
+        echo "--provider openai needs --base-url URL" >&2
+        exit 2
+      }
+      ;;
+  esac
+  base=$(normalize_base "$base")
+  f=$(endpoint_flavor "$base") || {
+    echo "Nothing answering at $base." >&2
+    echo "Start the server, or choose the local provider instead." >&2
+    exit 1
+  }
+  apply_endpoint "$base" "$f"
 }
 
 menu() {
-  models=""
   echo "Semantic search for the code graph is OFF (keyword mode)."
   echo "Keyword mode works: semantic_search_nodes_tool falls back to name search."
   echo
-  if ollama_up; then
-    models=$(ollama_embed_models)
-    if [ -n "$models" ]; then
-      echo "Ollama is running at $OLLAMA_BASE with embedding-capable models:"
-      printf '%s\n' "$models" | nl -w4 -s') '
-      echo
-      echo "  Enter a number to use that model (no PyTorch install), or:"
-    else
-      echo "Ollama is running at $OLLAMA_BASE but has no embedding model pulled."
-      echo
-      echo "  o) pull $DEFAULT_OLLAMA_MODEL and use it"
+  echo "Detected embedding backends:"
+  # Every (endpoint, model) pair gets one number. Backend and model are not independent choices —
+  # a model only exists on the server that serves it — so offering them as one list avoids the
+  # state where someone picks Ollama and then a model only LM Studio has.
+  i=0
+  OPTS=""
+  while IFS="$TAB" read -r b f m; do
+    [ -z "$b" ] && continue
+    if [ -z "$m" ]; then
+      echo "  $f at $b — running, but serves no embedding model"
+      continue
     fi
-  else
-    echo "No Ollama daemon at $OLLAMA_BASE."
-    echo
-  fi
+    echo "  $f at $b:"
+    for one in $(printf '%s' "$m" | tr ',' ' '); do
+      i=$((i + 1))
+      printf '   %2d) %s\n' "$i" "$one"
+      OPTS="$OPTS$i$TAB$b$TAB$f$TAB$one
+"
+    done
+  done << EOF
+$(discover_endpoints)
+EOF
+  [ "$i" = 0 ] && echo "  none reachable (looked at $OLLAMA_BASE and $LMSTUDIO_BASE)"
+  echo
   echo "  l) local provider, model $DEFAULT_LOCAL_MODEL (installs PyTorch, ~2 GB)"
   echo "  n) stay in keyword mode (default)"
   printf 'Choice: '
   read -r c
   case "$c" in
     [0-9]*)
-      MODEL=$(printf '%s\n' "$models" | sed -n "${c}p")
-      [ -z "$MODEL" ] && {
+      sel=$(printf '%s' "$OPTS" | awk -F"$TAB" -v n="$c" '$1 == n { print $2 "\t" $3 "\t" $4 }')
+      [ -z "$sel" ] && {
         echo "No such option."
         exit 2
       }
-      apply_ollama
+      MODEL=$(printf '%s' "$sel" | cut -f3)
+      apply_endpoint "$(printf '%s' "$sel" | cut -f1)" "$(printf '%s' "$sel" | cut -f2)"
       ;;
-    o | O) apply_ollama ;;
     l | L) apply_local ;;
     *) echo "Staying in keyword mode. Nothing changed." ;;
   esac
@@ -410,13 +545,13 @@ menu() {
 case "$PROVIDER" in
   off) apply_off ;;
   local) apply_local ;;
-  ollama) apply_ollama ;;
+  ollama | lmstudio | openai) apply_named "$PROVIDER" ;;
   "")
     # Never prompt into a pipe: a non-TTY run reports and exits.
     if [ -t 0 ]; then menu; else print_list; fi
     ;;
   *)
-    echo "unknown provider: $PROVIDER (want: off | local | ollama)" >&2
+    echo "unknown provider: $PROVIDER (want: off | local | ollama | lmstudio | openai)" >&2
     exit 2
     ;;
 esac
