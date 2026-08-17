@@ -245,17 +245,24 @@ Peers in the `acme-group-a` group:
 | `acme-etl-b` | `acme-svc-b` | acme-sys prepaid voice usage ETL |
 | `x442-skills` ← this repo | `x442-skills` | agent skills — owns the porting/migration handoffs |
 
-**Peers you can hand off to: `acme-svc-a`, `acme-svc-b`.** File a handoff for another repo with its acts-next name:
+**Peers you can hand off to: `acme-svc-a`, `acme-svc-b`.** File a handoff for another repo with its acts-next name.
+
+`HANDOFF_GROUP` is what scopes a command to this repo's section. The tool hooks set it for you, but
+a command you type by hand inherits nothing — so pass it explicitly:
 
 ```text
-../acme/src/.agents/handoff/handoff new <id> --title "..." --audience <peer> --severity low|medium|high
-../acme/src/.agents/handoff/handoff list      # shows only the acme-group-a section
-../acme/src/.agents/handoff/handoff claim <id> "what you're doing"
+HANDOFF_GROUP=acme-group-a ../acme/src/.agents/handoff/handoff list      # only the acme-group-a section
+HANDOFF_GROUP=acme-group-a ../acme/src/.agents/handoff/handoff new <id> --title "..." --audience <peer> --severity low|medium|high
+HANDOFF_GROUP=acme-group-a ../acme/src/.agents/handoff/handoff claim <id> "what you're doing"
 ```
 
-Your session board and the edit gate are scoped to the `acme-group-a` section, so you only see and
-lease this group's handoffs; other groups on the board are isolated. Do not edit a doc you do not
-hold the lease for. Handoff docs are committed to git history — never paste secrets, keys, or PII.
+Omit it on this sectioned board and `list` warns that nothing it shows is scoped to you, while
+`claim` cannot resolve an id in your section — it will tell you which section holds it.
+
+Your session board and the edit gate **are** scoped for you, because the hooks carry
+`HANDOFF_GROUP=acme-group-a`: you only see and lease this group's handoffs, and other groups on the
+board are isolated. Do not edit a doc you do not hold the lease for. Handoff docs are committed to
+git history — never paste secrets, keys, or PII.
 
 Scope comes from the `.handoff-repos.json` cascade (user → workspace → subdirectory, nearest wins).
 After editing it, re-run `sync-cross-repo-handoff.sh` so this block, the board wiring, and the
