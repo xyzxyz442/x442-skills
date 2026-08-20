@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "HANDOFF_REPO=x442-skills HANDOFF_HDPATH=../acme/src/.agents/handoff HANDOFF_GROUP=acme-group-a bash ../acme/src/.agents/handoff/scripts/hooks.sh --kind sessionstart --tool copilot"
+            "command": "bash .agents/handoff/scripts/hooks.sh --kind sessionstart --tool copilot"
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "HANDOFF_REPO=x442-skills HANDOFF_HDPATH=../acme/src/.agents/handoff HANDOFF_GROUP=acme-group-a bash ../acme/src/.agents/handoff/scripts/hooks.sh --kind posttool-edit --tool copilot"
+            "command": "bash .agents/handoff/scripts/hooks.sh --kind posttool-edit --tool copilot"
           }
         ],
         "matcher": "Edit|Write|MultiEdit"
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "HANDOFF_REPO=x442-skills HANDOFF_HDPATH=../acme/src/.agents/handoff HANDOFF_GROUP=acme-group-a bash ../acme/src/.agents/handoff/scripts/hooks.sh --kind pretool-edit --tool copilot"
+            "command": "bash .agents/handoff/scripts/hooks.sh --kind pretool-edit --tool copilot"
           }
         ],
         "matcher": "Edit|Write|MultiEdit"
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "HANDOFF_REPO=x442-skills HANDOFF_HDPATH=../acme/src/.agents/handoff HANDOFF_GROUP=acme-group-a bash ../acme/src/.agents/handoff/scripts/hooks.sh --kind stop --tool copilot"
+            "command": "bash .agents/handoff/scripts/hooks.sh --kind stop --tool copilot"
           }
         ]
       }
