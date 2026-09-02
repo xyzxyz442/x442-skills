@@ -1,0 +1,11 @@
+{
+  "_generated": {
+    "payloadVersion": "setup-handoff 15"
+  },
+  "allowVerifyCmd": false,
+  "groupLayout": "",
+  "groups": [],
+  "repoName": "claude-wired",
+  "topology": "single-repo",
+  "ttlHours": 4
+}
