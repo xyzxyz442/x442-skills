@@ -394,6 +394,28 @@ elif [ -n "$UPM_ASMDEF" ]; then
   warn unity.upm_package "a root package.json beside ${UPM_ASMDEF#./} and no ProjectSettings/ — this looks like a Unity package, whose package.json is Unity's manifest; the Unity module does not cover package repos yet"
 fi
 
+# Python lint pins vs uv.lock (see "Python" in SKILL.md). A uv project that lists ruff, black or
+# sqlfluff in a dependency group locks them in uv.lock, and Renovate's lockfile maintenance moves
+# that lock. A py-tool.sh from payload 8 or earlier pins its own versions and never reads the lock,
+# so the hooks and the .venv drift apart on the first lockfile-maintenance run. Static: the
+# verifier reads py-tool.sh, it never runs it. Silent unless both files exist and the lock holds a
+# lint tool.
+if [ -f scripts/py-tool.sh ] && [ -f uv.lock ]; then
+  LOCKED_TOOLS=$(awk '
+    /^\[\[package\]\]/ { inpkg = 1; next }
+    /^\[/ { inpkg = 0 }
+    inpkg && /^name = "(ruff|black|sqlfluff)"$/ { n = $3; gsub(/"/, "", n); printf "%s%s", sep, n; sep = " " }
+  ' uv.lock)
+  if [ -n "$LOCKED_TOOLS" ]; then
+    section "5c. Python lint pins"
+    if grep -q '^locked_version()' scripts/py-tool.sh; then
+      ok python.lint_pins_follow_lock "uv.lock locks $LOCKED_TOOLS and scripts/py-tool.sh takes those versions from it"
+    else
+      bad python.lint_pins_follow_lock "uv.lock locks $LOCKED_TOOLS but scripts/py-tool.sh pins its own versions — the hooks and the .venv drift on every lockfile update; fix: re-run setup-project-tooling"
+    fi
+  fi
+fi
+
 section "6. Release automation (release-it) — optional per profile"
 if [ -f .release-it.json ]; then
   if is_json .release-it.json; then ok releaseit.valid ".release-it.json present and valid JSON"; else bad releaseit.valid ".release-it.json is not valid JSON"; fi
