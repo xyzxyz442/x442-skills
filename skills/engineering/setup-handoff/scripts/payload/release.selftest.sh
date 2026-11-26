@@ -77,6 +77,20 @@ chk "and gone from archive/" "no" "$([ -f "$RLB/archive/rl-case-handoff.md" ] &&
 chk "its status is open" "open" "$(sed -n 's/^status: //p' "$RLB/rl-case-handoff.md" | head -1)"
 chk_contains "list shows it again" "$(hb "$RL" list)" "rl-case-handoff"
 chk_contains "the reopen is in the Activity log" "$(cat "$RLB/rl-case-handoff.md")" "reopened from archive"
+# A reopened doc is live work again, so the closure's stamps go: left in place, an open or blocked
+# doc still claimed a verification it no longer has. The first closure survives in Activity.
+chk "a reopen drops the closure's verified_by" "0" "$(grep -c '^verified_by:' "$RLB/rl-case-handoff.md" | tr -d ' ')"
+chk "and its verified_at" "0" "$(grep -c '^verified_at:' "$RLB/rl-case-handoff.md" | tr -d ' ')"
+chk_contains "the first closure stays in the Activity log" "$(cat "$RLB/rl-case-handoff.md")" "verified against live code by"
+# The reported sequence: a session unaware of the closure releases the done doc as blocked.
+hb "$RL" new rl-blk --title "Blocked reopen" > /dev/null
+HANDOFF_SESSION_ID=sess-a hb "$RL" release rl-blk --status done --verified-by "A checked file.sh:5" > /dev/null
+OUT="$(HANDOFF_SESSION_ID=sess-b hb "$RL" release rl-blk --status blocked --blocked-on "external: vendor")"
+chk_contains "a blocked release on a done doc reopens it" "$OUT" "reopened"
+chk "the blocked doc is back in the live directory" "yes" "$([ -f "$RLB/rl-blk-handoff.md" ] && echo yes || echo no)"
+chk "its status is blocked" "blocked" "$(sed -n 's/^status: //p' "$RLB/rl-blk-handoff.md" | head -1)"
+chk "and it carries no verified_by" "0" "$(grep -c '^verified_by:' "$RLB/rl-blk-handoff.md" | tr -d ' ')"
+chk "nor verified_at" "0" "$(grep -c '^verified_at:' "$RLB/rl-blk-handoff.md" | tr -d ' ')"
 # The orphan the bug left behind: archived, but no longer done.
 hb "$RL" new rl-orphan --title "Orphan" > /dev/null
 hb "$RL" release rl-orphan --status done --verified-by "checked file.sh:3" > /dev/null
