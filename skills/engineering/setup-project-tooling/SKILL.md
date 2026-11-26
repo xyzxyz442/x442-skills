@@ -399,8 +399,8 @@ to commit:
   regenerates the tracked `.husky/commit-msg` + `.husky/pre-commit`. A dispatcher that is present
   but not executable counts as broken, since the hooks are one-line wrappers around it.
 - **Python** — makes the toolchain runnable through `scripts/py-tool.sh`. With uv or pipx present it
-  pre-fetches the pinned tools so the first commit does not pay a download inside a git hook; with
-  neither, it creates the `.venv` fallback and installs the versions `py-tool.sh` pins. The trigger
+  pre-fetches the tools so the first commit does not pay a download inside a git hook; with
+  neither, it creates the `.venv` fallback and installs the versions `py-tool.sh` resolves. The trigger
   is `scripts/py-tool.sh` existing, **not** the presence of `*.py` files: a base-only repo can hold
   Python (test graders, a one-off script) without ever wiring the Python module, and bootstrapping
   it there would fail on the missing resolver and take the whole folder-open task down with it.
@@ -593,11 +593,16 @@ refresh installs to `.husky/post-commit`. `setup-graph-hooks` already detects hu
   | 4     | `.venv/bin/<tool>` | traditional virtualenv; whatever the venv holds |
 
   Falling through all four fails with an install hint rather than a confusing "command not found"
-  inside a git hook. **Versions are pinned in `py-tool.sh` and nowhere else** — `package.json` and
-  `.lintstagedrc.json` name the tool only, so bumping a formatter is a one-line edit instead of a
-  hunt across config files that can silently disagree. `scripts/py-tool.sh --spec ruff` prints the
-  pip requirement specifier, which is how `initialize.sh` installs matching versions when it has to
-  build the `.venv` fallback.
+  inside a git hook. **Each tool's version has one source.** A uv project can list ruff or black in
+  a dependency group, for the `.venv` and the editor, and `uv.lock` then locks it. In that case
+  `py-tool.sh` takes the locked version. The hooks and the `.venv` then run the same version, and
+  Renovate's lockfile maintenance moves both together. Otherwise the pins in `py-tool.sh` apply.
+  `package.json` and `.lintstagedrc.json` name the tool only, so neither source is repeated in a
+  config file that could silently disagree. `scripts/py-tool.sh --spec ruff` prints the pip
+  requirement specifier for the version it resolved, which is how `initialize.sh` installs matching
+  versions when it has to build the `.venv` fallback. A `py-tool.sh` from payload 8 or earlier
+  ignores `uv.lock`; `verify-project-tooling.sh` fails `python.lint_pins_follow_lock` on such a
+  repo when its lock holds a lint tool.
 
 - **lint + format scripts** → ruff lints, black formats, and prettier still owns everything that is
   not Python:
@@ -891,7 +896,8 @@ failure). Then spot-check:
 4. **Format and lint:** `<pm> run format` is the unscoped prettier pair, and `prettier --check .`
    skips build output and lockfiles through `.gitignore` + `.prettierignore`. For Node/TS, `lint`
    names only directories that exist and carries no `--fix`. For Python, `scripts/py-tool.sh` is
-   executable, `--spec ruff` prints a pinned requirement, and each tool runs — including with `uv`
+   executable, `--spec ruff` prints an exact requirement (the `uv.lock` version when the lock holds
+   ruff, else the pin), and each tool runs — including with `uv`
    and `pipx` removed from `PATH`, which must fall through to `.venv` or fail with the install hint.
 5. **Editor:** `.editorconfig`, `.prettierrc`, `.prettierignore`, and `.vscode/settings.json`
    present; `.vscode/extensions.json` lists the stack's extensions; `.vscode/tasks.json` has the

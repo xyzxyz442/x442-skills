@@ -5,8 +5,8 @@
 #
 # Package-manager aware (npm/pnpm/yarn/bun, from package.json's packageManager field, else the
 # lockfile). Python tooling is resolved by scripts/py-tool.sh (uvx -> uv -> pipx -> .venv): with uv
-# or pipx present this just pre-fetches the pinned tools, and without either it creates the .venv
-# fallback and installs the versions py-tool.sh pins. A uv project (pyproject.toml + uv.lock) also
+# or pipx present this just pre-fetches the tools, and without either it creates the .venv
+# fallback and installs the versions py-tool.sh resolves (uv.lock first, else its pins). A uv project (pyproject.toml + uv.lock) also
 # gets its own environment built with `uv sync`, separately from the lint tools. Hooks are repaired by re-running the package.json
 # hook-install command (`install:dev` by default), which delegates to scripts/husky.sh and
 # regenerates the gitignored .husky/ hooks.
@@ -230,7 +230,7 @@ bootstrap_python() {
 
   if has_py_runner; then
     # Pre-fetch through the same resolver the hooks use, so the first commit does not pay a
-    # download inside a git hook. Pins come from py-tool.sh, never from this file.
+    # download inside a git hook. Versions come from py-tool.sh, never from this file.
     echo "Pre-fetching Python tools via $PY_TOOL..."
     for tool in $(python_tools); do
       echo "  $tool"
@@ -240,7 +240,7 @@ bootstrap_python() {
   fi
 
   # No uv and no pipx: fall back to a traditional virtualenv, installing the versions
-  # py-tool.sh pins so the fallback matches what the other runners would have used.
+  # py-tool.sh resolves so the fallback matches what the other runners would have used.
   command_exists python3 || fail "this repo's Python tooling needs uv, pipx or python3; none was found on PATH."
   # uv and pipx fetch their own interpreter; a hand-built venv is stuck with this one, and the
   # pinned tools need 3.10+. Say so plainly instead of leaving pip to emit a resolver wall.
