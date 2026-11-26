@@ -1825,6 +1825,11 @@ reopen_if_archived() { # doc-path id -> the doc's path after the move
     echo "handoff: could not move $id back out of archive/: $err" >&2
     return 1
   fi
+  # A reopened doc is live work again, so the closure's stamps go with the closure. Left in place, an
+  # open or blocked doc kept claiming a verification it no longer has. The first closer's evidence
+  # survives as its line in Activity.
+  drop_field "$dest" verified_by
+  drop_field "$dest" verified_at
   log_activity "$dest" "reopened from archive by $(whoami_id)."
   echo "↩️  $id reopened — moved back out of archive/." >&2
   printf '%s' "$dest"

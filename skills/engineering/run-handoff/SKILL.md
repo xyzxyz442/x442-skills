@@ -528,8 +528,10 @@ handoff release <id> --status done --verified-by "<how you verified LIVE code>"
 - **Release only what you hold** (ADR 0027). `release` refuses a live lease held by another
   session, the same lease `claim` refuses — wait for it to expire, or ask the holder. An expired
   lease, or a doc nobody holds, can be released by anyone. A doc that is already `done` cannot be
-  closed again, so the first closer's `verified_by` stands. `release --status open` on an archived
-  doc **reopens** it: it moves back out of `archive/` and shows in `list` again. An `open` or
+  closed again, so the first closer's `verified_by` stands. `release --status open` or
+  `--status blocked` on an archived doc **reopens** it: it moves back out of `archive/`, shows in
+  `list` again, and loses its `verified_by` and `verified_at` — the closure stays in its Activity
+  log. Run `handoff show <id>` first if you are not sure the doc is still open. An `open` or
   `done` release drops `blocked_on`, so there is nothing to clear by hand.
 - **The gate is about evidence, not identity** (ADR 0015). Nothing stops you closing work you
   yourself asked to have reviewed: a board has no roles, and the same person in tomorrow's session

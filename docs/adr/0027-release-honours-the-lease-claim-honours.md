@@ -39,7 +39,9 @@ live lease held by another session — and that a doc already `done` cannot be c
   closer's.
 - **Reopening is a release.** `release --status open` or `--status blocked` on an archived doc
   moves it back into the live directory and logs the reopen. There is no separate `reopen`
-  command.
+  command. Amended 2026-11-26: the reopen also drops the closure's `verified_by` and `verified_at`,
+  because a live doc that keeps them still claims a verification it no longer has. The closure
+  stays as its line in Activity.
 - **The check is local.** `release` stays optimistic (ADR 0019): it reads the lease from the local
   clone and does not fetch first. A lease claimed elsewhere and not yet pulled is not seen.
 - Bundles and standalone docs carry no lease, so only the done and reopen rules apply to them.
