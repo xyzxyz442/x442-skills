@@ -401,13 +401,14 @@ apply_local() {
   if ! sentence_transformers_present; then
     echo "The local provider needs sentence-transformers (pulls PyTorch, roughly 2 GB)."
     echo "  uv tool install --with sentence-transformers code-review-graph"
-    confirm "Install it now?" || {
-      echo "Skipped. Nothing changed."
-      exit 0
-    }
+    # Check for uv before asking: a yes to an install that cannot run helps nobody.
     command -v uv > /dev/null 2>&1 || {
       echo "uv is not on PATH. Install it first: curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
       exit 1
+    }
+    confirm "Install it now?" || {
+      echo "Skipped. Nothing changed."
+      exit 0
     }
     # Adds the package to the uv tool's environment. A later plain `uv tool install
     # code-review-graph` replaces the requirement list and drops it again.
