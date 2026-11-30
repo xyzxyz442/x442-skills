@@ -540,21 +540,21 @@ if [ -f Cargo.toml ]; then
     if [ -z "$TOOLCHAIN" ]; then
       bad rust.toolchain_pinned "no rust-toolchain.toml — rustfmt and clippy have no pinned version; re-run setup-project-tooling"
     else
-      CHANNEL=$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$TOOLCHAIN" | head -1)
+      CHANNEL=$(sed -n "s/^[[:space:]]*channel[[:space:]]*=[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" "$TOOLCHAIN" | head -1)
       # The legacy extensionless file may hold just the channel on one line, with no TOML.
       PLAIN=0
       if [ "$TOOLCHAIN" = rust-toolchain ] && ! grep -q '^[[:space:]]*\[toolchain\]' "$TOOLCHAIN"; then
         PLAIN=1
         CHANNEL=$(awk 'NF { print $1; exit }' "$TOOLCHAIN")
       fi
-      if printf '%s' "$CHANNEL" | grep -qE '^([0-9]+\.[0-9]+(\.[0-9]+)?|(nightly|beta|stable)-[0-9]{4}-[0-9]{2}-[0-9]{2})$'; then
+      if printf '%s' "$CHANNEL" | grep -qE '^([0-9]+\.[0-9]+(\.[0-9]+)?|(nightly|beta|stable)-[0-9]{4}-[0-9]{2}-[0-9]{2})(-[a-z0-9_]+(-[a-z0-9_]+)*)?$'; then
         ok rust.toolchain_pinned "$TOOLCHAIN pins channel $CHANNEL"
       else
         warn rust.toolchain_pinned "$TOOLCHAIN channel '${CHANNEL:-none}' floats — rustfmt and clippy change under you; pin an exact version"
       fi
       if [ "$PLAIN" = 1 ]; then
         warn rust.components "plain rust-toolchain cannot list components (rustup's default profile still installs rustfmt and clippy) — convert it to rust-toolchain.toml to pin them"
-      elif grep -q '"rustfmt"' "$TOOLCHAIN" && grep -q '"clippy"' "$TOOLCHAIN"; then
+      elif grep -qE "[\"']rustfmt[\"']" "$TOOLCHAIN" && grep -qE "[\"']clippy[\"']" "$TOOLCHAIN"; then
         ok rust.components "$TOOLCHAIN installs the rustfmt and clippy components"
       else
         bad rust.components "$TOOLCHAIN does not list both rustfmt and clippy in components — the hooks would fail on a fresh toolchain"

@@ -50,22 +50,26 @@ require_cargo() {
 
 table_edition() { # MANIFEST TABLE -> the literal `edition = "..."` in that table, or nothing
   # Only a key at the start of a line counts, so an inline table such as
-  # `x = { edition = "2018" }` under [dependencies] is never read as the crate's edition.
-  awk -v want="$2" '
-    /^[[:space:]]*\[/ { t = $0; gsub(/[[:space:]]/, "", t); next }
+  # `x = { edition = "2018" }` under [dependencies] is never read as the crate's edition. A header
+  # may carry a trailing comment, and the value may be a basic ("...") or literal ('...') string;
+  # any other value (an inherit form) prints nothing.
+  awk -v want="$2" -v sq="'" '
+    /^[[:space:]]*\[/ { t = $0; sub(/#.*/, "", t); gsub(/[[:space:]]/, "", t); next }
     t == want && /^[[:space:]]*edition[[:space:]]*=/ {
-      v = $0; sub(/^[^=]*=[[:space:]]*"/, "", v); sub(/".*/, "", v); print v; exit
+      v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); q = substr(v, 1, 1)
+      if (q == "\"" || q == sq) { v = substr(v, 2); print substr(v, 1, index(v, q) - 1) }
+      exit
     }
   ' "$1"
 }
 
 manifest_edition() { # MANIFEST -> its crate's edition
   # [package] edition, else the root's [workspace.package] edition when the crate inherits it
-  # (`edition.workspace = true`), else the manifest's own [workspace.package] edition (a root),
-  # else 2015, cargo's default.
+  # (`edition.workspace = true` or `edition = { workspace = true }`), else the manifest's own
+  # [workspace.package] edition (a root), else 2015, cargo's default.
   local v=""
   v="$(table_edition "$1" "[package]")"
-  if [ -z "$v" ] && [ -f Cargo.toml ] && grep -q '^[[:space:]]*edition\.workspace[[:space:]]*=[[:space:]]*true' "$1"; then
+  if [ -z "$v" ] && [ -f Cargo.toml ] && grep -qE '^[[:space:]]*edition(\.workspace[[:space:]]*=[[:space:]]*true|[[:space:]]*=[[:space:]]*\{[^}]*workspace[[:space:]]*=[[:space:]]*true)' "$1"; then
     v="$(table_edition Cargo.toml "[workspace.package]")"
   fi
   [ -n "$v" ] || v="$(table_edition "$1" "[workspace.package]")"
@@ -87,10 +91,13 @@ file_edition() { # PATH -> the edition of the crate the file belongs to
 
 run_fmt() {
   local check=0
-  if [ "${1:-}" = "--check" ]; then
-    check=1
-    shift
-  fi
+  case "${1:-}" in
+    --check)
+      check=1
+      shift
+      ;;
+    -*) fail "unknown option for fmt: $1 (expected --check)" ;;
+  esac
   require_cargo
   if [ "$#" -eq 0 ]; then
     if [ "$check" = 1 ]; then exec cargo fmt --all -- --check; fi
@@ -125,6 +132,7 @@ run_clippy() {
   case "${1:-}" in
     --strict) cmd+=(-- -D warnings) ;;
     --fix) cmd+=(--fix --allow-dirty --allow-staged) ;;
+    -*) fail "unknown option for clippy: $1 (expected --strict or --fix)" ;;
   esac
   require_cargo
   exec "${cmd[@]}"
