@@ -102,10 +102,10 @@ Read the repo first. **Detect** the package manager and language from filesystem
   [Migrating off commitizen and standard-version](#migrating-off-commitizen-and-standard-version)).
   When any is present, ask whether to migrate to release-it **whatever the category** — the table
   below does not apply to that question.
-- **Python not on uv → detect, then always prompt.** Look for a project still managed by pip,
-  pip-tools, Pipenv or Poetry, a CI workflow that installs Python with pip or pipx, and a
-  `py-tool.sh` from payload 9 or earlier (signals under
-  [Migrating a Python project to uv](#migrating-a-python-project-to-uv)). When any is present, ask
+- **Python not on uv → detect, then always prompt.** Look for three things: a project still managed
+  by pip, pip-tools, Pipenv or Poetry; a CI workflow that installs Python with pip or pipx; and a
+  `py-tool.sh` from payload 9 or earlier. The signals are under
+  [Migrating a Python project to uv](#migrating-a-python-project-to-uv). When any is present, ask
   whether to migrate to uv, whatever the category.
 
 Category is **lightweight**: it only sets the release-it default and framework expectation. The
@@ -525,14 +525,14 @@ never migrate silently.
 
 **Detect** — any one of these is enough:
 
-| Signal              | Where                                                                                                                                                         |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| pip                 | `requirements*.txt`, `setup.py` or `setup.cfg`, and no `uv.lock`                                                                                              |
-| pip-tools           | `requirements*.in`, and no `uv.lock`                                                                                                                          |
-| Pipenv              | `Pipfile` or `Pipfile.lock`, and no `uv.lock`                                                                                                                 |
-| Poetry              | `poetry.lock`, or a `[tool.poetry]` table in `pyproject.toml`, and no `uv.lock`                                                                               |
-| CI                  | a `.github/workflows/*.yml` that runs `pip install`, `python -m pip`, `pipx` or `actions/setup-python`, and not `astral-sh/setup-uv` — with or without a lock |
-| Old tooling payload | `scripts/py-tool.sh` from payload 9 or earlier (the stamp is in `scripts/husky.sh`): it still falls back to pipx and a pip-built `.venv`                      |
+| Signal              | Where                                                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| pip                 | `setup.py`, or `requirements*.txt` / `setup.cfg` in a repo with Python code, and no `uv.lock`                                                                                                                                                          |
+| pip-tools           | `requirements*.in`, and no `uv.lock`                                                                                                                                                                                                                   |
+| Pipenv              | `Pipfile` or `Pipfile.lock`, and no `uv.lock`                                                                                                                                                                                                          |
+| Poetry              | `poetry.lock`, or a `[tool.poetry]` table in `pyproject.toml`, and no `uv.lock`                                                                                                                                                                        |
+| CI                  | a `.github/workflows/*.yml` that runs `pip install`, `python -m pip`, `pipx`, `poetry install` or `pipenv install` (even beside `astral-sh/setup-uv`), or `actions/setup-python` without `astral-sh/setup-uv`. Comment lines and `uv pip` do not count |
+| Old tooling payload | `scripts/py-tool.sh` from payload 9 or earlier, which still falls back to pipx and a pip-built `.venv`; the verifier warns `python.uv_runner`                                                                                                          |
 
 A `uv.lock` means the project is already on uv. A `requirements.txt` beside it is usually a
 `uv export` for a container image, so leave it. PDM (`pdm.lock`), Hatch environments and conda
@@ -545,7 +545,7 @@ replaces `scripts/py-tool.sh` and `initialize.sh`.
 - **Migrate to uv (Recommended)** — convert the project, switch CI to uv, and remove the old
   manager's files.
 - **Keep the current setup** — leave it untouched; the rest of the skill still runs, and the
-  verifier keeps warning `python.uv_project` / `ci.python_uv`.
+  verifier keeps warning `python.uv_project`, `python.uv_runner` or `ci.python_uv`.
 
 State the behaviour changes in the question: the old manager's files go (`requirements*.txt`,
 `requirements*.in`, `Pipfile*`, `poetry.lock`, the `[tool.poetry]` tables), `pip install -r
@@ -671,8 +671,8 @@ refresh installs to `.husky/post-commit`. `setup-graph-hooks` already detects hu
   | 2     | `uv tool run` | when only the `uv` binary is on `PATH` |
 
   Without either, it fails with the uv install command rather than a confusing "command not found"
-  inside a git hook. Payload 9 and earlier also tried `pipx run` and a pip-built `.venv`; payload
-  10 dropped both, together with the `--spec` option that only fed that `.venv`. **Each tool's
+  inside a git hook. Payload 9 and earlier also tried `pipx run` and a pip-built `.venv`. Payload
+  10 removed both, and the `--spec` option that only fed that `.venv`. **Each tool's
   version has one source.** A uv project can list ruff or black in
   a dependency group, for the `.venv` and the editor, and `uv.lock` then locks it. In that case
   `py-tool.sh` takes the locked version. The hooks and the `.venv` then run the same version, and
@@ -977,7 +977,8 @@ failure). Then spot-check:
    executable, `scripts/py-tool.sh ruff --version` prints the `uv.lock` version when the lock holds
    ruff (else the pin), and each tool runs. With `uv` removed from `PATH` it must fail with the uv
    install command, not fall back to pip, pipx or a `.venv`. After a uv migration the verifier
-   passes `python.uv_project` and `ci.python_uv`; when the user kept the old setup they warn.
+   passes `python.uv_project`, `python.uv_runner` and `ci.python_uv`; when the user kept the old
+   setup they warn.
 5. **Editor:** `.editorconfig`, `.prettierrc`, `.prettierignore`, and `.vscode/settings.json`
    present; `.vscode/extensions.json` lists the stack's extensions; `.vscode/tasks.json` has the
    **Bootstrap Workspace** task and `initialize.sh` is present and executable.
