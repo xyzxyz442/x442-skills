@@ -226,6 +226,9 @@ V="$(rust_repo rust-toolchain.toml 1.100.1 "$BOTH" unwired)"
 chk "verify warns an unwired rust repo" warn "$(verify_level "$V" rust.module)"
 chk "and skips the rest of the Rust checks" absent "$(verify_level "$V" rust.toolchain_pinned)"
 
+echo "the shipped asset"
+chk "rs the rs-tool.sh asset is executable" yes "$([ -x "$RS_TOOL" ] && echo yes || echo no)"
+
 echo
 echo "rs-tool.selftest: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
