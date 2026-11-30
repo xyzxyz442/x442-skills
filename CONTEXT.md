@@ -21,6 +21,11 @@ The per-skill evaluation workspace — fixtures, cases, and a grader wrapping th
 read-only verify script.
 _Avoid_: test suite, eval
 
+**Tool resolver**:
+The per-language script in a target repository that hooks and scripts call to run that language's
+code tool at its pinned version. It stops with an install command when the runtime is missing.
+_Avoid_: wrapper, runner, shim
+
 ## Board
 
 **Board**:
