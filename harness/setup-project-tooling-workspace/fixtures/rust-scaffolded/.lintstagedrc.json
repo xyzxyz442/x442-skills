@@ -1,0 +1,4 @@
+{
+  "*.{json,yml,yaml,md}": "prettier --write",
+  "*.rs": ["scripts/rs-tool.sh fmt", "scripts/rs-tool.sh clippy"]
+}

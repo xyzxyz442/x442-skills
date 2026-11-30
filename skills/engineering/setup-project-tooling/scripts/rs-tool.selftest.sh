@@ -12,6 +12,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RS_TOOL="$HERE/../assets/rs-tool.sh"
 INIT="$HERE/../assets/initialize.sh"
+VERIFY="$HERE/verify-project-tooling.sh"
 
 PASS=0
 FAIL=0
@@ -184,6 +185,46 @@ U="$(init_case unwired)"
 (cd "$U" && PATH="$SCRATCH/rustup-bin:$SCRATCH/min-bin" "$BASH" "$INIT" full > /dev/null 2>&1)
 chk "init rust skips an unwired repo (exit 0)" 0 "$?"
 chk "and calls no rustup" "" "$(cat "$LOG")"
+
+verify_level() { # dir id -> level of that finding, or "absent"
+  (cd "$1" && bash "$VERIFY" --json 2> /dev/null) | python3 -c '
+import json, sys
+want = sys.argv[1]
+doc = json.load(sys.stdin)
+levels = [f["level"] for f in doc.get("findings", []) if f.get("id") == want]
+print(levels[0] if levels else "absent")' "$2"
+}
+
+echo "verify-project-tooling.sh Rust checks"
+rust_repo() { # TOOLCHAIN-FILE CHANNEL COMPONENTS [unwired] -> a git repo wired with the Rust module
+  local d
+  d="$(new_case "$PKG2021")"
+  git -C "$d" init -q
+  printf '[toolchain]\nchannel = "%s"\ncomponents = %s\n' "$2" "$3" > "$d/$1"
+  printf '{\n  "*.{json,yml,yaml,md}": "prettier --write",\n  "*.rs": ["scripts/rs-tool.sh fmt", "scripts/rs-tool.sh clippy"]\n}\n' > "$d/.lintstagedrc.json"
+  printf 'target/\n' > "$d/.gitignore"
+  if [ "${4:-}" != unwired ]; then
+    mkdir -p "$d/scripts"
+    cp "$RS_TOOL" "$d/scripts/rs-tool.sh"
+    chmod +x "$d/scripts/rs-tool.sh"
+  fi
+  echo "$d"
+}
+BOTH='["rustfmt", "clippy"]'
+V="$(rust_repo rust-toolchain.toml 1.100.1 "$BOTH")"
+for id in rust.module rust.toolchain_pinned rust.components rust.lintstaged rust.cargo_lock_tracked; do
+  chk "verify passes a pinned rust module: $id" pass "$(verify_level "$V" "$id")"
+done
+chk "verify passes a dated nightly" pass "$(verify_level "$(rust_repo rust-toolchain.toml nightly-2026-11-01 "$BOTH")" rust.toolchain_pinned)"
+chk "verify warns on a floating channel" warn "$(verify_level "$(rust_repo rust-toolchain.toml stable "$BOTH")" rust.toolchain_pinned)"
+chk "verify accepts the legacy toolchain file" pass "$(verify_level "$(rust_repo rust-toolchain 1.100.1 "$BOTH")" rust.toolchain_pinned)"
+chk "verify fails a missing component" fail "$(verify_level "$(rust_repo rust-toolchain.toml 1.100.1 '["rustfmt"]')" rust.components)"
+V="$(rust_repo rust-toolchain.toml 1.100.1 "$BOTH")"
+printf 'Cargo.lock\n' >> "$V/.gitignore"
+chk "verify fails an ignored Cargo.lock" fail "$(verify_level "$V" rust.cargo_lock_tracked)"
+V="$(rust_repo rust-toolchain.toml 1.100.1 "$BOTH" unwired)"
+chk "verify warns an unwired rust repo" warn "$(verify_level "$V" rust.module)"
+chk "and skips the rest of the Rust checks" absent "$(verify_level "$V" rust.toolchain_pinned)"
 
 echo
 echo "rs-tool.selftest: $PASS passed, $FAIL failed"

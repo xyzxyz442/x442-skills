@@ -19,8 +19,8 @@ otherwise be graded against x442-skills. See grade_common.isolated_git_target.
 Usage:
     python3 grade.py <produced-project-dir> [eval_id] [--out grading.json]
 
-`eval_id` is one of the ids in evals/evals.json (scaffolded | unity-scaffolded | fresh |
-legacy-commitizen). With no eval_id, only the
+`eval_id` is one of the ids in evals/evals.json (scaffolded | unity-scaffolded | rust-scaffolded |
+go-scaffolded | fresh | legacy-commitizen). With no eval_id, only the
 verifier-wrap assertion runs. Exits 0 iff nothing failed.
 """
 
@@ -98,6 +98,28 @@ def _grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
             "unity.binary_not_text",
             "unity.manifest",
         ):
+            exps.append(gc.finding(findings, fid, "pass"))
+        exps.append(gc.no_findings_at(findings, "warn", ignore={"releaseit.present"}))
+    elif eval_id in ("rust-scaffolded", "go-scaffolded"):
+        # Post-state: the Rust or Go module applied by hand on the common base. Every check of
+        # that language's section passes, and nothing advisory fires beyond the optional release-it.
+        exps.append(gc.git_diff_empty(target))
+        findings = gc.verify_findings(VERIFY, target)
+        exps.append(gc.finding(findings, "gitattributes.eol_lf", "pass"))
+        exps.append(gc.finding(findings, "gitignore.husky", "pass"))
+        exps.append(gc.finding(findings, "payload.version", "pass"))
+        ids = (
+            (
+                "rust.module",
+                "rust.toolchain_pinned",
+                "rust.components",
+                "rust.lintstaged",
+                "rust.cargo_lock_tracked",
+            )
+            if eval_id == "rust-scaffolded"
+            else ("go.module", "go.tool_pinned", "go.config", "go.lintstaged")
+        )
+        for fid in ids:
             exps.append(gc.finding(findings, fid, "pass"))
         exps.append(gc.no_findings_at(findings, "warn", ignore={"releaseit.present"}))
     elif eval_id == "fresh":
