@@ -264,7 +264,6 @@ sync_python_env() {
   uv sync
 }
 
-# section: execution
 # section: rust (rustup, rust-toolchain.toml)
 # rustfmt and clippy are components of the toolchain rust-toolchain.toml names, so installing that
 # toolchain is the whole bootstrap. As with Python, the marker is the resolver, not the language:
@@ -325,6 +324,7 @@ bootstrap_go() {
   GOWORK=off go tool -n -modfile=golangci-lint.mod golangci-lint > /dev/null
 }
 
+# section: execution
 run_full_bootstrap() {
   if [ -f package.json ]; then
     local pm

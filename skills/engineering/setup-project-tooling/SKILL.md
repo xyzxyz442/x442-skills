@@ -12,9 +12,9 @@ description: >-
 
 # setup-project-tooling
 
-> **Status: beta.** Usable on Node/TypeScript, Python, Rust, Go and Unity repos, with one rough edge — there is no
-> installer script, so every merge below is applied by the agent from this body. Review the diff
-> before committing it.
+> **Status: beta.** Usable on Node/TypeScript, Python, Rust, Go and Unity repos, with one rough edge
+> — there is no installer script, so every merge below is applied by the agent from this body.
+> Review the diff before committing it.
 
 Scaffold a project's dev tooling to match what it actually is. Detect the language(s), **recommend a
 category for the user to confirm** (frontend / backend / library / other), then wire tooling in two
@@ -68,7 +68,7 @@ dependencies below are for the hooks the skill wires, the bundled bootstrap, and
   `initialize.sh` stop with the install command.
 - **Rust repos only:** [rustup](https://rustup.rs) on `PATH`. rustup installs the toolchain
   `rust-toolchain.toml` names, with rustfmt and clippy. A release also needs cargo-edit for
-  `cargo set-version`: `cargo install --locked cargo-edit@0.13.14`. Without them,
+  `cargo set-version`, at the version `rs-tool.sh` pins (`CARGO_EDIT_VERSION`). Without them,
   `scripts/rs-tool.sh` stops with the install command.
 - **Go repos only:** Go 1.24 or newer, for `go tool`. golangci-lint v2.15.0 needs Go 1.26; Go 1.24
   and 1.25 download that toolchain by themselves under the default `GOTOOLCHAIN=auto`. With
@@ -700,9 +700,9 @@ Unity keeps its own rule (`unity.mixed`); this section does not change it.
 
 ### Python
 
-- **Tool resolver** → copy [`assets/py-tool.sh`](assets/py-tool.sh) to `scripts/py-tool.sh` and mark it
-  executable. ruff and black (and, for stream, sqlfluff) are **not** npm packages, and how they are
-  installed varies per machine, so every Python command goes through this one resolver. It runs
+- **Tool resolver** → copy [`assets/py-tool.sh`](assets/py-tool.sh) to `scripts/py-tool.sh` and mark
+  it executable. ruff and black (and, for stream, sqlfluff) are **not** npm packages, and how they
+  are installed varies per machine, so every Python command goes through this one resolver. It runs
   tools through uv only:
 
   | Order | Runner        | Notes                                  |
@@ -772,8 +772,8 @@ lint` with no path has nothing to lint.
 
 Apply when `Cargo.toml` is at the repo root. A Cargo workspace counts.
 
-- **Tool resolver** → copy [`assets/rs-tool.sh`](assets/rs-tool.sh) to `scripts/rs-tool.sh` and mark it
-  executable. Every Rust command goes through it. It never installs a runtime or a tool: without
+- **Tool resolver** → copy [`assets/rs-tool.sh`](assets/rs-tool.sh) to `scripts/rs-tool.sh` and mark
+  it executable. Every Rust command goes through it. It never installs a runtime or a tool: without
   cargo it fails with the rustup install command.
 
   | Command                      | Runs                                                                                                                                         |
@@ -785,12 +785,12 @@ Apply when `Cargo.toml` is at the repo root. A Cargo workspace counts.
   `E` is the edition of the crate each file belongs to, from the nearest `Cargo.toml` above the
   file: its `[package]` edition, else the root's `[workspace.package]` edition when the crate sets
   `edition.workspace = true`, else 2015. Files of different editions get one rustfmt call per
-  edition. rustfmt run directly defaults to edition 2015, so the edition must be passed. rustfmt also
-  formats the out-of-line modules a staged file declares (`mod foo;`). lint-staged re-stages only
-  the files it passed, so such a rewrite stays an unstaged change. Review it in `git status`.
+  edition. rustfmt run directly defaults to edition 2015, so the edition must be passed. rustfmt
+  also formats the out-of-line modules a staged file declares (`mod foo;`). lint-staged re-stages
+  only the files it passed, so such a rewrite stays an unstaged change. Review it in `git status`.
 
 - **Pinning** → copy [`assets/rust-toolchain.toml`](assets/rust-toolchain.toml) when the repo has
-  no toolchain file. It pins channel `1.100.1` with the `rustfmt` and `clippy` components, so
+  no toolchain file. It pins an exact channel with the `rustfmt` and `clippy` components, so
   rustup installs the same rustfmt and clippy for everyone. Writing it needs no rustup. When
   `rust-toolchain.toml` or the legacy extensionless `rust-toolchain` exists, do not change
   `channel`. Add a missing `rustfmt` or `clippy` to `components` and report it. A floating channel
@@ -846,8 +846,8 @@ Apply when `go.mod` is at the repo root. A `go.work` beside it is supported. A r
 modules and **no** root `go.mod` is out of scope: apply the common base and report it (the verifier
 warns `go.root_module`).
 
-- **Tool resolver** → copy [`assets/go-tool.sh`](assets/go-tool.sh) to `scripts/go-tool.sh` and mark it
-  executable. golangci-lint is the only Go tool: it lints (`run`) and formats (`fmt`).
+- **Tool resolver** → copy [`assets/go-tool.sh`](assets/go-tool.sh) to `scripts/go-tool.sh` and mark
+  it executable. golangci-lint is the only Go tool: it lints (`run`) and formats (`fmt`).
 
   | Command                    | Runs                                                                                                                                      |
   | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -878,9 +878,9 @@ warns `go.root_module`).
   `golangci-lint.mod` and `golangci-lint.sum`. The `toolchain` directive in `go.mod` belongs to the
   project; do not change it.
 
-- **Config** → copy [`assets/golangci.yml`](assets/golangci.yml) to `.golangci.yml` when the repo has
-  no golangci-lint config (`.golangci.yml`, `.yaml`, `.toml` or `.json`). It enables the gofmt and
-  goimports formatters only, which is what VS Code's Go extension applies on save. gofumpt stays
+- **Config** → copy [`assets/golangci.yml`](assets/golangci.yml) to `.golangci.yml` when the repo
+  has no golangci-lint config (`.golangci.yml`, `.yaml`, `.toml` or `.json`). It enables the gofmt
+  and goimports formatters only, which is what VS Code's Go extension applies on save. gofumpt stays
   off, because gopls does not apply it by default and the two would rewrite each other's output.
 - **Existing golangci-lint setup → detect, then ask.** A config without `version: "2"` is a v1
   config, and the pinned v2 would fail every commit on it. Ask whether to run
@@ -1174,11 +1174,11 @@ failure). Then spot-check:
    ruff (else the pin), and each tool runs. With `uv` removed from `PATH` it must fail with the uv
    install command, not fall back to pip, pipx or a `.venv`. After a uv migration the verifier
    passes `python.uv_project`, `python.uv_runner` and `ci.python_uv`; when the user kept the old
-   setup they warn. For Rust, `scripts/rs-tool.sh --tools` prints `rustfmt clippy cargo-set-version`,
-   and the verifier passes `rust.module`, `rust.toolchain_pinned`, `rust.components`,
-   `rust.lintstaged` and `rust.cargo_lock_tracked`. For Go, `scripts/go-tool.sh --tools` prints
-   `golangci-lint`, and the verifier passes `go.module`, `go.tool_pinned`, `go.config` and
-   `go.lintstaged`.
+   setup they warn. For Rust, `scripts/rs-tool.sh --tools` prints `rustfmt clippy
+cargo-set-version`, and the verifier passes `rust.module`, `rust.toolchain_pinned`,
+   `rust.components`, `rust.lintstaged` and `rust.cargo_lock_tracked`. For Go, `scripts/go-tool.sh
+--tools` prints `golangci-lint`, and the verifier passes `go.module`, `go.tool_pinned`,
+   `go.config` and `go.lintstaged`.
 5. **Editor:** `.editorconfig`, `.prettierrc`, `.prettierignore`, and `.vscode/settings.json`
    present; `.vscode/extensions.json` lists the stack's extensions; `.vscode/tasks.json` has the
    **Bootstrap Workspace** task and `initialize.sh` is present and executable.
