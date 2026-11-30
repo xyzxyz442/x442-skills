@@ -175,8 +175,10 @@ discover_endpoints() {
 # Ask CRG's own interpreter, via its shebang, whether sentence-transformers is importable.
 # find_spec resolves metadata without importing torch — the whole point of this file.
 sentence_transformers_present() {
-  crg=$(command -v code-review-graph 2> /dev/null) || return 1
-  py=$(head -1 "$crg" 2> /dev/null | sed 's/^#!//')
+  # Ask uv for the tool's own interpreter. The console script's shebang is no guide: for a long
+  # install path uv writes a /bin/sh wrapper there, not the Python path.
+  command -v uv > /dev/null 2>&1 || return 1
+  py="$(uv tool dir 2> /dev/null)/code-review-graph/bin/python"
   [ -x "$py" ] || return 1
   "$py" -c 'import importlib.util,sys; sys.exit(0 if importlib.util.find_spec("sentence_transformers") else 1)' 2> /dev/null
 }
@@ -398,13 +400,20 @@ apply_local() {
   m="${MODEL:-$DEFAULT_LOCAL_MODEL}"
   if ! sentence_transformers_present; then
     echo "The local provider needs sentence-transformers (pulls PyTorch, roughly 2 GB)."
-    echo "  pipx inject code-review-graph sentence-transformers"
+    echo "  uv tool install --with sentence-transformers code-review-graph"
     confirm "Install it now?" || {
       echo "Skipped. Nothing changed."
       exit 0
     }
-    pipx inject code-review-graph sentence-transformers || {
-      echo "Install failed." >&2
+    command -v uv > /dev/null 2>&1 || {
+      echo "uv is not on PATH. Install it first: curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
+      exit 1
+    }
+    # Adds the package to the uv tool's environment. A later plain `uv tool install
+    # code-review-graph` replaces the requirement list and drops it again.
+    uv tool install --with sentence-transformers code-review-graph || {
+      echo "Install failed. If code-review-graph came from pipx or pip, remove that install and" >&2
+      echo "re-run, or add --force to replace its executable." >&2
       exit 1
     }
   fi

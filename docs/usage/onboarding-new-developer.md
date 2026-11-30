@@ -21,7 +21,7 @@ macOS, Linux and Windows (WSL). Read it first if you are on Windows.
 | Base tools                   | your `PATH`                                      | you, step 1                        | no                    |
 | AI assistant                 | CLI + VS Code extension                          | you, step 3                        | no                    |
 | Skills                       | `~/.agents/skills/`, `~/.claude/skills/`         | you, step 4                        | same source, per user |
-| Graph tools                  | `pipx` virtualenvs                               | you, step 5                        | no                    |
+| Graph tools                  | uv tool environments                             | you, step 5                        | no                    |
 | Secret guard (home layer)    | `~/.claude/bin`, `~/.claude/settings.json`       | `setup-secret-guard`, step 6       | no                    |
 | Global context + permissions | `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | you, step 7                        | no — but standardised |
 | Repo context, hooks, tooling | the repo (`AGENTS.md`, `.claude/`, `.husky/`, …) | already committed; you activate it | yes, through git      |
@@ -45,13 +45,13 @@ packages.
 | `python3` | installers, verifiers, JSON merges (3.7 or newer; no packages needed)   |
 | `node`    | commitlint, lint-staged, prettier, release-it; `corepack` for pnpm/yarn |
 | `gh`      | GitHub auth for git, handoff boards with a remote, issue mirroring      |
-| `pipx`    | installs the two graph tools in isolated environments                   |
+| `uv`      | installs the two graph tools; runs the Python lint and format tools     |
 | `trash`   | the house rule is "never `rm`" — deletions go to the system trash       |
 
 Install whatever is missing with the commands in [Platforms](platforms.md), then check:
 
 ```bash
-for t in git bash python3 node gh pipx trash; do
+for t in git bash python3 node gh uv trash; do
   command -v "$t" > /dev/null && echo "ok    $t" || echo "MISS  $t"
 done
 ```
@@ -123,9 +123,9 @@ Check: in a Claude Code session, `/skills` lists the `x442-` skills.
 ## Step 5 — the graph tools
 
 ```bash
-pipx install code-review-graph
-pipx install graphifyy # double "y" on PyPI; the command it installs is `graphify`
-pipx ensurepath        # then open a new terminal
+uv tool install code-review-graph
+uv tool install graphifyy # double "y" on PyPI; the command it installs is `graphify`
+uv tool update-shell      # then open a new terminal
 ```
 
 Both are optional on paper: every graph hook checks for its tool and does nothing when it is

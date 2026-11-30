@@ -78,7 +78,7 @@ def normalize(srv: dict, root: str, cwd_as, have_crg: bool):
         else:
             leftovers.append(
                 "command is the absolute interpreter path %s — install the %s console script "
-                "(pipx install code-review-graph), then re-run" % (command, SERVER)
+                "(uv tool install code-review-graph), then re-run" % (command, SERVER)
             )
     return changes, leftovers
 
