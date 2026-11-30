@@ -6,9 +6,8 @@
 # Package-manager aware (npm/pnpm/yarn/bun, detected from the lockfile). Python tooling runs
 # through scripts/py-tool.sh, which uses uv only (uvx, else uv tool run): with uv present this
 # pre-fetches the tools, and without uv it stops with the install command. Hooks are repaired by
-# re-running the package.json
-# hook-install command (`install:dev` by default), which delegates to scripts/husky.sh and
-# regenerates the gitignored .husky/ hooks.
+# re-running the package.json hook-install command (`install:dev` by default), which delegates to
+# scripts/husky.sh and regenerates the gitignored .husky/ hooks.
 #
 # Usage: ./initialize.sh [full|folder-open] [-f|--force]
 #   full         Full bootstrap (default): deps + hooks (+ Python tool cache when applicable)
