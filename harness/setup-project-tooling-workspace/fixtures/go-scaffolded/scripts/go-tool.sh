@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# go-tool.sh — run golangci-lint for a repo wired by setup-project-tooling.
+# go-tool.sh — the Go tool resolver: run golangci-lint for a repo wired by
+# setup-project-tooling.
 #
 # golangci-lint is the one Go tool: it lints (`run`) and formats (`fmt`, with the gofmt and
 # goimports formatters .golangci.yml enables). Its version has ONE source: the `tool` directive in
@@ -62,7 +63,12 @@ package_dirs() { # PATHS... -> one package directory per line, first-seen order
   local p d seen=$'\n'
   for p in "$@"; do
     d="$(dirname -- "$p")"
-    if [ "$d" != "." ]; then d="./$d"; fi
+    # lint-staged passes absolute paths, which are valid package patterns as they are. A relative
+    # directory needs "./", or Go reads it as an import path.
+    case "$d" in
+      . | /*) ;;
+      *) d="./$d" ;;
+    esac
     case "$seen" in *$'\n'"$d"$'\n'*) continue ;; esac
     seen="$seen$d"$'\n'
     printf '%s\n' "$d"

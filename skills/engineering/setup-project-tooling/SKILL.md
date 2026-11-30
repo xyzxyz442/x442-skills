@@ -700,7 +700,7 @@ Unity keeps its own rule (`unity.mixed`); this section does not change it.
 
 ### Python
 
-- **Toolchain** → copy [`assets/py-tool.sh`](assets/py-tool.sh) to `scripts/py-tool.sh` and mark it
+- **Tool resolver** → copy [`assets/py-tool.sh`](assets/py-tool.sh) to `scripts/py-tool.sh` and mark it
   executable. ruff and black (and, for stream, sqlfluff) are **not** npm packages, and how they are
   installed varies per machine, so every Python command goes through this one resolver. It runs
   tools through uv only:
@@ -772,7 +772,7 @@ lint` with no path has nothing to lint.
 
 Apply when `Cargo.toml` is at the repo root. A Cargo workspace counts.
 
-- **Toolchain** → copy [`assets/rs-tool.sh`](assets/rs-tool.sh) to `scripts/rs-tool.sh` and mark it
+- **Tool resolver** → copy [`assets/rs-tool.sh`](assets/rs-tool.sh) to `scripts/rs-tool.sh` and mark it
   executable. Every Rust command goes through it. It never installs a runtime or a tool: without
   cargo it fails with the rustup install command.
 
@@ -782,8 +782,10 @@ Apply when `Cargo.toml` is at the repo root. A Cargo workspace counts.
   | `clippy [--strict \| --fix]` | `cargo clippy --workspace --all-targets`, paths ignored; `--strict` adds `-- -D warnings`; `--fix` adds `--fix --allow-dirty --allow-staged` |
   | `set-version VERSION`        | `cargo set-version --workspace VERSION` (cargo-edit; release only)                                                                           |
 
-  `E` is the crate's edition from `Cargo.toml`: `[package]`, else `[workspace.package]`, else 2015.
-  rustfmt run directly defaults to edition 2015, so the edition must be passed. rustfmt also
+  `E` is the edition of the crate each file belongs to, from the nearest `Cargo.toml` above the
+  file: its `[package]` edition, else the root's `[workspace.package]` edition when the crate sets
+  `edition.workspace = true`, else 2015. Files of different editions get one rustfmt call per
+  edition. rustfmt run directly defaults to edition 2015, so the edition must be passed. rustfmt also
   formats the out-of-line modules a staged file declares (`mod foo;`). lint-staged re-stages only
   the files it passed, so such a rewrite stays an unstaged change. Review it in `git status`.
 
@@ -844,7 +846,7 @@ Apply when `go.mod` is at the repo root. A `go.work` beside it is supported. A r
 modules and **no** root `go.mod` is out of scope: apply the common base and report it (the verifier
 warns `go.root_module`).
 
-- **Toolchain** → copy [`assets/go-tool.sh`](assets/go-tool.sh) to `scripts/go-tool.sh` and mark it
+- **Tool resolver** → copy [`assets/go-tool.sh`](assets/go-tool.sh) to `scripts/go-tool.sh` and mark it
   executable. golangci-lint is the only Go tool: it lints (`run`) and formats (`fmt`).
 
   | Command                    | Runs                                                                                                                                      |

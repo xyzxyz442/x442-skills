@@ -119,6 +119,8 @@ chk "go lint maps a root file to ." "golangci-lint run --new-from-rev=HEAD ." "$
 run_in "$D" "$GB" lint "my dir/a.go" > /dev/null
 chk "go lint maps a spaced path to one package" "3 golangci-lint run --new-from-rev=HEAD ./my dir" \
   "$(cat "$ARGC") $(cat "$LOG")"
+chk "go lint keeps an absolute package path" "golangci-lint run --new-from-rev=HEAD $D/pkg/a ." \
+  "$(run_in "$D" "$GB" lint "$D/pkg/a/a.go" main.go)"
 chk "go lint whole module" "golangci-lint run ./..." "$(run_in "$D" "$GB" lint)"
 chk "go lint fix files" "golangci-lint run --new-from-rev=HEAD --fix ." "$(run_in "$D" "$GB" lint --fix x.go)"
 chk "go lint fix whole module" "golangci-lint run --fix ./..." "$(run_in "$D" "$GB" lint --fix)"
