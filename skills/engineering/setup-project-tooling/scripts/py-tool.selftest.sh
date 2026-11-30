@@ -186,6 +186,56 @@ cp "$OLD" "$D/scripts/py-tool.sh"
 chk "no uv.lock — the check stays silent" absent "$(verify_level "$D" python.lint_pins_follow_lock)"
 rm -f "$OLD"
 
+# The uv migration advisories. A Python project still managed by pip, pip-tools, Pipenv or Poetry,
+# and a CI workflow that installs Python tools with pip or pipx, each draw a warning that points at
+# the skill's migration prompt. Both are advisory: the level is warn, never fail.
+verify_message() { # dir id -> the message of that finding, or "absent"
+  (cd "$1" && bash "$VERIFY" --json 2> /dev/null) | python3 -c '
+import json, sys
+want = sys.argv[1]
+doc = json.load(sys.stdin)
+msgs = [f["message"] for f in doc.get("findings", []) if f.get("id") == want]
+print(msgs[0] if msgs else "absent")' "$2"
+}
+git_case() { # -> prints a fresh git repo
+  local d
+  d="$(new_case)"
+  git -C "$d" init -q
+  echo "$d"
+}
+
+echo "verify-project-tooling.sh — uv migration"
+D="$(git_case)"
+printf 'requests==2.32.3\n' > "$D/requirements.txt"
+chk "a requirements.txt project with no uv.lock warns" warn "$(verify_level "$D" python.uv_project)"
+case "$(verify_message "$D" python.uv_project)" in *requirements.txt*) NAMED=yes ;; *) NAMED=no ;; esac
+chk "and the warning names what it found" yes "$NAMED"
+D="$(git_case)"
+printf '[tool.poetry]\nname = "demo"\n' > "$D/pyproject.toml"
+chk "a Poetry project warns" warn "$(verify_level "$D" python.uv_project)"
+D="$(git_case)"
+printf '[packages]\nrequests = "*"\n' > "$D/Pipfile"
+chk "a Pipenv project warns" warn "$(verify_level "$D" python.uv_project)"
+D="$(git_case)"
+printf '[project]\nname = "demo"\nversion = "0.1.0"\n' > "$D/pyproject.toml"
+printf 'version = 1\n' > "$D/uv.lock"
+printf 'requests==2.32.3\n' > "$D/requirements.txt"
+chk "a uv project with an exported requirements.txt passes" pass "$(verify_level "$D" python.uv_project)"
+D="$(git_case)"
+chk "a repo with no Python stays silent" absent "$(verify_level "$D" python.uv_project)"
+
+mkdir -p "$D/.github/workflows"
+WF="$D/.github/workflows/ci.yml"
+printf 'jobs:\n  t:\n    steps:\n      - uses: actions/setup-python@v5\n      - run: pip install -r requirements.txt\n' > "$WF"
+chk "a workflow that installs with pip warns" warn "$(verify_level "$D" ci.python_uv)"
+printf 'jobs:\n  t:\n    steps:\n      - run: pipx run ruff check .\n' > "$WF"
+chk "a workflow that runs pipx warns" warn "$(verify_level "$D" ci.python_uv)"
+printf 'jobs:\n  t:\n    steps:\n      - uses: astral-sh/setup-uv@v6\n      - run: uv sync --locked\n' > "$WF"
+chk "a workflow on setup-uv passes" pass "$(verify_level "$D" ci.python_uv)"
+printf 'jobs:\n  t:\n    steps:\n      - run: npm ci\n' > "$WF"
+chk "a workflow with no Python stays silent" absent "$(verify_level "$D" ci.python_uv)"
+rm -f "$WF"
+
 echo
 echo "py-tool selftest: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

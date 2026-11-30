@@ -416,6 +416,42 @@ if [ -f scripts/py-tool.sh ] && [ -f uv.lock ]; then
   fi
 fi
 
+# uv migration (see "Migrating a Python project to uv" in SKILL.md). Every Python tool and every
+# project environment goes through uv. A project still managed by pip, pip-tools, Pipenv or Poetry
+# has no uv.lock, and the skill offers to migrate it. A uv.lock means the project is on uv: a
+# requirements.txt beside it is usually a `uv export` for a Dockerfile, not a second manager.
+# Advisory: keeping the old manager is the user's call, so this never fails. Static and read-only.
+LEGACY_PY=""
+for f in requirements*.txt requirements*.in Pipfile Pipfile.lock poetry.lock setup.py setup.cfg; do
+  [ -f "$f" ] && LEGACY_PY="${LEGACY_PY:+$LEGACY_PY }$f"
+done
+if [ -f pyproject.toml ] && grep -q '^\[tool\.poetry' pyproject.toml 2> /dev/null; then
+  LEGACY_PY="${LEGACY_PY:+$LEGACY_PY }[tool.poetry]"
+fi
+CI_PIP=""
+CI_UV=""
+for wf in .github/workflows/*.yml .github/workflows/*.yaml; do
+  [ -f "$wf" ] || continue
+  if grep -q 'astral-sh/setup-uv' "$wf"; then
+    CI_UV="${CI_UV:+$CI_UV }$wf"
+  elif grep -Eq 'pip[0-9.]* install|python[0-9.]* -m pip|pipx |actions/setup-python' "$wf"; then
+    CI_PIP="${CI_PIP:+$CI_PIP }$wf"
+  fi
+done
+if [ -n "$LEGACY_PY" ] || [ -f uv.lock ] || [ -n "$CI_PIP" ] || [ -n "$CI_UV" ]; then
+  section "5d. uv migration"
+  if [ -f uv.lock ]; then
+    ok python.uv_project "uv.lock present — the project's environment is managed by uv"
+  elif [ -n "$LEGACY_PY" ]; then
+    warn python.uv_project "Python project not on uv (found $LEGACY_PY, no uv.lock) — re-run setup-project-tooling to migrate it with migrate-to-uv, or ignore if kept on purpose"
+  fi
+  if [ -n "$CI_PIP" ]; then
+    warn ci.python_uv "CI installs Python with pip, pipx or setup-python and not uv ($CI_PIP) — switch to astral-sh/setup-uv and uv sync --locked; see SKILL.md"
+  elif [ -n "$CI_UV" ]; then
+    ok ci.python_uv "CI sets up Python through astral-sh/setup-uv"
+  fi
+fi
+
 section "6. Release automation (release-it) — optional per profile"
 if [ -f .release-it.json ]; then
   if is_json .release-it.json; then ok releaseit.valid ".release-it.json present and valid JSON"; else bad releaseit.valid ".release-it.json is not valid JSON"; fi
