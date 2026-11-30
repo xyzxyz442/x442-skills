@@ -11,6 +11,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RS_TOOL="$HERE/../assets/rs-tool.sh"
+INIT="$HERE/../assets/initialize.sh"
 
 PASS=0
 FAIL=0
@@ -38,7 +39,7 @@ make_stub() { # dir name
 for s in cargo rustfmt cargo-set-version; do make_stub "$SCRATCH/all-bin" "$s"; done
 for s in cargo rustfmt; do make_stub "$SCRATCH/no-edit-bin" "$s"; done
 make_stub "$SCRATCH/no-cargo-bin" rustfmt
-for u in awk sed grep dirname; do
+for u in awk sed grep dirname find chmod; do
   ln -s "$(command -v "$u")" "$SCRATCH/min-bin/$u"
   MADE+=("$SCRATCH/min-bin/$u")
 done
@@ -142,6 +143,47 @@ chk "rs tools list" "rustfmt clippy cargo-set-version" \
 R="$(run_err "$D" "$SCRATCH/all-bin" nope)"
 chk "rs unknown tool exits 1" 1 "${R%% *}"
 chk "and says unknown tool" yes "$(has "$R" "unknown tool")"
+
+echo "initialize.sh with the Rust module"
+RUSTUP_STATE="$SCRATCH/rustup.installed"
+export RUSTUP_STATE
+mkdir -p "$SCRATCH/rustup-bin"
+cat > "$SCRATCH/rustup-bin/rustup" << 'SH'
+#!/bin/sh
+case "$1" in
+  toolchain)
+    printf 'rustup %s\n' "$*" > "$RUNNER_LOG"
+    : > "$RUSTUP_STATE"
+    ;;
+  which) [ -f "$RUSTUP_STATE" ] ;;
+esac
+SH
+chmod +x "$SCRATCH/rustup-bin/rustup"
+MADE+=("$SCRATCH/rustup-bin/rustup" "$RUSTUP_STATE")
+init_case() { # [unwired] -> prints a scratch repo with Cargo.toml (+ a non-executable rs-tool.sh)
+  local d
+  d="$(new_case "$PKG2021")"
+  printf '[toolchain]\nchannel = "1.100.1"\ncomponents = ["rustfmt", "clippy"]\n' > "$d/rust-toolchain.toml"
+  if [ "${1:-}" != unwired ]; then
+    mkdir -p "$d/scripts"
+    cp "$RS_TOOL" "$d/scripts/rs-tool.sh"
+    chmod -x "$d/scripts/rs-tool.sh"
+  fi
+  echo "$d"
+}
+I="$(init_case)"
+: > "$LOG"
+(cd "$I" && PATH="$SCRATCH/rustup-bin:$SCRATCH/min-bin" "$BASH" "$INIT" full > /dev/null 2>&1)
+chk "init rust installs the pinned toolchain" "rustup toolchain install" "$(cat "$LOG")"
+chk "init rust restores +x" yes "$([ -x "$I/scripts/rs-tool.sh" ] && echo yes || echo no)"
+R="$(cd "$I" && PATH="$SCRATCH/min-bin" "$BASH" "$INIT" full 2>&1 > /dev/null)"
+chk "init rust without rustup exits non-zero" yes "$([ $? -ne 0 ] && echo yes || echo no)"
+chk "and prints the rustup install command" yes "$(has "$R" "https://sh.rustup.rs")"
+U="$(init_case unwired)"
+: > "$LOG"
+(cd "$U" && PATH="$SCRATCH/rustup-bin:$SCRATCH/min-bin" "$BASH" "$INIT" full > /dev/null 2>&1)
+chk "init rust skips an unwired repo (exit 0)" 0 "$?"
+chk "and calls no rustup" "" "$(cat "$LOG")"
 
 echo
 echo "rs-tool.selftest: $PASS passed, $FAIL failed"
