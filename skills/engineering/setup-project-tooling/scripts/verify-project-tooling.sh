@@ -509,18 +509,27 @@ sys.exit(1)
 PY
 }
 
+# A language module's tool resolver: absent means the module was never applied (common base only,
+# warn, and the caller skips the rest of its section); present but not executable fails, because
+# lint-staged calls it directly. Returns 0 when the resolver file exists.
+check_resolver() { # id path manifest language
+  if [ ! -f "$2" ]; then
+    warn "$1" "$3 present but $2 absent — the $4 module is not applied (common base only); re-run setup-project-tooling to wire it"
+    return 1
+  fi
+  if [ -x "$2" ]; then
+    ok "$1" "$2 present and executable"
+  else
+    bad "$1" "$2 present but not executable (chmod +x) — lint-staged calls it directly"
+  fi
+  return 0
+}
+
 # Rust module (see "Rust" in SKILL.md). Runs when Cargo.toml is at the root. Without
 # scripts/rs-tool.sh the repo has the common base only: one warning, and nothing else to grade.
 if [ -f Cargo.toml ]; then
   section "5e. Rust"
-  if [ ! -f scripts/rs-tool.sh ]; then
-    warn rust.module "Cargo.toml present but scripts/rs-tool.sh absent — the Rust module is not applied (common base only); re-run setup-project-tooling to wire it"
-  elif [ ! -x scripts/rs-tool.sh ]; then
-    bad rust.module "scripts/rs-tool.sh present but not executable (chmod +x) — lint-staged calls it directly"
-  else
-    ok rust.module "scripts/rs-tool.sh present and executable"
-  fi
-  if [ -f scripts/rs-tool.sh ]; then
+  if check_resolver rust.module scripts/rs-tool.sh Cargo.toml Rust; then
     TOOLCHAIN=""
     for f in rust-toolchain.toml rust-toolchain; do
       if [ -f "$f" ]; then
@@ -541,7 +550,7 @@ if [ -f Cargo.toml ]; then
       if printf '%s' "$CHANNEL" | grep -qE '^([0-9]+\.[0-9]+(\.[0-9]+)?|(nightly|beta|stable)-[0-9]{4}-[0-9]{2}-[0-9]{2})$'; then
         ok rust.toolchain_pinned "$TOOLCHAIN pins channel $CHANNEL"
       else
-        warn rust.toolchain_pinned "$TOOLCHAIN channel '${CHANNEL:-none}' floats — rustfmt and clippy change under you; pin a version such as 1.100.1"
+        warn rust.toolchain_pinned "$TOOLCHAIN channel '${CHANNEL:-none}' floats — rustfmt and clippy change under you; pin an exact version"
       fi
       if [ "$PLAIN" = 1 ]; then
         warn rust.components "plain rust-toolchain cannot list components (rustup's default profile still installs rustfmt and clippy) — convert it to rust-toolchain.toml to pin them"
@@ -568,21 +577,26 @@ fi
 
 # Go module (see "Go" in SKILL.md). Runs when go.mod is at the root. A repo whose only go.mod files
 # are nested has no root module, which the Go module does not cover.
-if [ ! -f go.mod ] && [ -n "$(find . -mindepth 2 -maxdepth 3 -name go.mod -not -path './node_modules/*' -print -quit 2> /dev/null)" ]; then
+NESTED_GO=""
+if [ ! -f go.mod ]; then
+  NESTED_GO="$(find . -mindepth 2 -maxdepth 3 -name go.mod -not -path './node_modules/*' -print -quit 2> /dev/null)"
+fi
+if [ -f go.mod ] || [ -n "$NESTED_GO" ]; then
   section "5f. Go"
+fi
+if [ -n "$NESTED_GO" ]; then
   warn go.root_module "go.mod files only below the root — the Go module needs a root go.mod; nested-module repos are out of scope"
 fi
 if [ -f go.mod ]; then
-  section "5f. Go"
-  if [ ! -f scripts/go-tool.sh ]; then
-    warn go.module "go.mod present but scripts/go-tool.sh absent — the Go module is not applied (common base only); re-run setup-project-tooling to wire it"
-  elif [ ! -x scripts/go-tool.sh ]; then
-    bad go.module "scripts/go-tool.sh present but not executable (chmod +x) — lint-staged calls it directly"
-  else
-    ok go.module "scripts/go-tool.sh present and executable"
-  fi
-  if [ -f scripts/go-tool.sh ]; then
-    if grep -qx 'tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint' golangci-lint.mod 2> /dev/null && [ -f golangci-lint.sum ]; then
+  if check_resolver go.module scripts/go-tool.sh go.mod Go; then
+    # `go get -tool` writes `tool PATH` for one tool and a `tool ( ... )` block for several.
+    if awk '
+      /^tool[[:space:]]*\(/ { blk = 1; next }
+      blk && /^[[:space:]]*\)/ { blk = 0; next }
+      { line = $0; sub(/^tool[[:space:]]+/, "", line); if (!blk && line == $0) next; gsub(/^[[:space:]]+|[[:space:]]+$/, "", line) }
+      line == "github.com/golangci/golangci-lint/v2/cmd/golangci-lint" { found = 1 }
+      END { exit found ? 0 : 1 }
+    ' golangci-lint.mod 2> /dev/null && [ -f golangci-lint.sum ]; then
       ok go.tool_pinned "golangci-lint.mod pins golangci-lint with a tool directive"
     else
       bad go.tool_pinned "golangci-lint.mod with a golangci-lint tool line and golangci-lint.sum are required — re-run setup-project-tooling"
