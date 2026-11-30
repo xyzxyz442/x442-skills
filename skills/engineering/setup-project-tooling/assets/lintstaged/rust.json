@@ -1,0 +1,3 @@
+{
+  "*.rs": ["scripts/rs-tool.sh fmt", "scripts/rs-tool.sh clippy"]
+}

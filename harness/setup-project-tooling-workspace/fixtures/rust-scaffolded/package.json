@@ -1,0 +1,22 @@
+{
+  "name": "acme-rs-tooling-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "install:dev": "npm install && scripts/husky.sh install",
+    "lint": "scripts/rs-tool.sh clippy --strict",
+    "lint:fix": "scripts/rs-tool.sh clippy --fix",
+    "format": "prettier --check . && scripts/rs-tool.sh fmt --check",
+    "format:fix": "prettier --write --list-different . && scripts/rs-tool.sh fmt",
+    "lint-staged": "lint-staged"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.1.0",
+    "@commitlint/config-conventional": "^21.1.0",
+    "@commitlint/types": "^21.1.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.0.8",
+    "prettier": "^3.8.4",
+    "prettier-plugin-sh": "^0.18.1"
+  }
+}
