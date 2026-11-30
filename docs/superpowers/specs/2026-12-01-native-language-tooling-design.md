@@ -160,6 +160,8 @@ pin: the verifier gives `[warn] rust.toolchain_pinned`, not `[FAIL]`.
 - `clippy [paths]` ignores the paths and runs `cargo clippy --workspace --all-targets`. clippy
   checks a crate, not a file. Warnings print; errors block (see "Old warnings").
 - `clippy --strict` adds `-- -D warnings`. The `lint` script and CI use it.
+- `set-version <version>` runs `cargo set-version --workspace <version>` (release only; see
+  Release below).
 - `--tools` lists the known tools, as in `py-tool.sh`.
 - Without `cargo` or `rustup`, it fails with the rustup install command.
 
@@ -194,9 +196,22 @@ that template ignore it, so remove or comment out any `Cargo.lock` line, as with
 **Bootstrap.** When `scripts/rs-tool.sh` exists, `initialize.sh` makes rustup install the toolchain
 the file names (with its components). Without rustup it stops with the install command.
 
-**Release.** release-it stays. When release-it is wired, `@release-it/bumper` writes the new version
-to `Cargo.toml` (`package.version`, or `workspace.package.version` in a workspace), and an
-`after:bump` hook refreshes `Cargo.lock` (`cargo update --workspace`). See "To verify" below.
+**Release.** release-it stays and owns the changelog and the tag. The Rust version bump uses Rust's
+own tool, not `@release-it/bumper`: an `after:bump` hook in `.release-it.json` runs
+`scripts/rs-tool.sh set-version ${version}`, which calls `cargo set-version --workspace <version>`
+(from the cargo-edit crate). Verified on 2026-12-01 with cargo 1.100.1 and cargo-edit's
+`set-version`:
+
+- a single crate: `Cargo.toml` and the crate's `Cargo.lock` entry move together;
+- a workspace with `version.workspace = true`: `[workspace.package].version`, every inheriting
+  member, the `version` requirement of a path dependency on a sibling crate, and `Cargo.lock` all
+  move together.
+
+The bumper plugin would need one entry per manifest, would miss the sibling requirements unless
+each is listed, and would still need a separate `Cargo.lock` refresh, so it is not used. cargo-edit is a third-party crate, not part of cargo, and has no
+ephemeral runner like uvx. `rs-tool.sh` pins its version and, when `cargo-set-version` is missing,
+fails with `cargo install --locked cargo-edit@<pin>`. A release is a manual step, so the hint is
+enough; the commit hook never needs cargo-edit.
 
 ## Go module
 
@@ -318,9 +333,8 @@ future-improvement doc.
 
 ## To verify before building
 
-- `@release-it/bumper` TOML support and the exact `type`/`path` for `Cargo.toml`. If it has no TOML
-  type, its text fallback can also rewrite dependency versions that match the old version.
-- `cargo update --workspace` refreshes only the workspace members' entries in `Cargo.lock`.
+- `${version}` is available in release-it's `after:bump` hook (the docs say so; it is not available
+  in `init` hooks).
 - `golangci-lint fmt` accepts file paths and has a check mode for `format` (`--diff` or similar).
 - The current golangci-lint v2 release to pin, and its minimum Go version.
 - `go tool -n` prints the cached tool binary path (Go 1.24+), and `-modfile` works with it.
