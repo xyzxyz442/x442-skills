@@ -58,9 +58,10 @@ dependencies below are for the hooks the skill wires, the bundled bootstrap, and
   ships with Node; bun must already be installed.
 - **Runtime:** `bash` and `git`. `scripts/husky.sh install` sets `core.hooksPath` and refuses to
   run outside a git working tree.
-- **Python repos only:** one of `uvx`, `uv`, `pipx`, or a `.venv` holding the tools, tried in that
-  order by `scripts/py-tool.sh`. With none of the first three, `initialize.sh` builds the `.venv`
-  with `python3 -m venv`, which needs `python3` 3.10+.
+- **Python repos only:** [uv](https://docs.astral.sh/uv/getting-started/installation/) on `PATH`.
+  `scripts/py-tool.sh` runs every tool through `uvx`, or `uv tool run` when only the `uv` binary is
+  present. There is no pip, pipx or virtualenv fallback. Without uv, `py-tool.sh` and
+  `initialize.sh` stop with the install command.
 - **Network:** `curl` fetches the `.gitignore` baseline from toptal.com.
 - **Verifier:** `scripts/verify-project-tooling.sh` needs `python3` to validate JSON and to render
   `--json` output.
@@ -398,9 +399,9 @@ to commit:
   on `scripts/husky.sh`, and
   regenerates the tracked `.husky/commit-msg` + `.husky/pre-commit`. A dispatcher that is present
   but not executable counts as broken, since the hooks are one-line wrappers around it.
-- **Python** — makes the toolchain runnable through `scripts/py-tool.sh`. With uv or pipx present it
-  pre-fetches the tools so the first commit does not pay a download inside a git hook; with
-  neither, it creates the `.venv` fallback and installs the versions `py-tool.sh` resolves. The trigger
+- **Python** — makes the toolchain runnable through `scripts/py-tool.sh`. With uv present it
+  pre-fetches the tools so the first commit does not pay a download inside a git hook. Without uv
+  it stops with the uv install command; it never installs uv and never builds a pip `.venv`. The trigger
   is `scripts/py-tool.sh` existing, **not** the presence of `*.py` files: a base-only repo can hold
   Python (test graders, a one-off script) without ever wiring the Python module, and bootstrapping
   it there would fail on the missing resolver and take the whole folder-open task down with it.
@@ -583,24 +584,23 @@ refresh installs to `.husky/post-commit`. `setup-graph-hooks` already detects hu
 
 - **Toolchain** → copy [`assets/py-tool.sh`](assets/py-tool.sh) to `scripts/py-tool.sh` and mark it
   executable. ruff and black (and, for stream, sqlfluff) are **not** npm packages, and how they are
-  installed varies per machine, so every Python command goes through this one resolver:
+  installed varies per machine, so every Python command goes through this one resolver. It runs
+  tools through uv only:
 
-  | Order | Runner             | Notes                                           |
-  | ----- | ------------------ | ----------------------------------------------- |
-  | 1     | `uvx`              | ephemeral, cached, exact pin                    |
-  | 2     | `uv tool run`      | when only the `uv` binary is on `PATH`          |
-  | 3     | `pipx run --spec`  | same pin, slower                                |
-  | 4     | `.venv/bin/<tool>` | traditional virtualenv; whatever the venv holds |
+  | Order | Runner        | Notes                                  |
+  | ----- | ------------- | -------------------------------------- |
+  | 1     | `uvx`         | ephemeral, cached, exact version       |
+  | 2     | `uv tool run` | when only the `uv` binary is on `PATH` |
 
-  Falling through all four fails with an install hint rather than a confusing "command not found"
-  inside a git hook. **Each tool's version has one source.** A uv project can list ruff or black in
+  Without either, it fails with the uv install command rather than a confusing "command not found"
+  inside a git hook. Payload 9 and earlier also tried `pipx run` and a pip-built `.venv`; payload
+  10 dropped both, together with the `--spec` option that only fed that `.venv`. **Each tool's
+  version has one source.** A uv project can list ruff or black in
   a dependency group, for the `.venv` and the editor, and `uv.lock` then locks it. In that case
   `py-tool.sh` takes the locked version. The hooks and the `.venv` then run the same version, and
   Renovate's lockfile maintenance moves both together. Otherwise the pins in `py-tool.sh` apply.
   `package.json` and `.lintstagedrc.json` name the tool only, so neither source is repeated in a
-  config file that could silently disagree. `scripts/py-tool.sh --spec ruff` prints the pip
-  requirement specifier for the version it resolved, which is how `initialize.sh` installs matching
-  versions when it has to build the `.venv` fallback. A `py-tool.sh` from payload 8 or earlier
+  config file that could silently disagree. A `py-tool.sh` from payload 8 or earlier
   ignores `uv.lock`; `verify-project-tooling.sh` fails `python.lint_pins_follow_lock` on such a
   repo when its lock holds a lint tool.
 
@@ -625,7 +625,7 @@ refresh installs to `.husky/post-commit`. `setup-graph-hooks` already detects hu
 - **editorconfig** → append [`assets/editorconfig/python`](assets/editorconfig/python) (`*.py`,
   `*.ipynb` → 4-space).
 - **vscode** → merge [`assets/vscode/python.json`](assets/vscode/python.json) (Pylance analysis,
-  `[python]` → black-formatter). It deliberately sets **no** tool paths: with uvx or pipx there is no
+  `[python]` → black-formatter). It deliberately sets **no** tool paths: with uvx there is no
   stable executable path to point at, so the extensions resolve from the interpreter the user selects.
 - **extensions** → `ms-python.python`, `ms-python.black-formatter`.
 
@@ -896,9 +896,9 @@ failure). Then spot-check:
 4. **Format and lint:** `<pm> run format` is the unscoped prettier pair, and `prettier --check .`
    skips build output and lockfiles through `.gitignore` + `.prettierignore`. For Node/TS, `lint`
    names only directories that exist and carries no `--fix`. For Python, `scripts/py-tool.sh` is
-   executable, `--spec ruff` prints an exact requirement (the `uv.lock` version when the lock holds
-   ruff, else the pin), and each tool runs — including with `uv`
-   and `pipx` removed from `PATH`, which must fall through to `.venv` or fail with the install hint.
+   executable, `scripts/py-tool.sh ruff --version` prints the `uv.lock` version when the lock holds
+   ruff (else the pin), and each tool runs. With `uv` removed from `PATH` it must fail with the uv
+   install command, not fall back to pip, pipx or a `.venv`.
 5. **Editor:** `.editorconfig`, `.prettierrc`, `.prettierignore`, and `.vscode/settings.json`
    present; `.vscode/extensions.json` lists the stack's extensions; `.vscode/tasks.json` has the
    **Bootstrap Workspace** task and `initialize.sh` is present and executable.

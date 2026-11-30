@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
-# py-tool.sh — run a pinned Python tool without assuming how it is installed.
+# py-tool.sh — run a pinned Python tool through uv.
 #
-# Resolution order: uvx (or `uv tool run`) -> `pipx run` -> the repo's .venv. The first one
-# available wins, so a machine with uv gets ephemeral, cached, correctly pinned tools and a
-# machine with neither uv nor pipx still works from a traditional virtualenv.
+# uv is the only runner: `uvx`, or `uv tool run` when only the uv binary is on PATH. Both give
+# ephemeral, cached tools at an exact version. Without uv the script stops with the install command;
+# there is no pip, pipx or virtualenv fallback.
 #
 # Each tool's version has ONE source. When uv.lock locks the tool (a uv project that lists it in a
 # dependency group, for the .venv and the editor), the locked version wins, so the hooks and the
 # .venv run the same version and Renovate's lockfile maintenance moves both at once. Otherwise the
-# pins below apply. uv.lock is read from the current directory, like .venv: the hooks, the
-# package.json scripts and initialize.sh all run from the repo root. package.json and .lintstagedrc.json name the tool only, so neither source
-# is ever repeated in a config file that could silently disagree.
+# pins below apply. uv.lock is read from the current directory: the hooks, the package.json
+# scripts and initialize.sh all run from the repo root. package.json and .lintstagedrc.json name
+# the tool only, so neither source is ever repeated in a config file that could silently disagree.
 #
 # Usage: scripts/py-tool.sh <tool> [args...]     run the tool
-#        scripts/py-tool.sh --spec <tool>        print its pip requirement specifier
 #        scripts/py-tool.sh --tools              list the tools this script knows
 #   <tool> is ruff, black or sqlfluff.
 
@@ -23,12 +22,10 @@ RUFF_VERSION="0.15.22"
 BLACK_VERSION="26.5.1"
 SQLFLUFF_VERSION="4.2.2"
 
-VENV_DIR=".venv"
 LOCK_FILE="uv.lock"
 
 print_usage() {
   echo "Usage: $0 <tool> [args...]   run a pinned Python tool (ruff | black | sqlfluff)"
-  echo "       $0 --spec <tool>      print the pip requirement specifier, e.g. ruff==0.0.0"
   echo "       $0 --tools            list the known tools"
 }
 
@@ -78,22 +75,14 @@ run_tool() {
     exec uvx "$tool@$version" "$@"
   elif command_exists uv; then
     exec uv tool run "$tool@$version" "$@"
-  elif command_exists pipx; then
-    exec pipx run --spec "$tool==$version" "$tool" "$@"
-  elif [ -x "$VENV_DIR/bin/$tool" ]; then
-    # Traditional virtualenv fallback. The version is not enforced here — whatever the venv holds
-    # is what runs — so `initialize.sh` installs the `--spec` versions when it creates the venv.
-    exec "$VENV_DIR/bin/$tool" "$@"
   fi
 
-  fail "cannot run '$tool': no uv, no pipx, and no $VENV_DIR/bin/$tool.
-  Install uv (recommended):  curl -LsSf https://astral.sh/uv/install.sh | sh
-  or pipx:                   python3 -m pip install --user pipx
-  or create the virtualenv:  ./initialize.sh full"
+  fail "cannot run '$tool': uv is not on PATH.
+  Install uv:  curl -LsSf https://astral.sh/uv/install.sh | sh
+  Other methods: https://docs.astral.sh/uv/getting-started/installation/"
 }
 
 main() {
-  local version
   if [ "$#" -eq 0 ]; then
     print_usage >&2
     fail "no tool given."
@@ -105,12 +94,6 @@ main() {
       ;;
     --tools)
       echo "ruff black sqlfluff"
-      ;;
-    --spec)
-      [ "$#" -ge 2 ] || fail "--spec needs a tool name."
-      # Assign first: a failure inside "$(...)" in an echo argument would not stop the script.
-      version="$(tool_version "$2")"
-      echo "$2==$version"
       ;;
     -*)
       print_usage >&2
