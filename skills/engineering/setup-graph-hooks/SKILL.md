@@ -140,7 +140,7 @@ verifier, and hooks need:
   `subprocess.run(capture_output=True)`), and `git`. The graph read path uses `sqlite3` with FTS5
   when available and falls back to `LIKE` otherwise. No `node` or `jq` (husky is only _detected_, never executed).
 - **Optional graph tools — dormant until built, never required to install the hooks:**
-  `pipx install code-review-graph` (MCP tools + graph search), and `pipx install graphifyy` (note
+  `uv tool install code-review-graph` (MCP tools + graph search), and `uv tool install graphifyy` (note
   the double `y`: the PyPI package is `graphifyy`, the installed command is `graphify`). Every hook
   `command -v`-checks its tool and silently no-ops when absent. Vector embeddings are a separate
   opt-in tier — see step 8; nothing here installs PyTorch.
@@ -298,7 +298,7 @@ be a second, redundant refresh owner — the exact duplicate-rebuild problem the
 exists to prevent.
 
 If neither is installed, tell the user the hooks are wired and dormant, and give the install
-commands: `pipx install code-review-graph` and `pipx install graphifyy` (note the double `y` —
+commands: `uv tool install code-review-graph` and `uv tool install graphifyy` (note the double `y` —
 the PyPI package is `graphifyy`, but the command it installs is `graphify`).
 
 ### 8. Offer semantic search (enabling is optional — surfacing the choice is not)

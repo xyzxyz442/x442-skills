@@ -27,7 +27,7 @@ The graph layer is installed and maintained by a small family of skills; this do
 
 Both are **optional and dormant until built**. Every hook `command -v`-checks its tool and
 silently no-ops when the tool or its artifact is absent — the repo is safe with neither
-installed. Install with `pipx install code-review-graph` and `pipx install graphifyy` (note
+installed. Install with `uv tool install code-review-graph` and `uv tool install graphifyy` (note
 the double `y`: the PyPI package is `graphifyy`, the command it installs is `graphify`).
 
 ## How it fits together
@@ -386,7 +386,7 @@ bash skills/engineering/setup-graph-hooks/scripts/setup-embeddings.sh        # c
 `all-MiniLM-L6-v2`, offline after the first run.
 
 ```bash
-pipx inject code-review-graph sentence-transformers # pulls PyTorch, roughly 2 GB
+uv tool install --with sentence-transformers code-review-graph # pulls PyTorch, roughly 2 GB
 code-review-graph embed
 ```
 

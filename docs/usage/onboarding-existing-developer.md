@@ -20,17 +20,17 @@ ones assume the earlier ones pass.
 ### 1. Base tools and accounts
 
 ```bash
-for t in git bash python3 node gh pipx trash code-review-graph graphify; do
+for t in git bash python3 node gh uv trash code-review-graph graphify; do
   command -v "$t" > /dev/null && echo "ok    $t" || echo "MISS  $t"
 done
 gh auth status
 ```
 
-| Finding                                            | Fix                                                                                                                       |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| any `MISS`                                         | [Step 1](onboarding-new-developer.md#step-1--base-tools) or [step 5](onboarding-new-developer.md#step-5--the-graph-tools) |
-| the wrong GitHub account is active                 | `gh auth switch`; see [step 2](onboarding-new-developer.md#step-2--github-authentication)                                 |
-| `graphify` missing but `graphify` is in `pip list` | you installed `graphify` (one "y"), a different package. `pipx install graphifyy`                                         |
+| Finding                                                | Fix                                                                                                                       |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| any `MISS`                                             | [Step 1](onboarding-new-developer.md#step-1--base-tools) or [step 5](onboarding-new-developer.md#step-5--the-graph-tools) |
+| the wrong GitHub account is active                     | `gh auth switch`; see [step 2](onboarding-new-developer.md#step-2--github-authentication)                                 |
+| `graphify` missing but `graphify` is in `uv tool list` | you installed `graphify` (one "y"), a different package. `uv tool install graphifyy`                                      |
 
 ### 2. Skill installs
 
