@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# rs-tool.selftest.sh — behaviour of assets/rs-tool.sh, the Rust tool resolver.
+#
+# Offline and LLM-free: no real cargo, rustfmt or cargo-edit is run. Each case gets a PATH that
+# holds only a few text utilities and, per case, stub `cargo`, `rustfmt` and `cargo-set-version`
+# binaries that record the arguments they were handed. Which binary is called, with which
+# arguments, is the one thing rs-tool.sh decides, so the stubs are the whole contract.
+#
+# Usage: bash rs-tool.selftest.sh     exits non-zero on any failed assertion
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+RS_TOOL="$HERE/../assets/rs-tool.sh"
+
+PASS=0
+FAIL=0
+chk() { # description expected actual
+  if [ "$2" = "$3" ]; then
+    PASS=$((PASS + 1))
+    printf '  ok   %s\n' "$1"
+  else
+    FAIL=$((FAIL + 1))
+    printf '  FAIL %s\n       expected: %s\n       actual:   %s\n' "$1" "$2" "$3"
+  fi
+}
+
+SCRATCH="$(mktemp -d)"
+LOG="$SCRATCH/runner.log"
+ARGC="$SCRATCH/runner.argc"
+export RUNNER_LOG="$LOG" RUNNER_ARGC="$ARGC"
+mkdir -p "$SCRATCH/all-bin" "$SCRATCH/no-edit-bin" "$SCRATCH/no-cargo-bin" "$SCRATCH/min-bin"
+MADE=()
+make_stub() { # dir name
+  printf '#!/bin/sh\nprintf "%%s %%s\\n" "${0##*/}" "$*" > "$RUNNER_LOG"\nprintf "%%s\\n" "$#" > "$RUNNER_ARGC"\n' > "$1/$2"
+  chmod +x "$1/$2"
+  MADE+=("$1/$2")
+}
+for s in cargo rustfmt cargo-set-version; do make_stub "$SCRATCH/all-bin" "$s"; done
+for s in cargo rustfmt; do make_stub "$SCRATCH/no-edit-bin" "$s"; done
+make_stub "$SCRATCH/no-cargo-bin" rustfmt
+for u in awk sed grep dirname; do
+  ln -s "$(command -v "$u")" "$SCRATCH/min-bin/$u"
+  MADE+=("$SCRATCH/min-bin/$u")
+done
+cleanup() {
+  local f
+  for f in "${MADE[@]}" "$LOG" "$ARGC"; do rm -f "$f"; done
+  # Case directories are left for the OS to clear: they hold files the cases wrote (ADR 0028).
+}
+trap cleanup EXIT
+
+new_case() { # [Cargo.toml body] -> prints a fresh case dir
+  local d
+  d="$(mktemp -d "$SCRATCH/case.XXXXXX")"
+  printf '%s\n' "${1:-}" > "$d/Cargo.toml"
+  echo "$d"
+}
+
+# run_in DIR BIN-DIR ARGS... -> the line the stub logged, or "none" when nothing ran.
+run_in() {
+  local dir="$1" bin="$2"
+  shift 2
+  : > "$LOG"
+  (cd "$dir" && PATH="$bin:$SCRATCH/min-bin" "$BASH" "$RS_TOOL" "$@" > /dev/null 2>&1)
+  if [ -s "$LOG" ]; then cat "$LOG"; else echo none; fi
+}
+
+# run_err DIR BIN-DIR ARGS... -> "<exit> <stderr>" on one line.
+run_err() {
+  local dir="$1" bin="$2" out rc
+  shift 2
+  out="$(cd "$dir" && PATH="$bin:$SCRATCH/min-bin" "$BASH" "$RS_TOOL" "$@" 2>&1 > /dev/null)"
+  rc=$?
+  printf '%s %s' "$rc" "$(printf '%s' "$out" | tr '\n' ' ')"
+}
+
+has() { # haystack needle -> yes/no
+  case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac
+}
+
+PKG2021='[package]
+name = "acme-rs"
+version = "0.1.0"
+edition = "2021"'
+
+echo "rs-tool.sh fmt"
+D="$(new_case "$PKG2021")"
+chk "rs fmt uses the package edition" "rustfmt --edition 2021 src/lib.rs src/main.rs" \
+  "$(run_in "$D" "$SCRATCH/all-bin" fmt src/lib.rs src/main.rs)"
+W="$(new_case '[workspace]
+members = ["a"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"')"
+chk "rs fmt uses the workspace edition" "rustfmt --edition 2024 a/src/lib.rs" \
+  "$(run_in "$W" "$SCRATCH/all-bin" fmt a/src/lib.rs)"
+B="$(new_case '[workspace]
+members = ["."]
+
+[workspace.package]
+edition = "2024"
+
+[dependencies]
+x = { version = "1", edition = "2018" }
+
+[package]
+name = "acme-rs"
+edition = "2021"')"
+chk "rs fmt prefers the package edition" "rustfmt --edition 2021 x.rs" \
+  "$(run_in "$B" "$SCRATCH/all-bin" fmt x.rs)"
+N="$(new_case '[package]
+name = "acme-rs"
+version = "0.1.0"')"
+chk "rs fmt defaults to 2015" "rustfmt --edition 2015 x.rs" "$(run_in "$N" "$SCRATCH/all-bin" fmt x.rs)"
+run_in "$D" "$SCRATCH/all-bin" fmt "src/my mod.rs" > /dev/null
+chk "rs fmt keeps a spaced path whole" 3 "$(cat "$ARGC")"
+chk "rs fmt whole workspace" "cargo fmt --all" "$(run_in "$D" "$SCRATCH/all-bin" fmt)"
+chk "rs fmt check whole workspace" "cargo fmt --all -- --check" "$(run_in "$D" "$SCRATCH/all-bin" fmt --check)"
+chk "rs fmt check files" "rustfmt --edition 2021 --check x.rs" "$(run_in "$D" "$SCRATCH/all-bin" fmt --check x.rs)"
+
+echo "rs-tool.sh clippy"
+chk "rs clippy drops paths" "cargo clippy --workspace --all-targets" \
+  "$(run_in "$D" "$SCRATCH/all-bin" clippy src/lib.rs)"
+chk "rs clippy strict" "cargo clippy --workspace --all-targets -- -D warnings" \
+  "$(run_in "$D" "$SCRATCH/all-bin" clippy --strict)"
+chk "rs clippy fix" "cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged" \
+  "$(run_in "$D" "$SCRATCH/all-bin" clippy --fix)"
+
+echo "rs-tool.sh set-version"
+chk "rs set-version" "cargo set-version --workspace 1.2.3" "$(run_in "$D" "$SCRATCH/all-bin" set-version 1.2.3)"
+R="$(run_err "$D" "$SCRATCH/no-edit-bin" set-version 1.2.3)"
+chk "rs set-version without cargo-edit exits 1" 1 "${R%% *}"
+chk "and prints the cargo-edit install command" yes "$(has "$R" "cargo install --locked cargo-edit@0.13.14")"
+
+echo "rs-tool.sh without cargo, and the rest of the interface"
+R="$(run_err "$D" "$SCRATCH/no-cargo-bin" clippy)"
+chk "rs no cargo exits 1" 1 "${R%% *}"
+chk "and prints the rustup install command" yes "$(has "$R" "https://sh.rustup.rs")"
+chk "rs tools list" "rustfmt clippy cargo-set-version" \
+  "$(cd "$D" && PATH="$SCRATCH/all-bin:$SCRATCH/min-bin" "$BASH" "$RS_TOOL" --tools 2> /dev/null)"
+R="$(run_err "$D" "$SCRATCH/all-bin" nope)"
+chk "rs unknown tool exits 1" 1 "${R%% *}"
+chk "and says unknown tool" yes "$(has "$R" "unknown tool")"
+
+echo
+echo "rs-tool.selftest: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]
