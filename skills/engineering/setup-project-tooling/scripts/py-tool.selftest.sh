@@ -2,13 +2,16 @@
 # py-tool.selftest.sh — behaviour of assets/py-tool.sh against a uv.lock, and the verifier check
 # that catches an install whose py-tool.sh ignores the lock.
 #
-# Offline and LLM-free: no real uv, pipx or tool is run. A stub `uvx` on PATH records the argument
-# it was handed, which is the one thing py-tool.sh decides.
+# Offline and LLM-free: no real uv or tool is run. Each run gets a PATH that holds only awk and,
+# per case, a stub `uvx` or `uv` that records the arguments it was handed. Which runner is called,
+# with which version, is the one thing py-tool.sh decides. Nothing installed on the machine can
+# answer instead, so a run with neither stub proves py-tool.sh has no runner but uv.
 #
 # The defect this guards: a uv project that also lists ruff/black in a dependency group locks them
 # in uv.lock. Renovate's lockfile maintenance moves uv.lock and nothing moves the py-tool.sh pins,
 # so the hooks run one version and the .venv another. py-tool.sh now takes the version uv.lock
-# locks, and keeps its own pin only as the fallback for a repo with no lock.
+# locks, and keeps its own pin only as the fallback for a repo with no lock. Since payload 10 it runs
+# tools through uv only: no pipx and no pip-built .venv.
 #
 # Usage: bash py-tool.selftest.sh     exits non-zero on any failed assertion
 set -uo pipefail
@@ -30,16 +33,19 @@ chk() { # description expected actual
 }
 
 SCRATCH="$(mktemp -d)"
-LOG="$SCRATCH/uvx.log"
-STUB="$SCRATCH/uvx"
-cat > "$STUB" << 'SH'
-#!/usr/bin/env bash
-printf '%s\n' "$1" > "$UVX_LOG"
-SH
-chmod +x "$STUB"
-export UVX_LOG="$LOG"
+LOG="$SCRATCH/runner.log"
+export RUNNER_LOG="$LOG"
+mkdir -p "$SCRATCH/uvx-bin" "$SCRATCH/uv-bin" "$SCRATCH/min-bin"
+UVX_STUB="$SCRATCH/uvx-bin/uvx"
+UV_STUB="$SCRATCH/uv-bin/uv"
+AWK_LINK="$SCRATCH/min-bin/awk"
+for stub in "$UVX_STUB" "$UV_STUB"; do
+  printf '#!/bin/sh\nprintf "%%s %%s\\n" "${0##*/}" "$*" > "$RUNNER_LOG"\n' > "$stub"
+  chmod +x "$stub"
+done
+ln -s "$(command -v awk)" "$AWK_LINK"
 cleanup() {
-  rm -f "$STUB" "$LOG"
+  rm -f "$UVX_STUB" "$UV_STUB" "$AWK_LINK" "$LOG"
   # Each case directory is left for the OS to clear: it holds files the case wrote, not ones this
   # script can name one by one (ADR 0028).
 }
@@ -97,45 +103,54 @@ new_case() { # -> prints a fresh case dir
   mktemp -d "$SCRATCH/case.XXXXXX"
 }
 
+# run_in DIR BIN-DIR TOOL ARGS... -> what the runner was handed, or "none" when nothing ran.
+run_in() {
+  local dir="$1" bin="$2"
+  shift 2
+  : > "$LOG"
+  (cd "$dir" && PATH="$bin:$SCRATCH/min-bin" "$BASH" "$PY_TOOL" "$@" > /dev/null 2>&1)
+  if [ -s "$LOG" ]; then cat "$LOG"; else echo none; fi
+}
+
 echo "py-tool.sh with uv.lock locking the tool"
 D="$(new_case)"
 write_lock "$D"
-chk "--spec ruff follows uv.lock" "ruff==0.17.6" "$(cd "$D" && bash "$PY_TOOL" --spec ruff)"
-chk "--spec black follows uv.lock" "black==26.10.1" "$(cd "$D" && bash "$PY_TOOL" --spec black)"
-(cd "$D" && PATH="$SCRATCH:$PATH" bash "$PY_TOOL" ruff --version)
-chk "uvx runs the locked ruff" "ruff@0.17.6" "$(cat "$LOG" 2> /dev/null)"
-# The other runners take the same resolved version. PATH holds only awk (all py-tool.sh needs
-# besides builtins) plus, for the first case, a stub pipx, so no uv or pipx installed on the machine
-# can answer: the pipx branch runs, then with no pipx the .venv branch runs.
-mkdir -p "$SCRATCH/pipx-only" "$SCRATCH/min-bin" "$D/.venv/bin"
-ln -s "$(command -v awk)" "$SCRATCH/min-bin/awk"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" > "$UVX_LOG"\n' > "$SCRATCH/pipx-only/pipx"
-chmod +x "$SCRATCH/pipx-only/pipx"
-(cd "$D" && PATH="$SCRATCH/pipx-only:$SCRATCH/min-bin" "$BASH" "$PY_TOOL" ruff --version)
-chk "pipx runs the locked ruff" "run --spec ruff==0.17.6 ruff --version" "$(cat "$LOG" 2> /dev/null)"
-printf '#!/bin/sh\nprintf "venv %%s\\n" "$*" > "$UVX_LOG"\n' > "$D/.venv/bin/ruff"
-chmod +x "$D/.venv/bin/ruff"
-(cd "$D" && PATH="$SCRATCH/min-bin" "$BASH" "$PY_TOOL" ruff --version)
-chk "with no uv and no pipx the .venv ruff runs" "venv --version" "$(cat "$LOG" 2> /dev/null)"
-rm -f "$SCRATCH/pipx-only/pipx" "$SCRATCH/min-bin/awk" "$D/.venv/bin/ruff"
-chk "sqlfluff not in the lock falls back to the pin" \
-  "sqlfluff==$(pin_of SQLFLUFF_VERSION)" "$(cd "$D" && bash "$PY_TOOL" --spec sqlfluff)"
+chk "uvx runs the locked ruff" "uvx ruff@0.17.6 --version" "$(run_in "$D" "$SCRATCH/uvx-bin" ruff --version)"
+chk "uvx runs the locked black" "uvx black@26.10.1 --check ." "$(run_in "$D" "$SCRATCH/uvx-bin" black --check .)"
+chk "with only uv, uv tool run runs the locked ruff" "uv tool run ruff@0.17.6 --version" \
+  "$(run_in "$D" "$SCRATCH/uv-bin" ruff --version)"
+chk "sqlfluff not in the lock falls back to the pin" "uvx sqlfluff@$(pin_of SQLFLUFF_VERSION) --version" \
+  "$(run_in "$D" "$SCRATCH/uvx-bin" sqlfluff --version)"
+chk "a package the lock holds but py-tool.sh does not know runs nothing" none \
+  "$(run_in "$D" "$SCRATCH/uvx-bin" click --version)"
+(cd "$D" && PATH="$SCRATCH/uvx-bin:$SCRATCH/min-bin" "$BASH" "$PY_TOOL" click --version > /dev/null 2>&1)
+chk "and it exits 1" 1 "$?"
 
-(cd "$D" && bash "$PY_TOOL" --spec click > /dev/null 2>&1)
-chk "--spec on a package the lock holds but py-tool.sh does not know fails" 1 "$?"
+echo "py-tool.sh with no uv on PATH"
+mkdir -p "$D/.venv/bin"
+VENV_RUFF="$D/.venv/bin/ruff"
+printf '#!/bin/sh\nprintf "venv %%s\\n" "$*" > "$RUNNER_LOG"\n' > "$VENV_RUFF"
+chmod +x "$VENV_RUFF"
+chk "a .venv ruff is never used as a runner" none "$(run_in "$D" "$SCRATCH/no-such-bin" ruff --version)"
+rm -f "$VENV_RUFF"
+OUT="$(cd "$D" && PATH="$SCRATCH/min-bin" "$BASH" "$PY_TOOL" ruff --version 2>&1)"
+chk "it exits 1" 1 "$?"
+case "$OUT" in *astral.sh/uv/install.sh*) HINT=yes ;; *) HINT=no ;; esac
+chk "and prints the uv install command" yes "$HINT"
+case "$OUT" in *pipx* | *pip\ * | *virtualenv*) PIPHINT=yes ;; *) PIPHINT=no ;; esac
+chk "and suggests no pip, pipx or virtualenv" no "$PIPHINT"
+(cd "$D" && PATH="$SCRATCH/uvx-bin:$SCRATCH/min-bin" "$BASH" "$PY_TOOL" --spec ruff > /dev/null 2>&1)
+chk "--spec, which only fed the pip .venv, is refused as an unknown option" 1 "$?"
 
 echo "py-tool.sh with no uv.lock"
 D="$(new_case)"
-chk "--spec ruff uses the asset pin" "ruff==$RUFF_PIN" "$(cd "$D" && bash "$PY_TOOL" --spec ruff)"
-chk "--spec black uses the asset pin" "black==$BLACK_PIN" "$(cd "$D" && bash "$PY_TOOL" --spec black)"
-: > "$LOG"
-(cd "$D" && PATH="$SCRATCH:$PATH" bash "$PY_TOOL" ruff --version)
-chk "uvx runs the pinned ruff" "ruff@$RUFF_PIN" "$(cat "$LOG" 2> /dev/null)"
+chk "uvx runs the pinned ruff" "uvx ruff@$RUFF_PIN --version" "$(run_in "$D" "$SCRATCH/uvx-bin" ruff --version)"
+chk "uvx runs the pinned black" "uvx black@$BLACK_PIN --version" "$(run_in "$D" "$SCRATCH/uvx-bin" black --version)"
 
 echo "py-tool.sh with a uv.lock that does not lock the tool"
 D="$(new_case)"
 printf 'version = 1\n\n[[package]]\nname = "demo"\nversion = "0.1.0"\n' > "$D/uv.lock"
-chk "--spec ruff uses the asset pin" "ruff==$RUFF_PIN" "$(cd "$D" && bash "$PY_TOOL" --spec ruff)"
+chk "uvx runs the pinned ruff" "uvx ruff@$RUFF_PIN --version" "$(run_in "$D" "$SCRATCH/uvx-bin" ruff --version)"
 
 # The verifier: a repo whose uv.lock locks a lint tool must carry a py-tool.sh that follows it.
 verify_level() { # dir id -> level of that finding, or "absent"

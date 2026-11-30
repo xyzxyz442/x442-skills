@@ -4,10 +4,10 @@
 # opened workspace is ready to commit. Idempotent: it only acts on what is missing or broken.
 #
 # Package-manager aware (npm/pnpm/yarn/bun, from package.json's packageManager field, else the
-# lockfile). Python tooling is resolved by scripts/py-tool.sh (uvx -> uv -> pipx -> .venv): with uv
-# or pipx present this just pre-fetches the tools, and without either it creates the .venv
-# fallback and installs the versions py-tool.sh resolves (uv.lock first, else its pins). A uv project (pyproject.toml + uv.lock) also
-# gets its own environment built with `uv sync`, separately from the lint tools. Hooks are repaired by re-running the package.json
+# lockfile). Python tooling runs through scripts/py-tool.sh, which uses uv only (uvx, else uv tool
+# run): with uv present this pre-fetches the tools, and without uv it stops with the install
+# command. A uv project (pyproject.toml + uv.lock) also gets its own environment built with
+# `uv sync`, separately from the lint tools. Hooks are repaired by re-running the package.json
 # hook-install command (`install:dev` by default), which delegates to scripts/husky.sh and
 # regenerates the gitignored .husky/ hooks.
 #
@@ -187,7 +187,7 @@ has_sql() {
 python_module_wired() {
   # Python FILES are not the same as Python TOOLING. A base-only repo (test graders, a one-off
   # script) has .py content and no toolchain, and must not be dragged through a bootstrap it never
-  # wired — without uv or pipx that path would otherwise hard-fail on a missing py-tool.sh and take
+  # wired — that path would otherwise hard-fail on a missing py-tool.sh and take
   # the whole folder-open task down with it. scripts/py-tool.sh is the marker that the Python
   # module was actually applied.
   [ -f "$PY_TOOL" ]
@@ -203,23 +203,17 @@ python_tools() {
 }
 
 has_py_runner() {
-  # scripts/py-tool.sh resolves uvx -> uv -> pipx -> .venv. The first three need nothing here.
-  command_exists uvx || command_exists uv || command_exists pipx
+  # scripts/py-tool.sh runs tools through uvx, or `uv tool run` when only the uv binary is on PATH.
+  command_exists uvx || command_exists uv
 }
 
 py_tools_ready() {
-  # With uv or pipx present the tools resolve on demand; only the venv fallback needs files
-  # on disk before a commit can succeed.
-  has_py_runner && return 0
-  local tool
-  for tool in $(python_tools); do
-    [ -x "$VENV_DIR/bin/$tool" ] || return 1
-  done
-  return 0
+  # With uv present the tools resolve on demand, so nothing has to be on disk before a commit.
+  has_py_runner
 }
 
 bootstrap_python() {
-  local tool specs=""
+  local tool
 
   [ -f "$PY_TOOL" ] || fail "$PY_TOOL is missing; re-run setup-project-tooling to install it."
   # The lint-staged commands invoke it directly, so it has to be executable.
@@ -239,24 +233,12 @@ bootstrap_python() {
     return 0
   fi
 
-  # No uv and no pipx: fall back to a traditional virtualenv, installing the versions
-  # py-tool.sh resolves so the fallback matches what the other runners would have used.
-  command_exists python3 || fail "this repo's Python tooling needs uv, pipx or python3; none was found on PATH."
-  # uv and pipx fetch their own interpreter; a hand-built venv is stuck with this one, and the
-  # pinned tools need 3.10+. Say so plainly instead of leaving pip to emit a resolver wall.
-  if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' 2> /dev/null; then
-    fail "the pinned Python tools need Python 3.10+, but python3 on PATH is $(python3 -V 2>&1 | awk '{print $2}').
-  Install uv (it fetches a suitable interpreter):  curl -LsSf https://astral.sh/uv/install.sh | sh
-  or put a newer python3 on PATH before re-running."
-  fi
-  for tool in $(python_tools); do
-    specs="$specs $("$PY_TOOL" --spec "$tool")"
-  done
-  echo "uv and pipx not found; bootstrapping $VENV_DIR with python3 -m venv + pip..."
-  [ -d "$VENV_DIR" ] || python3 -m venv "$VENV_DIR"
-  "$VENV_DIR/bin/pip" install --upgrade pip
-  # shellcheck disable=SC2086
-  "$VENV_DIR/bin/pip" install $specs
+  # No uv: stop with the install command. There is no pip or virtualenv fallback, because a
+  # hand-built venv would run a version nothing pins and need an interpreter uv would fetch itself.
+  fail "this repo's Python tooling runs through uv, and uv is not on PATH.
+  Install uv:  curl -LsSf https://astral.sh/uv/install.sh | sh
+  Other methods: https://docs.astral.sh/uv/getting-started/installation/
+  Then re-run this script."
 }
 
 # section: python project environment (uv)
