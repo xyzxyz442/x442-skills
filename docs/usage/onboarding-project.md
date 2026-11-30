@@ -79,10 +79,13 @@ The easy case. Nothing exists, so every skill writes its defaults.
    | backend  | asks               |
    | other    | off                |
 
-   Node/TypeScript (strict, with NestJS and Next.js touches) and Python (ruff and black) get full
-   configs. Python with Flink SQL files gets a sqlfluff add-on. Everything else (C#, Go, Helm, Rust)
-   gets the common base: commitlint, husky, `.editorconfig`, `.gitignore`, `.gitattributes`, VS
-   Code. You add the language's own lint-staged glob and extensions afterwards.
+   Node/TypeScript (strict, with NestJS and Next.js touches), Python (ruff and black), Rust
+   (rustfmt and clippy) and Go (golangci-lint) get full configs. Each language's code tools are
+   pinned in its own ecosystem: `uv.lock`, `rust-toolchain.toml`, `golangci-lint.mod`. Python with
+   Flink SQL files gets a sqlfluff add-on. A repo with several languages gets every module.
+   Everything else (C#, Helm) gets the common base: commitlint, husky, `.editorconfig`,
+   `.gitignore`, `.gitattributes`, VS Code. You add the language's own lint-staged glob and
+   extensions afterwards.
 
 4. **`setup-graph-hooks`** asks which assistants to wire and which one is the primary refresh
    owner. Pick the one most of the team uses. Exactly one tool refreshes the graph at end of turn,

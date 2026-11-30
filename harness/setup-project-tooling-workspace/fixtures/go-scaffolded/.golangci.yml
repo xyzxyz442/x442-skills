@@ -1,0 +1,10 @@
+# golangci-lint v2 config shipped by setup-project-tooling.
+# The formatters match what VS Code's Go extension (gopls) applies on save: gofmt plus import
+# organizing. gofumpt stays off, because gopls does not apply it by default and the two would
+# rewrite each other's output. Linters use the default set.
+version: '2'
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
