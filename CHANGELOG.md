@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.22.0](https://github.com/xyzxyz442/x442-skills/compare/v0.21.0...v0.22.0) (2026-11-30)
+
+### ⚠ BREAKING CHANGES
+
+- **feature:** a machine without uv can no longer run the Python lint and format tools through
+  pipx or a pip-built .venv. Install uv. scripts/py-tool.sh --spec is removed.
+- **feature:** setup-embeddings.sh no longer adds sentence-transformers to a pipx install of
+  code-review-graph. Install the graph tools with uv tool install.
+
+### 🚀 Features
+
+- **build:** enforce the shipped-tooling rm exception with verify-no-rm ([9065b80](https://github.com/xyzxyz442/x442-skills/commit/9065b809f2ecef9d0f51793f8c6d4ae9b684b8f7))
+- **feature:** draft the unity module for setup-project-tooling ([006f2ec](https://github.com/xyzxyz442/x442-skills/commit/006f2ecb1709f2b812d06639338880ede4351026))
+- **feature:** install and manage the graph tools through uv instead of pipx ([7a19543](https://github.com/xyzxyz442/x442-skills/commit/7a195439466267d3b3b7408945e6d9c56eab7323))
+- **feature:** offer a uv migration for python projects in setup-project-tooling ([bec7ea8](https://github.com/xyzxyz442/x442-skills/commit/bec7ea83c67134e9335d6d9ff9c3764a6201374d))
+- **feature:** promote the unity module out of draft in setup-project-tooling ([56efdf1](https://github.com/xyzxyz442/x442-skills/commit/56efdf120f2248ea4a06b3ebb0887e2672725a06))
+- **feature:** run python tools through uv only in setup-project-tooling ([7441fef](https://github.com/xyzxyz442/x442-skills/commit/7441fefe30e697f57a32d0153ad1026888a3ec76))
+
+### 🐞 Bug Fixes
+
+- **bug:** append a unity block to the graph ignore files on a unity project ([4e311cd](https://github.com/xyzxyz442/x442-skills/commit/4e311cd765554f25f7d5cff865de604d88effa56))
+- **bug:** clean up the delegate-run scan directory on every exit ([34b141a](https://github.com/xyzxyz442/x442-skills/commit/34b141a2281c71a228caa6f3dce52644d9d23f3b))
+- **bug:** close verified bundles on their last child and rebuild the root index in ci ([f7a497c](https://github.com/xyzxyz442/x442-skills/commit/f7a497c05837be6649e4328d0f15eee55ecb2259))
+- **bug:** detect packagemanager, sync uv projects, and accept jsonc in vscode files ([725d5a1](https://github.com/xyzxyz442/x442-skills/commit/725d5a1ef3fc044d59c617f089a290b6d78eba98))
+- **bug:** drop the closure's verified stamps when release reopens a done handoff ([fae4af9](https://github.com/xyzxyz442/x442-skills/commit/fae4af90ff7cee92824bc887f165dd10d2cea0c1))
+- **bug:** file a cross-repo member under its audience, not its folder name ([6da6c42](https://github.com/xyzxyz442/x442-skills/commit/6da6c42d1a12c0a3e92766979b87b616d08b1c3d))
+- **bug:** install the graph post-commit hook where git will run it ([212be1f](https://github.com/xyzxyz442/x442-skills/commit/212be1f8cfe431b30ea15c0d83f328ccfd8b7161))
+- **bug:** keep a repo id recorded only in the legacy handoff.config.json ([d5b5b36](https://github.com/xyzxyz442/x442-skills/commit/d5b5b36e253891104f14cb8e38284142c069a016))
+- **bug:** keep mirror labels within github's 50-character limit ([3a1bfc0](https://github.com/xyzxyz442/x442-skills/commit/3a1bfc0f79ae4da7c5cb934408f76d8ccdef1731))
+- **bug:** let the edit gate read a lease from the section its doc lives in ([6a636d4](https://github.com/xyzxyz442/x442-skills/commit/6a636d4a94445e96e611c2a33e6f161e570befb5))
+- **bug:** make handoff release honour the lease and claim take over expired ones ([de75937](https://github.com/xyzxyz442/x442-skills/commit/de7593749f42b3958e06da109c5f17ec7aba70d7))
+- **bug:** parse vscode settings as jsonc and format the unity template once ([167b4dc](https://github.com/xyzxyz442/x442-skills/commit/167b4dc236ec35d79644e43ac849f22a28469e8b))
+- **bug:** print usage for handoff new --help instead of filing a help doc ([61aabd7](https://github.com/xyzxyz442/x442-skills/commit/61aabd75ebc4efd3ce8b83c78e5efaa849684d42))
+- **bug:** renew a lease held in the edited doc's own section ([8a90218](https://github.com/xyzxyz442/x442-skills/commit/8a902185edddeca5a4a1eac174fbd3691c08af69))
+- **bug:** take lint tool versions from uv.lock in py-tool.sh ([5d6663b](https://github.com/xyzxyz442/x442-skills/commit/5d6663b2a5e0dc13aa24fdea449ffb177e0e0aed))
+- **test:** give the cross-section gate fixture a cli rung and make the suite hermetic ([e7af266](https://github.com/xyzxyz442/x442-skills/commit/e7af266e7d3e8657498ad375ce2120c555feeb15))
+
+### 📚 Documentation
+
+- **docs:** record merging the unity draft ahead of promotion ([2b58088](https://github.com/xyzxyz442/x442-skills/commit/2b580887f9e1eda2ad63b5ecb0995b1c48d28f41))
+- **docs:** say member repository in the edit-gate sentence ([41e6357](https://github.com/xyzxyz442/x442-skills/commit/41e63576cc207aab929e33aa89903fafcf937805))
+- **docs:** say member repository, never member repo ([3e24870](https://github.com/xyzxyz442/x442-skills/commit/3e248707ead91fac22c4c11c367c52db0918e1d9))
+
+### 🧼 Code Refactoring
+
+- **refactor:** leave temp trees for the os instead of deleting them recursively ([5b10042](https://github.com/xyzxyz442/x442-skills/commit/5b100421ef01006eb96370014d05fae5a0c0cf8f))
+
+### 🧪 Tests
+
+- **test:** drive the member banner end to end and move the help case out of the big suite ([5dbf831](https://github.com/xyzxyz442/x442-skills/commit/5dbf831f47eded5e80d19c67f6b469c04307e7be))
+- **test:** grade the bundle closing itself in the script-behavior case ([f203563](https://github.com/xyzxyz442/x442-skills/commit/f203563142092db7470ab51ca28db7972e58ae9d))
+- **test:** grade the draft unity module with a unity-scaffolded eval ([250ac53](https://github.com/xyzxyz442/x442-skills/commit/250ac5364f9ec2400ee0cccde5dfb898924722a6))
+
+### 🧹 Miscellaneous Chores
+
+- **deps:** override vulnerable undici, fast-uri, basic-ftp and ip-address ([44877fa](https://github.com/xyzxyz442/x442-skills/commit/44877faa5cea157ac947aa9946c06a8105fbef0a))
+
 ## [0.21.0](https://github.com/xyzxyz442/x442-skills/compare/v0.20.2...v0.21.0) (2026-10-15)
 
 ### 🚀 Features
