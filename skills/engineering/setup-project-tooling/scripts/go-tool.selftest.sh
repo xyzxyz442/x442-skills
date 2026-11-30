@@ -218,6 +218,9 @@ V="$(go_repo unwired)"
 chk "verify warns an unwired go repo" warn "$(verify_level "$V" go.module)"
 chk "and skips the rest of the Go checks" absent "$(verify_level "$V" go.tool_pinned)"
 
+echo "the shipped asset"
+chk "go the go-tool.sh asset is executable" yes "$([ -x "$GO_TOOL" ] && echo yes || echo no)"
+
 echo
 echo "go-tool.selftest: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
