@@ -11,6 +11,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GO_TOOL="$HERE/../assets/go-tool.sh"
+INIT="$HERE/../assets/initialize.sh"
 
 PASS=0
 FAIL=0
@@ -52,7 +53,7 @@ printf 'GOWORK=%s\n' "${GOWORK-unset}" > "$RUNNER_ENV"
 SH
 chmod +x "$SCRATCH/go-bin/go" "$LINT_BIN"
 MADE+=("$SCRATCH/go-bin/go" "$LINT_BIN")
-for u in awk sed grep dirname tr; do
+for u in awk sed grep dirname tr find chmod; do
   ln -s "$(command -v "$u")" "$SCRATCH/min-bin/$u"
   MADE+=("$SCRATCH/min-bin/$u")
 done
@@ -144,6 +145,34 @@ chk "go tools list" "golangci-lint" "$(cd "$D" && PATH="$GB:$SCRATCH/min-bin" "$
 R="$(run_err "$D" "$GB" nope)"
 chk "go unknown tool exits 1" 1 "${R%% *}"
 chk "and says unknown tool" yes "$(has "$R" "unknown tool")"
+
+echo "initialize.sh with the Go module"
+init_case() { # [unwired] -> prints a scratch repo with go.mod (+ a non-executable go-tool.sh)
+  local d
+  d="$(new_case)"
+  if [ "${1:-}" != unwired ]; then
+    mkdir -p "$d/scripts"
+    cp "$GO_TOOL" "$d/scripts/go-tool.sh"
+    chmod -x "$d/scripts/go-tool.sh"
+  fi
+  echo "$d"
+}
+I="$(init_case)"
+: > "$LOG"
+: > "$RESOLVE"
+(cd "$I" && unset GOWORK && PATH="$GB:$SCRATCH/min-bin" "$BASH" "$INIT" full > /dev/null 2>&1)
+chk "init go downloads the module" "go mod download" "$(cat "$LOG")"
+chk "and builds the linter with GOWORK=off" yes "$(has "$(cat "$RESOLVE")" "go-tool-n GOWORK=off tool -n -modfile=golangci-lint.mod golangci-lint")"
+chk "init go restores +x" yes "$([ -x "$I/scripts/go-tool.sh" ] && echo yes || echo no)"
+R="$(cd "$I" && PATH="$SCRATCH/min-bin" "$BASH" "$INIT" full 2>&1 > /dev/null)"
+chk "init go without go exits non-zero" yes "$([ $? -ne 0 ] && echo yes || echo no)"
+chk "and prints the Go download page" yes "$(has "$R" "https://go.dev/dl/")"
+U="$(init_case unwired)"
+: > "$LOG"
+: > "$RESOLVE"
+(cd "$U" && PATH="$GB:$SCRATCH/min-bin" "$BASH" "$INIT" full > /dev/null 2>&1)
+chk "init go skips an unwired repo (exit 0)" 0 "$?"
+chk "and calls no go" "" "$(cat "$LOG")$(cat "$RESOLVE")"
 
 echo
 echo "go-tool.selftest: $PASS passed, $FAIL failed"
