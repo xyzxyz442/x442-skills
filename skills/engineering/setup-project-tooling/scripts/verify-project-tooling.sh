@@ -484,6 +484,123 @@ if [ -f uv.lock ] || [ -f scripts/py-tool.sh ] || [ -n "$CI_PIP" ] || [ -n "$CI_
   fi
 fi
 
+# Does a lint-staged key cover a sample path? Reads .lintstagedrc.json, else package.json's
+# "lint-staged" key. A key covers the path when its glob (with {a,b} braces expanded) matches the
+# sample's file name or its full path. Exit 0 when one does.
+lintstaged_covers() { # sample-path
+  python3 - "$1" << 'PY' 2> /dev/null
+import fnmatch, json, os, re, sys
+sample = sys.argv[1]
+cfg = {}
+if os.path.isfile(".lintstagedrc.json"):
+    cfg = json.load(open(".lintstagedrc.json"))
+elif os.path.isfile("package.json"):
+    cfg = json.load(open("package.json")).get("lint-staged", {})
+def expand(g):
+    m = re.search(r"\{([^{}]*)\}", g)
+    if not m:
+        return [g]
+    return [x for alt in m.group(1).split(",") for x in expand(g[:m.start()] + alt + g[m.end():])]
+for key in cfg:
+    for g in expand(key):
+        if fnmatch.fnmatch(os.path.basename(sample), g) or fnmatch.fnmatch(sample, g):
+            sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# Rust module (see "Rust" in SKILL.md). Runs when Cargo.toml is at the root. Without
+# scripts/rs-tool.sh the repo has the common base only: one warning, and nothing else to grade.
+if [ -f Cargo.toml ]; then
+  section "5e. Rust"
+  if [ ! -f scripts/rs-tool.sh ]; then
+    warn rust.module "Cargo.toml present but scripts/rs-tool.sh absent — the Rust module is not applied (common base only); re-run setup-project-tooling to wire it"
+  elif [ ! -x scripts/rs-tool.sh ]; then
+    bad rust.module "scripts/rs-tool.sh present but not executable (chmod +x) — lint-staged calls it directly"
+  else
+    ok rust.module "scripts/rs-tool.sh present and executable"
+  fi
+  if [ -f scripts/rs-tool.sh ]; then
+    TOOLCHAIN=""
+    for f in rust-toolchain.toml rust-toolchain; do
+      if [ -f "$f" ]; then
+        TOOLCHAIN="$f"
+        break
+      fi
+    done
+    if [ -z "$TOOLCHAIN" ]; then
+      bad rust.toolchain_pinned "no rust-toolchain.toml — rustfmt and clippy have no pinned version; re-run setup-project-tooling"
+    else
+      CHANNEL=$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$TOOLCHAIN" | head -1)
+      if printf '%s' "$CHANNEL" | grep -qE '^([0-9]+\.[0-9]+(\.[0-9]+)?|(nightly|beta|stable)-[0-9]{4}-[0-9]{2}-[0-9]{2})$'; then
+        ok rust.toolchain_pinned "$TOOLCHAIN pins channel $CHANNEL"
+      else
+        warn rust.toolchain_pinned "$TOOLCHAIN channel '${CHANNEL:-none}' floats — rustfmt and clippy change under you; pin a version such as 1.100.1"
+      fi
+      if grep -q '"rustfmt"' "$TOOLCHAIN" && grep -q '"clippy"' "$TOOLCHAIN"; then
+        ok rust.components "$TOOLCHAIN installs the rustfmt and clippy components"
+      else
+        bad rust.components "$TOOLCHAIN does not list both rustfmt and clippy in components — the hooks would fail on a fresh toolchain"
+      fi
+    fi
+    if lintstaged_covers src/main.rs; then
+      ok rust.lintstaged "lint-staged covers *.rs"
+    else
+      bad rust.lintstaged "no lint-staged glob covers *.rs — staged Rust files are never formatted or linted"
+    fi
+    if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+      if git check-ignore -q --no-index Cargo.lock 2> /dev/null; then
+        bad rust.cargo_lock_tracked ".gitignore ignores Cargo.lock — commit it (older toptal rust templates ignore it); remove that line"
+      else
+        ok rust.cargo_lock_tracked "Cargo.lock stays tracked"
+      fi
+    fi
+  fi
+fi
+
+# Go module (see "Go" in SKILL.md). Runs when go.mod is at the root. A repo whose only go.mod files
+# are nested has no root module, which the Go module does not cover.
+if [ ! -f go.mod ] && [ -n "$(find . -mindepth 2 -maxdepth 3 -name go.mod -not -path './node_modules/*' -print -quit 2> /dev/null)" ]; then
+  section "5f. Go"
+  warn go.root_module "go.mod files only below the root — the Go module needs a root go.mod; nested-module repos are out of scope"
+fi
+if [ -f go.mod ]; then
+  section "5f. Go"
+  if [ ! -f scripts/go-tool.sh ]; then
+    warn go.module "go.mod present but scripts/go-tool.sh absent — the Go module is not applied (common base only); re-run setup-project-tooling to wire it"
+  elif [ ! -x scripts/go-tool.sh ]; then
+    bad go.module "scripts/go-tool.sh present but not executable (chmod +x) — lint-staged calls it directly"
+  else
+    ok go.module "scripts/go-tool.sh present and executable"
+  fi
+  if [ -f scripts/go-tool.sh ]; then
+    if grep -qx 'tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint' golangci-lint.mod 2> /dev/null && [ -f golangci-lint.sum ]; then
+      ok go.tool_pinned "golangci-lint.mod pins golangci-lint with a tool directive"
+    else
+      bad go.tool_pinned "golangci-lint.mod with a golangci-lint tool line and golangci-lint.sum are required — re-run setup-project-tooling"
+    fi
+    GOCFG=""
+    for f in .golangci.yml .golangci.yaml .golangci.toml .golangci.json; do
+      if [ -f "$f" ]; then
+        GOCFG="$f"
+        break
+      fi
+    done
+    if [ -z "$GOCFG" ]; then
+      bad go.config "no .golangci.{yml,yaml,toml,json} — golangci-lint fmt has no formatters enabled"
+    elif grep -qE '^[[:space:]]*"?version"?[[:space:]]*[:=][[:space:]]*["'"'"']?2["'"'"']?' "$GOCFG"; then
+      ok go.config "$GOCFG declares golangci-lint config version 2"
+    else
+      warn go.config_v1 "$GOCFG is a v1 config — the pinned v2 rejects it; run golangci-lint migrate"
+    fi
+    if lintstaged_covers main.go; then
+      ok go.lintstaged "lint-staged covers *.go"
+    else
+      bad go.lintstaged "no lint-staged glob covers *.go — staged Go files are never formatted or linted"
+    fi
+  fi
+fi
+
 section "6. Release automation (release-it) — optional per profile"
 if [ -f .release-it.json ]; then
   if is_json .release-it.json; then ok releaseit.valid ".release-it.json present and valid JSON"; else bad releaseit.valid ".release-it.json is not valid JSON"; fi
