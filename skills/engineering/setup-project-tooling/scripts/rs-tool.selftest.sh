@@ -33,7 +33,7 @@ export RUNNER_LOG="$LOG" RUNNER_ARGC="$ARGC"
 mkdir -p "$SCRATCH/all-bin" "$SCRATCH/no-edit-bin" "$SCRATCH/no-cargo-bin" "$SCRATCH/min-bin"
 MADE=()
 make_stub() { # dir name
-  printf '#!/bin/sh\nprintf "%%s %%s\\n" "${0##*/}" "$*" > "$RUNNER_LOG"\nprintf "%%s\\n" "$#" > "$RUNNER_ARGC"\n' > "$1/$2"
+  printf '#!/bin/sh\nprintf "%%s %%s\\n" "${0##*/}" "$*" >> "$RUNNER_LOG"\nprintf "%%s\\n" "$#" > "$RUNNER_ARGC"\n' > "$1/$2"
   chmod +x "$1/$2"
   MADE+=("$1/$2")
 }
@@ -115,6 +115,19 @@ N="$(new_case '[package]
 name = "acme-rs"
 version = "0.1.0"')"
 chk "rs fmt defaults to 2015" "rustfmt --edition 2015 x.rs" "$(run_in "$N" "$SCRATCH/all-bin" fmt x.rs)"
+V="$(new_case '[workspace]
+members = ["a", "b", "c"]')"
+mkdir -p "$V/a/src" "$V/b/src" "$V/c/src"
+printf '[package]\nname = "a"\nedition = "2021"\n' > "$V/a/Cargo.toml"
+printf '[package]\nname = "b"\nedition = "2018"\n' > "$V/b/Cargo.toml"
+printf '[package]\nname = "c"\nedition.workspace = true\n' > "$V/c/Cargo.toml"
+chk "rs fmt uses a member's own edition" "rustfmt --edition 2021 a/src/lib.rs" "$(run_in "$V" "$SCRATCH/all-bin" fmt a/src/lib.rs)"
+chk "rs fmt groups files by edition" "rustfmt --edition 2021 a/src/lib.rs a/src/x.rs|rustfmt --edition 2018 b/src/lib.rs" \
+  "$(run_in "$V" "$SCRATCH/all-bin" fmt a/src/lib.rs b/src/lib.rs a/src/x.rs | tr '\n' '|' | sed 's/|$//')"
+chk "rs fmt resolves an absolute path" "rustfmt --edition 2018 $V/b/src/lib.rs" "$(run_in "$V" "$SCRATCH/all-bin" fmt "$V/b/src/lib.rs")"
+mkdir -p "$W/c/src"
+printf '[package]\nname = "c"\nedition.workspace = true\n' > "$W/c/Cargo.toml"
+chk "rs fmt follows edition.workspace" "rustfmt --edition 2024 c/src/lib.rs" "$(run_in "$W" "$SCRATCH/all-bin" fmt c/src/lib.rs)"
 run_in "$D" "$SCRATCH/all-bin" fmt "src/my mod.rs" > /dev/null
 chk "rs fmt keeps a spaced path whole" 3 "$(cat "$ARGC")"
 chk "rs fmt whole workspace" "cargo fmt --all" "$(run_in "$D" "$SCRATCH/all-bin" fmt)"
@@ -218,6 +231,10 @@ done
 chk "verify passes a dated nightly" pass "$(verify_level "$(rust_repo rust-toolchain.toml nightly-2026-11-01 "$BOTH")" rust.toolchain_pinned)"
 chk "verify warns on a floating channel" warn "$(verify_level "$(rust_repo rust-toolchain.toml stable "$BOTH")" rust.toolchain_pinned)"
 chk "verify accepts the legacy toolchain file" pass "$(verify_level "$(rust_repo rust-toolchain 1.100.1 "$BOTH")" rust.toolchain_pinned)"
+V="$(rust_repo rust-toolchain 1.100.1 "$BOTH")"
+printf '1.100.1\n' > "$V/rust-toolchain"
+chk "verify accepts a plain legacy toolchain file" pass "$(verify_level "$V" rust.toolchain_pinned)"
+chk "and warns that it cannot list components" warn "$(verify_level "$V" rust.components)"
 chk "verify fails a missing component" fail "$(verify_level "$(rust_repo rust-toolchain.toml 1.100.1 '["rustfmt"]')" rust.components)"
 V="$(rust_repo rust-toolchain.toml 1.100.1 "$BOTH")"
 printf 'Cargo.lock\n' >> "$V/.gitignore"

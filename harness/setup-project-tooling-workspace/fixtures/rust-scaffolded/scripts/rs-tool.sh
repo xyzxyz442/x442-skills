@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# rs-tool.sh — run a Rust code tool for a repo wired by setup-project-tooling.
+# rs-tool.sh — the Rust tool resolver: run a Rust code tool for a repo wired by
+# setup-project-tooling.
 #
 # Each tool's version has ONE source, and it is never this script or package.json:
 #   rustfmt, clippy      the toolchain rust-toolchain.toml names (rustup installs its components)
@@ -9,9 +10,10 @@
 # The script never installs a runtime or a tool. Without cargo it stops with the rustup install
 # command; without cargo-edit, `set-version` stops with the cargo install command.
 #
-# lint-staged appends the staged paths to every command. `fmt` formats only those files, with the
-# crate's edition: rustfmt run directly defaults to edition 2015, so the edition is read from
-# Cargo.toml. rustfmt also formats the out-of-line modules a file declares (`mod foo;`); lint-staged
+# lint-staged appends the staged paths to every command. `fmt` formats only those files, each with
+# its own crate's edition: rustfmt run directly defaults to edition 2015, so the edition is read
+# from the nearest Cargo.toml above the file. Files of different editions get one rustfmt call per
+# edition. rustfmt also formats the out-of-line modules a file declares (`mod foo;`); lint-staged
 # re-stages only the files it passed, so such a rewrite stays an unstaged change. `clippy` checks a
 # crate, not a file, so it ignores the paths.
 #
@@ -46,23 +48,41 @@ require_cargo() {
   Then re-run; rustup installs the toolchain rust-toolchain.toml names."
 }
 
-crate_edition() {
-  # The first `edition = "..."` in [package], else in [workspace.package], else 2015 (cargo's
-  # default). Only a key at the start of a line counts, so an inline table such as
+table_edition() { # MANIFEST TABLE -> the literal `edition = "..."` in that table, or nothing
+  # Only a key at the start of a line counts, so an inline table such as
   # `x = { edition = "2018" }` under [dependencies] is never read as the crate's edition.
-  [ -f Cargo.toml ] || {
-    echo 2015
-    return 0
-  }
-  awk '
+  awk -v want="$2" '
     /^[[:space:]]*\[/ { t = $0; gsub(/[[:space:]]/, "", t); next }
-    /^[[:space:]]*edition[[:space:]]*=/ {
-      v = $0; sub(/^[^=]*=[[:space:]]*"/, "", v); sub(/".*/, "", v)
-      if (t == "[package]" && pkg == "") pkg = v
-      if (t == "[workspace.package]" && ws == "") ws = v
+    t == want && /^[[:space:]]*edition[[:space:]]*=/ {
+      v = $0; sub(/^[^=]*=[[:space:]]*"/, "", v); sub(/".*/, "", v); print v; exit
     }
-    END { if (pkg != "") print pkg; else if (ws != "") print ws; else print "2015" }
-  ' Cargo.toml
+  ' "$1"
+}
+
+manifest_edition() { # MANIFEST -> its crate's edition
+  # [package] edition, else the root's [workspace.package] edition when the crate inherits it
+  # (`edition.workspace = true`), else the manifest's own [workspace.package] edition (a root),
+  # else 2015, cargo's default.
+  local v=""
+  v="$(table_edition "$1" "[package]")"
+  if [ -z "$v" ] && [ -f Cargo.toml ] && grep -q '^[[:space:]]*edition\.workspace[[:space:]]*=[[:space:]]*true' "$1"; then
+    v="$(table_edition Cargo.toml "[workspace.package]")"
+  fi
+  [ -n "$v" ] || v="$(table_edition "$1" "[workspace.package]")"
+  echo "${v:-2015}"
+}
+
+file_edition() { # PATH -> the edition of the crate the file belongs to
+  local d
+  d="$(dirname -- "$1")"
+  while [ "$d" != "." ] && [ "$d" != "/" ]; do
+    if [ -f "$d/Cargo.toml" ]; then
+      manifest_edition "$d/Cargo.toml"
+      return 0
+    fi
+    d="$(dirname -- "$d")"
+  done
+  if [ -f Cargo.toml ]; then manifest_edition Cargo.toml; else echo 2015; fi
 }
 
 run_fmt() {
@@ -76,9 +96,28 @@ run_fmt() {
     if [ "$check" = 1 ]; then exec cargo fmt --all -- --check; fi
     exec cargo fmt --all
   fi
-  local cmd=(rustfmt --edition "$(crate_edition)")
-  if [ "$check" = 1 ]; then cmd+=(--check); fi
-  exec "${cmd[@]}" "$@"
+  # One rustfmt call per edition, in first-seen order, each with that edition's files.
+  local editions=() file_eds=() p e i rc=0 group cmd
+  for p in "$@"; do
+    e="$(file_edition "$p")"
+    file_eds+=("$e")
+    case " ${editions[*]-} " in
+      *" $e "*) ;;
+      *) editions+=("$e") ;;
+    esac
+  done
+  for e in "${editions[@]}"; do
+    group=()
+    i=0
+    for p in "$@"; do
+      if [ "${file_eds[$i]}" = "$e" ]; then group+=("$p"); fi
+      i=$((i + 1))
+    done
+    cmd=(rustfmt --edition "$e")
+    if [ "$check" = 1 ]; then cmd+=(--check); fi
+    "${cmd[@]}" "${group[@]}" || rc=$?
+  done
+  exit "$rc"
 }
 
 run_clippy() {
