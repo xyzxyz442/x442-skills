@@ -11,19 +11,20 @@ The rest of the docs assume a Unix shell. This page is where the platforms diffe
 
 ## Installing the base tools
 
-| Tool        | macOS (Homebrew)                                   | Debian / Ubuntu / WSL                                                                        | Fedora / RHEL                |
-| ----------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------- |
-| git         | `brew install git`                                 | `sudo apt install git`                                                                       | `sudo dnf install git`       |
-| python3     | `brew install python`                              | `sudo apt install python3`                                                                   | `sudo dnf install python3`   |
-| node        | `brew install node`                                | [NodeSource](https://github.com/nodesource/distributions) or a version manager such as `fnm` | same as Debian               |
-| pnpm / yarn | `corepack enable`                                  | `corepack enable`                                                                            | `corepack enable`            |
-| gh          | `brew install gh`                                  | [cli.github.com install guide](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)  | `sudo dnf install gh`        |
-| pipx        | `brew install pipx`                                | `sudo apt install pipx`                                                                      | `sudo dnf install pipx`      |
-| trash       | built into recent macOS; else `brew install trash` | `sudo apt install trash-cli`                                                                 | `sudo dnf install trash-cli` |
+| Tool        | macOS (Homebrew)                                   | Debian / Ubuntu / WSL                                                                        | Fedora / RHEL                                      |
+| ----------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| git         | `brew install git`                                 | `sudo apt install git`                                                                       | `sudo dnf install git`                             |
+| python3     | `brew install python`                              | `sudo apt install python3`                                                                   | `sudo dnf install python3`                         |
+| node        | `brew install node`                                | [NodeSource](https://github.com/nodesource/distributions) or a version manager such as `fnm` | same as Debian                                     |
+| pnpm / yarn | `corepack enable`                                  | `corepack enable`                                                                            | `corepack enable`                                  |
+| gh          | `brew install gh`                                  | [cli.github.com install guide](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)  | `sudo dnf install gh`                              |
+| uv          | `brew install uv`                                  | `curl -LsSf https://astral.sh/uv/install.sh \| sh`                                           | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| trash       | built into recent macOS; else `brew install trash` | `sudo apt install trash-cli`                                                                 | `sudo dnf install trash-cli`                       |
 
-After installing pipx, run `pipx ensurepath` and open a new terminal.
+After installing uv, run `uv tool update-shell` and open a new terminal. No skill uses pip or
+pipx: every Python tool runs through uv.
 
-Sources: [pipx installation](https://pipx.pypa.io/stable/),
+Sources: [uv installation](https://docs.astral.sh/uv/getting-started/installation/),
 [trash-cli](https://github.com/andreafrancia/trash-cli),
 [corepack](https://nodejs.org/api/corepack.html).
 
@@ -73,10 +74,10 @@ You do not need to do anything about these. They are listed so that an odd messa
 
 ## Differences you may hit
 
-| Symptom                                                                   | Cause and fix                                                                                                                                                                                                     |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a hook says `gh` or `pipx` is not found, though it works in your terminal | hooks run in a non-login shell that may not load your profile. On Apple Silicon, `/opt/homebrew/bin` is the usual one missing. Put the `PATH` export in `~/.zshenv` (zsh) or make sure `~/.bashrc` sets it (bash) |
-| `handoff claim` says it "cannot reach the board's remote"                 | usually the same `PATH` problem: git's credential helper is `gh`, which the hook cannot find. Check `PATH` before the network                                                                                     |
-| `readlink: illegal option -- f`                                           | macOS older than 12.3. Upgrade macOS, or `brew install coreutils`                                                                                                                                                 |
-| zsh prints "command not found" followed by the whole command line         | one binary in it is missing. zsh echoes the full line, which makes it look like a quoting bug                                                                                                                     |
-| a hook works for you but not for a teammate on another OS                 | check its exec bit (`git ls-files -s path`, mode `100755`) and its line endings (`git ls-files --eol path`)                                                                                                       |
+| Symptom                                                                 | Cause and fix                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a hook says `gh` or `uv` is not found, though it works in your terminal | hooks run in a non-login shell that may not load your profile. On Apple Silicon, `/opt/homebrew/bin` is the usual one missing. Put the `PATH` export in `~/.zshenv` (zsh) or make sure `~/.bashrc` sets it (bash) |
+| `handoff claim` says it "cannot reach the board's remote"               | usually the same `PATH` problem: git's credential helper is `gh`, which the hook cannot find. Check `PATH` before the network                                                                                     |
+| `readlink: illegal option -- f`                                         | macOS older than 12.3. Upgrade macOS, or `brew install coreutils`                                                                                                                                                 |
+| zsh prints "command not found" followed by the whole command line       | one binary in it is missing. zsh echoes the full line, which makes it look like a quoting bug                                                                                                                     |
+| a hook works for you but not for a teammate on another OS               | check its exec bit (`git ls-files -s path`, mode `100755`) and its line endings (`git ls-files --eol path`)                                                                                                       |

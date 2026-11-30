@@ -147,7 +147,7 @@ def grade_single_sibling(fixture: Path) -> list[gc.Expectation]:
             gc.expectation(
                 "code-review-graph installed (required to grade cross-repo)",
                 False,
-                "code-review-graph not on PATH — install it (pipx install code-review-graph) or grade "
+                "code-review-graph not on PATH — install it (uv tool install code-review-graph) or grade "
                 "on a machine that has it; without it sync cannot register the sibling",
             )
         ]

@@ -317,8 +317,8 @@ echo
 echo "Next steps:"
 if [ "$HAVE_CRG" = 0 ] && [ "$HAVE_GFY" = 0 ]; then
   echo "  No graph tool installed — hooks are wired and stay SILENT until you add one:"
-  echo "    pipx install code-review-graph    # MCP tools + graph search"
-  echo "    pipx install graphifyy            # CLI only; installed command is 'graphify'"
+  echo "    uv tool install code-review-graph    # MCP tools + graph search"
+  echo "    uv tool install graphifyy            # CLI only; installed command is 'graphify'"
 fi
 if [ "$HAVE_CRG" = 1 ] && [ ! -d .code-review-graph ]; then
   # Register CRG's MCP server for the wired tools ONLY. A bare `code-review-graph install`

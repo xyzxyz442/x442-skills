@@ -22,8 +22,8 @@ does not repeat it.
 ## Per developer — install the tools
 
 ```bash
-pipx install code-review-graph
-pipx install graphifyy # PyPI name has two y's; the command is `graphify`
+uv tool install code-review-graph
+uv tool install graphifyy # PyPI name has two y's; the command is `graphify`
 ```
 
 That is the only per-developer step. The hooks, the `AGENTS.md` routing block and the MCP
