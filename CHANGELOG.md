@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.23.0](https://github.com/xyzxyz442/x442-skills/compare/v0.22.1...v0.23.0) (2026-11-30)
+
+### 🚀 Features
+
+- **feature:** add the go tool resolver and assets to setup-project-tooling ([fb293cc](https://github.com/xyzxyz442/x442-skills/commit/fb293cc5fda108a8b8143ed880094265b1c51175))
+- **feature:** add the rust tool resolver and assets to setup-project-tooling ([2f132a5](https://github.com/xyzxyz442/x442-skills/commit/2f132a5e3aa5b65483924928f10220a3bf9f8ca5))
+- **feature:** bootstrap the rust and go toolchains in initialize.sh ([4ef4405](https://github.com/xyzxyz442/x442-skills/commit/4ef44052e446e5ca098ef236891f512512ce1a14))
+- **feature:** verify the rust and go modules and add their fixtures ([12329bd](https://github.com/xyzxyz442/x442-skills/commit/12329bd3242f02d8f3b051af703a03258a0453fd))
+
+### 🐞 Bug Fixes
+
+- **bug:** resolve the deferred review minors for the rust and go modules ([b6c710a](https://github.com/xyzxyz442/x442-skills/commit/b6c710a64407210be9cf35ea7a2294e3eebba2a2))
+- **bug:** resolve the final review findings for the rust and go modules ([729ea35](https://github.com/xyzxyz442/x442-skills/commit/729ea3511745aa5d2a5cde1f6170c3a476383feb))
+- **bug:** resolve the pr review findings for the rust and go modules ([4f04971](https://github.com/xyzxyz442/x442-skills/commit/4f049712a9c6324dc14ba06a1f1178f8d984664e))
+- **bug:** ship rs-tool.sh executable in setup-project-tooling ([cef00f2](https://github.com/xyzxyz442/x442-skills/commit/cef00f2c4f7c7bd56de6be65a87287e3adb16b42))
+
+### 📚 Documentation
+
+- **docs:** add the native language tooling design for setup-project-tooling ([995eecc](https://github.com/xyzxyz442/x442-skills/commit/995eecc445b4df8746036cf8a034ddced90fae51))
+- **docs:** add the native language tooling implementation plan ([0f8be7d](https://github.com/xyzxyz442/x442-skills/commit/0f8be7d94974a938f6845d6fab9d74227304c910))
+- **docs:** bump the rust version with cargo set-version instead of the bumper plugin ([ce0fd0f](https://github.com/xyzxyz442/x442-skills/commit/ce0fd0f7fc82b84223c702c8731c4f5ac3abd5e1))
+- **docs:** document the rust and go modules of setup-project-tooling ([1bb18cb](https://github.com/xyzxyz442/x442-skills/commit/1bb18cbd76c248feac2b4a322bdf146e44f32dff))
+
 ## [0.22.1](https://github.com/xyzxyz442/x442-skills/compare/v0.22.0...v0.22.1) (2026-11-30)
 
 ### 🐞 Bug Fixes
