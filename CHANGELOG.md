@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.22.1](https://github.com/xyzxyz442/x442-skills/compare/v0.22.0...v0.22.1) (2026-11-30)
+
+### 🐞 Bug Fixes
+
+- **bug:** tighten the uv migration checks and ask about uv before the embedding install ([6302b1c](https://github.com/xyzxyz442/x442-skills/commit/6302b1c1751e79f2d068699a04bab4cf7e3c2a88))
+
 ## [0.22.0](https://github.com/xyzxyz442/x442-skills/compare/v0.21.0...v0.22.0) (2026-11-30)
 
 ### ⚠ BREAKING CHANGES
