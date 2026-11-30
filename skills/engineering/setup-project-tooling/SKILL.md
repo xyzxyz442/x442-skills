@@ -3,7 +3,8 @@ name: x442-setup-project-tooling
 description: >-
   Use after initial-project, or whenever setting up project dev tooling — commit conventions
   (commitlint + husky), staged-file lint/format (lint-staged), a VS Code workspace, or release
-  automation (release-it), including migrating off commitizen and standard-version. Detects the
+  automation (release-it), including migrating off commitizen and standard-version, or a Python
+  project and its CI from pip, Poetry or Pipenv to uv. Detects the
   language and recommends a category for you to confirm, then applies a common base plus
   per-language config. Fully supports Python, Node/TypeScript (strict) and Unity projects; other
   languages get the common base to customize.
@@ -101,6 +102,11 @@ Read the repo first. **Detect** the package manager and language from filesystem
   [Migrating off commitizen and standard-version](#migrating-off-commitizen-and-standard-version)).
   When any is present, ask whether to migrate to release-it **whatever the category** — the table
   below does not apply to that question.
+- **Python not on uv → detect, then always prompt.** Look for a project still managed by pip,
+  pip-tools, Pipenv or Poetry, a CI workflow that installs Python with pip or pipx, and a
+  `py-tool.sh` from payload 9 or earlier (signals under
+  [Migrating a Python project to uv](#migrating-a-python-project-to-uv)). When any is present, ask
+  whether to migrate to uv, whatever the category.
 
 Category is **lightweight**: it only sets the release-it default and framework expectation. The
 **language** drives which lint/format fragments get applied.
@@ -111,6 +117,7 @@ Category is **lightweight**: it only sets the release-it default and framework e
 | Library            | **on**                              |
 | Other (ETL/data)   | off                                 |
 | Legacy tooling     | **always ask**, overrides the above |
+| Python not on uv   | **always ask**, overrides the above |
 
 ## Common / base tooling (every repo)
 
@@ -509,6 +516,77 @@ reinstalls with the detected manager so the lockfile drops the removed packages.
 state that extra plugin in the question and do not mark the migration as recommended: where the
 version lives is the user's decision.
 
+### Migrating a Python project to uv
+
+Every Python tool this skill wires runs through uv ([Python → Toolchain](#python)). A project whose
+own dependencies are still managed by pip, pip-tools, Pipenv or Poetry keeps a second installer
+beside it, and its CI usually installs with pip. Detect it, then **always prompt** to migrate —
+never migrate silently.
+
+**Detect** — any one of these is enough:
+
+| Signal              | Where                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| pip                 | `requirements*.txt`, `setup.py` or `setup.cfg`, and no `uv.lock`                                                                                              |
+| pip-tools           | `requirements*.in`, and no `uv.lock`                                                                                                                          |
+| Pipenv              | `Pipfile` or `Pipfile.lock`, and no `uv.lock`                                                                                                                 |
+| Poetry              | `poetry.lock`, or a `[tool.poetry]` table in `pyproject.toml`, and no `uv.lock`                                                                               |
+| CI                  | a `.github/workflows/*.yml` that runs `pip install`, `python -m pip`, `pipx` or `actions/setup-python`, and not `astral-sh/setup-uv` — with or without a lock |
+| Old tooling payload | `scripts/py-tool.sh` from payload 9 or earlier (the stamp is in `scripts/husky.sh`): it still falls back to pipx and a pip-built `.venv`                      |
+
+A `uv.lock` means the project is already on uv. A `requirements.txt` beside it is usually a
+`uv export` for a container image, so leave it. PDM (`pdm.lock`), Hatch environments and conda
+(`environment.yml`) are outside what the converter handles: name them in the question and leave them
+alone. The old tooling payload needs no converter — applying the [Python](#python) module again
+replaces `scripts/py-tool.sh` and `initialize.sh`.
+
+**Prompt.** In Claude Code use `AskUserQuestion`, listing what was found:
+
+- **Migrate to uv (Recommended)** — convert the project, switch CI to uv, and remove the old
+  manager's files.
+- **Keep the current setup** — leave it untouched; the rest of the skill still runs, and the
+  verifier keeps warning `python.uv_project` / `ci.python_uv`.
+
+State the behaviour changes in the question: the old manager's files go (`requirements*.txt`,
+`requirements*.in`, `Pipfile*`, `poetry.lock`, the `[tool.poetry]` tables), `pip install -r
+requirements.txt` stops working, and every developer and CI runner then needs uv.
+
+**Migrate.** Start from a clean working tree, so `git restore .` undoes a bad run. The converter is
+[migrate-to-uv](https://github.com/mkniewallner/migrate-to-uv), run through `uvx` at a pinned
+version:
+
+1. **pip with no `pyproject.toml`** — write a stub first, with a name and a version only:
+
+   ```toml
+   [project]
+   name = "REPO_NAME"
+   version = "0.1.0"
+   ```
+
+   Without a `pyproject.toml` the converter writes an empty project name and aborts. Do **not** use
+   `uv init --bare` for the stub: it writes `dependencies = []`, the converter keeps existing
+   `[project]` fields, and the `requirements.txt` dependencies are dropped while the file is
+   deleted.
+
+2. **Preview** — `uvx migrate-to-uv@0.12.0 --dry-run`. It prints the `pyproject.toml` it would write
+   and changes nothing. Check that every package in the old files is in `dependencies` or a
+   dependency group. When one is missing, stop and report it; do not convert.
+3. **Convert** — `uvx migrate-to-uv@0.12.0`. It writes `[project]`, the dependency groups (dev
+   requirements become the `dev` group) and `uv.lock`, keeps the locked versions, and removes the
+   old manager's files. When more than one manager is detected, name the one to convert with
+   `--package-manager pip|pip-tools|pipenv|poetry`.
+4. **Check** — `uv sync --locked`, then the project's tests through `uv run` (for example
+   `uv run pytest`). A failure here is a reason to `git restore .` and report, not to patch around.
+5. **CI** — in each flagged workflow, replace `actions/setup-python` and `pip install …` with
+   `astral-sh/setup-uv` pinned to a release tag, then `uv sync --locked`; run commands through
+   `uv run`, and `pipx run TOOL` through `uvx TOOL`. uv fetches the interpreter that
+   `requires-python` asks for, so no separate Python setup step is needed. See uv's
+   [GitHub Actions guide](https://docs.astral.sh/uv/guides/integration/github/).
+6. **Elsewhere** — a `Dockerfile`, `Makefile` or README that still runs pip: name it in the summary
+   and offer the change; do not rewrite it unasked.
+7. **Commit** the migration on its own, for example `build(deps): migrate the project to uv`, then
+   run `./initialize.sh full` so the new environment is built.
+
 ### Base dev dependencies
 
 Merge into `package.json` (round-trip; preserve all other keys), pinned to the versions this repo
@@ -898,7 +976,8 @@ failure). Then spot-check:
    names only directories that exist and carries no `--fix`. For Python, `scripts/py-tool.sh` is
    executable, `scripts/py-tool.sh ruff --version` prints the `uv.lock` version when the lock holds
    ruff (else the pin), and each tool runs. With `uv` removed from `PATH` it must fail with the uv
-   install command, not fall back to pip, pipx or a `.venv`.
+   install command, not fall back to pip, pipx or a `.venv`. After a uv migration the verifier
+   passes `python.uv_project` and `ci.python_uv`; when the user kept the old setup they warn.
 5. **Editor:** `.editorconfig`, `.prettierrc`, `.prettierignore`, and `.vscode/settings.json`
    present; `.vscode/extensions.json` lists the stack's extensions; `.vscode/tasks.json` has the
    **Bootstrap Workspace** task and `initialize.sh` is present and executable.
