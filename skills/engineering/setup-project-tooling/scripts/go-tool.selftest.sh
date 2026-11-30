@@ -12,6 +12,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GO_TOOL="$HERE/../assets/go-tool.sh"
 INIT="$HERE/../assets/initialize.sh"
+VERIFY="$HERE/verify-project-tooling.sh"
 
 PASS=0
 FAIL=0
@@ -173,6 +174,49 @@ U="$(init_case unwired)"
 (cd "$U" && PATH="$GB:$SCRATCH/min-bin" "$BASH" "$INIT" full > /dev/null 2>&1)
 chk "init go skips an unwired repo (exit 0)" 0 "$?"
 chk "and calls no go" "" "$(cat "$LOG")$(cat "$RESOLVE")"
+
+verify_level() { # dir id -> level of that finding, or "absent"
+  (cd "$1" && bash "$VERIFY" --json 2> /dev/null) | python3 -c '
+import json, sys
+want = sys.argv[1]
+doc = json.load(sys.stdin)
+levels = [f["level"] for f in doc.get("findings", []) if f.get("id") == want]
+print(levels[0] if levels else "absent")' "$2"
+}
+
+echo "verify-project-tooling.sh Go checks"
+go_repo() { # [unwired] -> a git repo wired with the Go module
+  local d
+  d="$(new_case)"
+  git -C "$d" init -q
+  : > "$d/golangci-lint.sum"
+  printf 'version: "2"\nformatters:\n  enable:\n    - gofmt\n    - goimports\n' > "$d/.golangci.yml"
+  printf '{\n  "*.go": ["scripts/go-tool.sh fmt", "scripts/go-tool.sh lint"]\n}\n' > "$d/.lintstagedrc.json"
+  if [ "${1:-}" != unwired ]; then
+    mkdir -p "$d/scripts"
+    cp "$GO_TOOL" "$d/scripts/go-tool.sh"
+    chmod +x "$d/scripts/go-tool.sh"
+  fi
+  echo "$d"
+}
+V="$(go_repo)"
+for id in go.module go.tool_pinned go.config go.lintstaged; do
+  chk "verify passes a pinned go module: $id" pass "$(verify_level "$V" "$id")"
+done
+V="$(go_repo)"
+printf 'linters:\n  enable:\n    - errcheck\n' > "$V/.golangci.yml"
+chk "verify warns a v1 golangci config" warn "$(verify_level "$V" go.config_v1)"
+V="$(go_repo)"
+printf 'module example.com/acme-go/tools\n\ngo 1.24\n' > "$V/golangci-lint.mod"
+chk "verify fails a missing tool line" fail "$(verify_level "$V" go.tool_pinned)"
+V="$(mktemp -d "$SCRATCH/case.XXXXXX")"
+git -C "$V" init -q
+mkdir -p "$V/svc/a"
+printf 'module example.com/acme-a\n\ngo 1.24\n' > "$V/svc/a/go.mod"
+chk "verify warns nested go modules" warn "$(verify_level "$V" go.root_module)"
+V="$(go_repo unwired)"
+chk "verify warns an unwired go repo" warn "$(verify_level "$V" go.module)"
+chk "and skips the rest of the Go checks" absent "$(verify_level "$V" go.tool_pinned)"
 
 echo
 echo "go-tool.selftest: $PASS passed, $FAIL failed"

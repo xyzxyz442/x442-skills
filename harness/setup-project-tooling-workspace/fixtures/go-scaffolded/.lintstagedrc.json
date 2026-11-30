@@ -1,0 +1,4 @@
+{
+  "*.{json,yml,yaml,md}": "prettier --write",
+  "*.go": ["scripts/go-tool.sh fmt", "scripts/go-tool.sh lint"]
+}

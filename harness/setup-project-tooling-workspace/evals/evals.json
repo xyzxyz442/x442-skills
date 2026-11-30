@@ -19,6 +19,20 @@
       "expected_output": "Post-state / idempotency case for the Unity module: the common base (commitlint.config.mjs, package.json with the devDependencies and install:dev, scripts/husky.sh, .lintstagedrc.json, initialize.sh) plus the Unity fragments. .gitignore ignores Library/ and UserSettings/ but never *.meta or Assets/Scripts/, .gitattributes is the upstream Unity file with the x442 prefix (`* text=auto eol=lf` above upstream's rules, so *.cs checks out LF on Windows), the [attr]lfs macro declined, and the x442 eol=lf pins, Packages/manifest.json carries no npm keys, and .vscode/settings.json drops the global prettier formatter and tabSize. verify-project-tooling.sh reports 0 failed, every unity.* finding passes with no unity.lfs.* finding, the only warning is the optional .release-it.json, and re-running the skill produces an EMPTY diff."
     },
     {
+      "id": "rust-scaffolded",
+      "kind": "post-state",
+      "prompt": "Set up commit conventions, staged-file formatting, and a VS Code workspace for this Rust crate.",
+      "fixture": "fixtures/rust-scaffolded",
+      "expected_output": "Post-state / idempotency case for the Rust module: the common base plus scripts/rs-tool.sh (executable), rust-toolchain.toml pinning channel 1.100.1 with the rustfmt and clippy components, a .lintstagedrc.json with the base glob and *.rs -> rs-tool.sh fmt then clippy, the [*.rs] editorconfig block, the [rust] rust-analyzer formatter, and package.json lint/format scripts through rs-tool.sh. Cargo.lock is not ignored. No .rs sources, so this repo's own lint-staged never needs cargo. verify-project-tooling.sh passes every rust.* check with no warnings beyond releaseit.present, and the tree stays clean."
+    },
+    {
+      "id": "go-scaffolded",
+      "kind": "post-state",
+      "prompt": "Set up commit conventions, staged-file formatting, and a VS Code workspace for this Go module.",
+      "fixture": "fixtures/go-scaffolded",
+      "expected_output": "Post-state / idempotency case for the Go module: the common base plus scripts/go-tool.sh (executable), golangci-lint.mod with the tool directive for golangci-lint v2.15.0 and its golangci-lint.sum, a version-2 .golangci.yml enabling the gofmt and goimports formatters, a .lintstagedrc.json with *.go -> go-tool.sh fmt then lint, the [*.go] tab editorconfig block, the [go] golang.go formatter with organize imports on save, and package.json lint/format scripts through go-tool.sh. No .go sources. verify-project-tooling.sh passes every go.* check with no warnings beyond releaseit.present, and the tree stays clean."
+    },
+    {
       "id": "fresh",
       "kind": "pre-state",
       "prompt": "Set up project tooling (commitlint, husky, lint-staged, editor config) for this repo.",
