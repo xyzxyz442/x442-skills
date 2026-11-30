@@ -81,7 +81,7 @@ This skill reuses the sibling skill's scripts. `$GRAPH_SKILL` below is the insta
 ### 0. Tool-integrity smoke check (run FIRST — fail fast)
 
 `verify-graph-hooks.sh` only does `command -v` — it confirms a binary is on `PATH`, not that it
-_runs_. A present-but-broken toolchain (wrong Python, broken pipx venv, PATH shadowing, outdated
+_runs_. A present-but-broken toolchain (wrong Python, broken uv tool environment, PATH shadowing, outdated
 version, unregistered MCP server) makes every downstream repair pointless. Probe each tool
 read-only and classify it `OK / broken / outdated / absent`:
 
@@ -95,10 +95,13 @@ graphify --version
 ```
 
 - **broken** (on PATH but non-zero exit / traceback): stop and surface the exact remedy —
-  `pipx reinstall code-review-graph` / `pipx reinstall graphifyy` — before touching wiring.
-- **outdated**: note the installed vs expected version; offer `pipx upgrade`.
+  `uv tool install --reinstall code-review-graph` / `uv tool install --reinstall graphifyy` — before
+  touching wiring. Add `--with sentence-transformers` to the first when the local embedding provider
+  is in use: a reinstall without it drops the package.
+- **outdated**: note the installed vs expected version; offer `uv tool upgrade code-review-graph`
+  (or `graphifyy`). An upgrade keeps the tool's `--with` packages.
 - **absent**: fine — the hooks are dormant by design; continue with wiring repair and tell the user
-  the install commands (`pipx install code-review-graph`, `pipx install graphifyy` — note the
+  the install commands (`uv tool install code-review-graph`, `uv tool install graphifyy` — note the
   double `y`: the package is `graphifyy`, the command is `graphify`).
 - **MCP not registered** (CRG present but its MCP tools missing): re-register the server, scoped to
   the tools this repo actually wired — one call per tool, MCP config only:
