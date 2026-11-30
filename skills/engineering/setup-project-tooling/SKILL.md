@@ -6,13 +6,13 @@ description: >-
   automation (release-it), including migrating off commitizen and standard-version, or a Python
   project and its CI from pip, Poetry or Pipenv to uv. Detects the
   language and recommends a category for you to confirm, then applies a common base plus
-  per-language config. Fully supports Python, Node/TypeScript (strict) and Unity projects; other
-  languages get the common base to customize.
+  per-language config. Fully supports Python, Node/TypeScript (strict), Rust, Go and Unity
+  projects; other languages get the common base to customize.
 ---
 
 # setup-project-tooling
 
-> **Status: beta.** Usable on Node/TypeScript, Python, and Unity repos, with one rough edge — there is no
+> **Status: beta.** Usable on Node/TypeScript, Python, Rust, Go and Unity repos, with one rough edge — there is no
 > installer script, so every merge below is applied by the agent from this body. Review the diff
 > before committing it.
 
@@ -21,12 +21,15 @@ category for the user to confirm** (frontend / backend / library / other), then 
 layers: a **common base** every repo gets, plus **per-language config** layered on top. Everything is
 Node-rooted: husky, commitlint, lint-staged, and release-it live in `package.json`, so a
 `package.json` must exist (the skill creates a minimal one for a greenfield repo) even when the code
-itself is Python or SQL.
+itself is Python, Rust, Go or SQL. A language's own code tools and their version pins are the
+exception: they stay in that language's ecosystem (ruff and black through uv, rustfmt and clippy
+through rustup, golangci-lint through `go tool`), never in `package.json`. Prettier formats only
+the file types no language tool covers (JSON, YAML, Markdown, shell).
 
 Fully supported languages today: **Python** (plus a **Python-stream** Flink-SQL flavor),
-**Node/TypeScript strict** (NestJS / Next.js), and **Unity** projects (see [Unity](#unity)). Any
-other language (C#, Helm, Go, Rust, …) gets the **common base only** — the user adds their own
-language-specific config from there.
+**Node/TypeScript strict** (NestJS / Next.js), **Rust**, **Go**, and **Unity** projects (see
+[Unity](#unity)). Any other language (C#, Helm, …) gets the **common base only** — the user adds
+their own language-specific config from there.
 
 Runs as a repo-onboarding step, typically right after [`initial-project`](../initial-project/SKILL.md)
 has created `AGENTS.md`. It is separate from `initial-project` on purpose: that skill owns
@@ -63,6 +66,14 @@ dependencies below are for the hooks the skill wires, the bundled bootstrap, and
   `scripts/py-tool.sh` runs every tool through `uvx`, or `uv tool run` when only the `uv` binary is
   present. There is no pip, pipx or virtualenv fallback. Without uv, `py-tool.sh` and
   `initialize.sh` stop with the install command.
+- **Rust repos only:** [rustup](https://rustup.rs) on `PATH`. rustup installs the toolchain
+  `rust-toolchain.toml` names, with rustfmt and clippy. A release also needs cargo-edit for
+  `cargo set-version`: `cargo install --locked cargo-edit@0.13.14`. Without them,
+  `scripts/rs-tool.sh` stops with the install command.
+- **Go repos only:** Go 1.24 or newer, for `go tool`. golangci-lint v2.15.0 needs Go 1.26; Go 1.24
+  and 1.25 download that toolchain by themselves under the default `GOTOOLCHAIN=auto`. With
+  `GOTOOLCHAIN=local`, install Go 1.26 or newer. Pinning golangci-lint needs Go and the network
+  when the skill is applied.
 - **Network:** `curl` fetches the `.gitignore` baseline from toptal.com.
 - **Verifier:** `scripts/verify-project-tooling.sh` needs `python3` to validate JSON and to render
   `--json` output.
@@ -80,8 +91,9 @@ Read the repo first. **Detect** the package manager and language from filesystem
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
 | Package manager | `packageManager` field first; then `pnpm-lock.yaml`→pnpm, `yarn.lock`→yarn, `package-lock.json`→npm, `bun.lockb`→bun; neither → default **npm** | —                |
 | Language        | `tsconfig.json`/`*.ts`→**Node/TypeScript**; `pyproject.toml`/`*.py`→**Python**; `*.sql` alongside Python→**Python-stream**                      | fully supported  |
+| Language        | `Cargo.toml` at the root→**Rust**; `go.mod` at the root→**Go**                                                                                  | fully supported  |
 | Language        | `ProjectSettings/ProjectVersion.txt` + `Assets/`→**Unity** (checked **before** C#)                                                              | fully supported  |
-| Language        | `*.csproj`/`*.sln`→C#; `Chart.yaml`→Helm; `go.mod`→Go; `Cargo.toml`→Rust; anything else                                                         | common base only |
+| Language        | `*.csproj`/`*.sln`→C#; `Chart.yaml`→Helm; anything else                                                                                         | common base only |
 | Framework       | `next` dep→Next.js, `@nestjs/*` dep→NestJS, `react` dep→React                                                                                   | Node/TS touches  |
 
 - **Category → always confirm.** Present the detected category as a recommendation and let the user
@@ -89,7 +101,8 @@ Read the repo first. **Detect** the package manager and language from filesystem
   the detected one first and marked "(Recommended)". Inference hint: Next/React→frontend,
   NestJS→backend, `"private": false` or a `bin`/`exports` field→library, else other (ETL/data).
 - **Language → report, don't prompt,** when it is unambiguous (a lockfile, `pyproject.toml`, or a
-  project file is factual). Prompt only when the repo is empty or genuinely mixed.
+  project file is factual). Prompt only when the repo is empty. A repo with several languages gets
+  every detected module (see [Mixed-language repos](#mixed-language-repos)).
 - **Python-stream** is plain Python plus the SQL add-on — trigger it when `*.sql` files are present.
 - **Unity → check before C#, and never from the C# files.** Unity writes its `*.csproj`, `*.sln`,
   and `*.slnx` itself and gitignores them, so a fresh clone may hold none and an opened one holds
@@ -618,6 +631,33 @@ refresh installs to `.husky/post-commit`. `setup-graph-hooks` already detects hu
 
 ## Language modules (layered on the base)
 
+### Mixed-language repos
+
+A repo can hold several languages: Rust or Go plus a TypeScript frontend, Rust plus Python, and so
+on. Apply **every** detected module:
+
+- **lint-staged** composes by itself. The globs never collide (`*.rs`, `*.go`, `*.ts`, `*.py`), so
+  each module's fragment is a shallow key merge, as for one language.
+- **The four `package.json` scripts chain** each language's command with `&&`. Prettier runs once,
+  first, in `format` and `format:fix`. Example for Rust plus Python:
+
+  ```json
+  {
+    "scripts": {
+      "lint": "scripts/rs-tool.sh clippy --strict && scripts/py-tool.sh ruff check .",
+      "format": "prettier --check . && scripts/rs-tool.sh fmt --check && scripts/py-tool.sh black --check ."
+    }
+  }
+  ```
+
+- **The verifier checks every detected language.** Its `rust.*` and `go.*` sections run beside the
+  Python and Node checks, not instead of them.
+- **Existing keys win.** When `.lintstagedrc.json` already has a key for a module's glob (for
+  example a hand-added `"*.go": ["gofmt -w", "golangci-lint run"]`), keep it and report it. Do not
+  overwrite it.
+
+Unity keeps its own rule (`unity.mixed`); this section does not change it.
+
 ### Node / TypeScript (strict)
 
 - **lint-staged** → merge [`assets/lintstaged/nodejs.json`](assets/lintstaged/nodejs.json):
@@ -727,6 +767,151 @@ lint` with no path has nothing to lint.
   [`assets/vscode/python-stream.json`](assets/vscode/python-stream.json) (config path only; the
   executable path is omitted for the same reason as the Python module).
 - **extensions** → `sqlfluff.sqlfluff`.
+
+### Rust
+
+Apply when `Cargo.toml` is at the repo root. A Cargo workspace counts.
+
+- **Toolchain** → copy [`assets/rs-tool.sh`](assets/rs-tool.sh) to `scripts/rs-tool.sh` and mark it
+  executable. Every Rust command goes through it. It never installs a runtime or a tool: without
+  cargo it fails with the rustup install command.
+
+  | Command                      | Runs                                                                                                                                         |
+  | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `fmt [--check] [PATHS...]`   | with paths, `rustfmt --edition E [--check] PATHS`; without, `cargo fmt --all` (`-- --check`)                                                 |
+  | `clippy [--strict \| --fix]` | `cargo clippy --workspace --all-targets`, paths ignored; `--strict` adds `-- -D warnings`; `--fix` adds `--fix --allow-dirty --allow-staged` |
+  | `set-version VERSION`        | `cargo set-version --workspace VERSION` (cargo-edit; release only)                                                                           |
+
+  `E` is the crate's edition from `Cargo.toml`: `[package]`, else `[workspace.package]`, else 2015.
+  rustfmt run directly defaults to edition 2015, so the edition must be passed. rustfmt also
+  formats the out-of-line modules a staged file declares (`mod foo;`). lint-staged re-stages only
+  the files it passed, so such a rewrite stays an unstaged change. Review it in `git status`.
+
+- **Pinning** → copy [`assets/rust-toolchain.toml`](assets/rust-toolchain.toml) when the repo has
+  no toolchain file. It pins channel `1.100.1` with the `rustfmt` and `clippy` components, so
+  rustup installs the same rustfmt and clippy for everyone. Writing it needs no rustup. When
+  `rust-toolchain.toml` or the legacy extensionless `rust-toolchain` exists, do not change
+  `channel`. Add a missing `rustfmt` or `clippy` to `components` and report it. A floating channel
+  (`stable`, `beta` or `nightly` with no version or date) is not a pin, and the verifier warns.
+- **lint + format scripts:**
+
+  ```json
+  {
+    "scripts": {
+      "lint": "scripts/rs-tool.sh clippy --strict",
+      "lint:fix": "scripts/rs-tool.sh clippy --fix",
+      "format": "prettier --check . && scripts/rs-tool.sh fmt --check",
+      "format:fix": "prettier --write --list-different . && scripts/rs-tool.sh fmt"
+    }
+  }
+  ```
+
+- **lint-staged** → merge [`assets/lintstaged/rust.json`](assets/lintstaged/rust.json):
+  `"*.rs": ["scripts/rs-tool.sh fmt", "scripts/rs-tool.sh clippy"]`. In the hook, clippy prints
+  warnings and blocks only on errors (including lints the repo sets to `deny`). clippy has no mode
+  for new issues only, so a warning in a file you did not touch must not block your commit. The
+  `lint` script and CI keep `-D warnings`.
+- **editorconfig** → append [`assets/editorconfig/rust`](assets/editorconfig/rust) (`*.rs` →
+  4-space).
+- **vscode** → merge [`assets/vscode/rust.json`](assets/vscode/rust.json). rust-analyzer formats
+  with rustfmt from the pinned toolchain, so format-on-save and the hook give the same output. Its
+  check runs clippy.
+- **extensions** → `rust-lang.rust-analyzer`, `tamasfe.even-better-toml`.
+- **gitignore** → add the toptal `rust` template. Keep `Cargo.lock` tracked: older versions of
+  that template ignore it, so remove any `Cargo.lock` line. The verifier fails
+  `rust.cargo_lock_tracked` when it is ignored.
+- **Bootstrap** → `initialize.sh` runs `rustup toolchain install` when `scripts/rs-tool.sh` exists.
+  With no argument, rustup installs the toolchain `rust-toolchain.toml` names.
+- **Release** (when release-it is wired) → add a hook to `.release-it.json`:
+
+  ```json
+  {
+    "hooks": {
+      "after:bump": "scripts/rs-tool.sh set-version ${version}"
+    }
+  }
+  ```
+
+  `cargo set-version --workspace` moves `[workspace.package].version`, every member that inherits
+  it, the `version` requirement of a path dependency on a sibling crate, and `Cargo.lock`, in one
+  command. Do not use `@release-it/bumper` for `Cargo.toml`: it writes one field per file and
+  leaves `Cargo.lock` behind. cargo-edit is installed per machine; `rs-tool.sh` prints the install
+  command when it is missing.
+
+### Go
+
+Apply when `go.mod` is at the repo root. A `go.work` beside it is supported. A repo with nested
+modules and **no** root `go.mod` is out of scope: apply the common base and report it (the verifier
+warns `go.root_module`).
+
+- **Toolchain** → copy [`assets/go-tool.sh`](assets/go-tool.sh) to `scripts/go-tool.sh` and mark it
+  executable. golangci-lint is the only Go tool: it lints (`run`) and formats (`fmt`).
+
+  | Command                    | Runs                                                                                                                                      |
+  | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+  | `fmt [--check] [PATHS...]` | `golangci-lint fmt [--diff] PATHS`, or the whole module without paths; `--diff` exits 1 when a file needs formatting                      |
+  | `lint [--fix] [PATHS...]`  | with paths, `golangci-lint run --new-from-rev=HEAD [--fix]` on the files' package directories; without, `golangci-lint run [--fix] ./...` |
+
+  It needs Go 1.24 or newer for `go tool`, and fails with the Go download page otherwise. It finds
+  the linter with `GOWORK=off go tool -n -modfile=golangci-lint.mod golangci-lint`. The first call
+  builds it (about 25 seconds, then cached) and prints the cached path. The linter then runs in the
+  caller's environment, so a `go.work` still applies to the lint run. `GOWORK=off` is needed only
+  for the resolve call, because a `go.work` file rejects `-modfile`.
+
+- **Pinning** → golangci-lint is pinned with the `tool` directive in a dedicated `golangci-lint.mod`
+  at the repo root, not in the application's `go.mod`. The golangci-lint maintainers advise this
+  for `go tool` installs, so the linter's dependencies stay out of the application's module graph
+  ([golangci-lint local install](https://golangci-lint.run/docs/welcome/install/local/)). This
+  needs Go and the network at apply time; without Go, stop and report it. Run, from the repo root:
+
+  ```bash
+  GOWORK=off go mod init -modfile=golangci-lint.mod MODULE/tools
+  GOWORK=off go mod edit -modfile=golangci-lint.mod -go=GOVERSION
+  GOWORK=off go get -tool -modfile=golangci-lint.mod github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+  ```
+
+  `MODULE` is the module path in `go.mod`, and `GOVERSION` is its `go` line. Without the
+  `go mod edit` step, `go mod init` writes the local Go version and forces it on every developer.
+  golangci-lint v2.15.0's dependencies raise the line to `1.26.0` (see Prerequisites). Commit both
+  `golangci-lint.mod` and `golangci-lint.sum`. The `toolchain` directive in `go.mod` belongs to the
+  project; do not change it.
+
+- **Config** → copy [`assets/golangci.yml`](assets/golangci.yml) to `.golangci.yml` when the repo has
+  no golangci-lint config (`.golangci.yml`, `.yaml`, `.toml` or `.json`). It enables the gofmt and
+  goimports formatters only, which is what VS Code's Go extension applies on save. gofumpt stays
+  off, because gopls does not apply it by default and the two would rewrite each other's output.
+- **Existing golangci-lint setup → detect, then ask.** A config without `version: "2"` is a v1
+  config, and the pinned v2 would fail every commit on it. Ask whether to run
+  `golangci-lint migrate`; until it is migrated, do not wire the Go lint step, and report that. A
+  pin elsewhere (a `tool` line in `go.mod`, a `tools.go`, a version in a `golangci-lint-action` CI
+  step) is a second source. Ask whether to move it to `golangci-lint.mod`, and report a CI action
+  version the user keeps.
+- **lint + format scripts:**
+
+  ```json
+  {
+    "scripts": {
+      "lint": "scripts/go-tool.sh lint",
+      "lint:fix": "scripts/go-tool.sh lint --fix",
+      "format": "prettier --check . && scripts/go-tool.sh fmt --check",
+      "format:fix": "prettier --write --list-different . && scripts/go-tool.sh fmt"
+    }
+  }
+  ```
+
+- **lint-staged** → merge [`assets/lintstaged/go.json`](assets/lintstaged/go.json):
+  `"*.go": ["scripts/go-tool.sh fmt", "scripts/go-tool.sh lint"]`. In the hook, lint reports only
+  issues in changed lines (`--new-from-rev=HEAD`), so an old warning never blocks a commit. The
+  `lint` script and CI run the full module.
+- **editorconfig** → append [`assets/editorconfig/go`](assets/editorconfig/go) (`*.go` → tabs).
+- **vscode** → merge [`assets/vscode/go.json`](assets/vscode/go.json): the `golang.go` formatter and
+  organize imports on save. It sets no `go.lintTool`: that needs a golangci-lint binary on `PATH`,
+  and this module runs golangci-lint through `go tool` only. The hook and CI own linting.
+- **extensions** → `golang.go`.
+- **gitignore** → add the toptal `go` template.
+- **Bootstrap** → `initialize.sh` runs `go mod download` and builds golangci-lint once when
+  `scripts/go-tool.sh` exists, so the first commit does not pay the build inside a git hook.
+- **Release** → release-it, with no version hook: a Go module's version is its git tag only.
 
 ### Unity
 
@@ -934,12 +1119,13 @@ Settled 2026-11-05; do not reopen these without the user.
 
 ### Everything else → common base only
 
-For a recognized-but-unsupported language (C#, Helm, Go, Rust, …), apply the **common base** only,
+For a recognized-but-unsupported language (C#, Helm, …), apply the **common base** only,
 then tell the user to add their own language-specific config from there. A Unity repo is **not**
 plain C#: it gets the [Unity](#unity) module above, with its guards.
 
 - Add a lint-staged `glob → command` pair to `.lintstagedrc.json` following the same shape as the
-  supported modules (e.g. `"*.go": ["gofmt -w", "golangci-lint run"]`).
+  supported modules (e.g. `"*.cs": "dotnet format --include"`, which takes the file paths
+  lint-staged passes).
 - Add editor-format blocks to `.editorconfig` and any language extensions to
   `.vscode/extensions.json`.
 
@@ -954,6 +1140,14 @@ Not yet supported as first-class modules; they currently get the common base onl
   native), plus `.editorconfig` Roslyn analyzer rules. The Unity module's decision against a C#
   formatter in the hooks (see [Decided](#decided-unity)) overlaps this one.
 - **Helm** → likely `helm lint` + `yamllint` + `kubeconform` + `helm-docs`.
+- **Node-free hooks** for Python, Rust and Go. Today Node stays in every repo for commitlint,
+  lint-staged, prettier and release-it. A Node-free hook would need a native commit linter
+  (cocogitto or committed for Rust, the Go commitlint port), dprint with its prettier plugin for
+  JSON, YAML and Markdown, and shfmt for shell. dprint runs prettier inside an embedded Deno
+  runtime, so its output matches the VS Code prettier extension with no Node
+  ([dprint](https://dprint.dev/config/)); shfmt is the engine prettier-plugin-sh wraps. The costs:
+  dprint is outside every ecosystem, its prettier version can drift from the one bundled in the
+  VS Code extension, and the editor needs a shfmt extension for shell files.
 
 ## Verification
 
@@ -978,7 +1172,11 @@ failure). Then spot-check:
    ruff (else the pin), and each tool runs. With `uv` removed from `PATH` it must fail with the uv
    install command, not fall back to pip, pipx or a `.venv`. After a uv migration the verifier
    passes `python.uv_project`, `python.uv_runner` and `ci.python_uv`; when the user kept the old
-   setup they warn.
+   setup they warn. For Rust, `scripts/rs-tool.sh --tools` prints `rustfmt clippy cargo-set-version`,
+   and the verifier passes `rust.module`, `rust.toolchain_pinned`, `rust.components`,
+   `rust.lintstaged` and `rust.cargo_lock_tracked`. For Go, `scripts/go-tool.sh --tools` prints
+   `golangci-lint`, and the verifier passes `go.module`, `go.tool_pinned`, `go.config` and
+   `go.lintstaged`.
 5. **Editor:** `.editorconfig`, `.prettierrc`, `.prettierignore`, and `.vscode/settings.json`
    present; `.vscode/extensions.json` lists the stack's extensions; `.vscode/tasks.json` has the
    **Bootstrap Workspace** task and `initialize.sh` is present and executable.
