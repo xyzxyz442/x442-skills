@@ -76,23 +76,30 @@ package_dirs() { # PATHS... -> one package directory per line, first-seen order
 }
 
 run_fmt() {
-  local bin cmd
+  local bin cmd diff=0
+  case "${1:-}" in
+    --check)
+      diff=1
+      shift
+      ;;
+    -*) fail "unknown option for fmt: $1 (expected --check)" ;;
+  esac
   bin="$(resolve_bin)"
   cmd=("$bin" fmt)
-  if [ "${1:-}" = "--check" ]; then
-    cmd+=(--diff)
-    shift
-  fi
+  if [ "$diff" = 1 ]; then cmd+=(--diff); fi
   exec "${cmd[@]}" "$@"
 }
 
 run_lint() {
   local bin fix=() dirs=() d
+  case "${1:-}" in
+    --fix)
+      fix=(--fix)
+      shift
+      ;;
+    -*) fail "unknown option for lint: $1 (expected --fix)" ;;
+  esac
   bin="$(resolve_bin)"
-  if [ "${1:-}" = "--fix" ]; then
-    fix=(--fix)
-    shift
-  fi
   if [ "$#" -eq 0 ]; then
     exec "$bin" run ${fix[@]+"${fix[@]}"} ./...
   fi

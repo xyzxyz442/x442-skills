@@ -124,6 +124,10 @@ chk "go lint keeps an absolute package path" "golangci-lint run --new-from-rev=H
 chk "go lint whole module" "golangci-lint run ./..." "$(run_in "$D" "$GB" lint)"
 chk "go lint fix files" "golangci-lint run --new-from-rev=HEAD --fix ." "$(run_in "$D" "$GB" lint --fix x.go)"
 chk "go lint fix whole module" "golangci-lint run --fix ./..." "$(run_in "$D" "$GB" lint --fix)"
+R="$(run_err "$D" "$GB" lint --fixx x.go)"
+chk "go lint rejects an unknown flag" 1 "${R%% *}"
+R="$(run_err "$D" "$GB" fmt --chek x.go)"
+chk "go fmt rejects an unknown flag" 1 "${R%% *}"
 
 echo "go-tool.sh GOWORK"
 run_in "$D" "$GB" lint > /dev/null
