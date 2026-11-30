@@ -417,36 +417,68 @@ if [ -f scripts/py-tool.sh ] && [ -f uv.lock ]; then
 fi
 
 # uv migration (see "Migrating a Python project to uv" in SKILL.md). Every Python tool and every
-# project environment goes through uv. A project still managed by pip, pip-tools, Pipenv or Poetry
-# has no uv.lock, and the skill offers to migrate it. A uv.lock means the project is on uv: a
-# requirements.txt beside it is usually a `uv export` for a Dockerfile, not a second manager.
-# Advisory: keeping the old manager is the user's call, so this never fails. Static and read-only.
+# project environment goes through uv. Advisory: keeping the old setup is the user's call, so
+# nothing here fails. Static and read-only.
+#
+# A uv.lock means the project is on uv; a requirements.txt beside it is usually a `uv export`.
+# requirements*.txt and setup.cfg count only where the repo has Python code, since a Node repo
+# can carry a flake8 setup.cfg or a docs requirements file. PDM is left alone: the converter
+# does not handle it.
+HAS_PY=0
+if [ -f pyproject.toml ] || [ -f setup.py ] \
+  || [ -n "$(find . -maxdepth 3 -name '*.py' -not -path './node_modules/*' -not -path './.venv/*' -print -quit 2> /dev/null)" ]; then
+  HAS_PY=1
+fi
+IS_PDM=0
+if [ -f pdm.lock ] || { [ -f pyproject.toml ] && grep -q '^\[tool\.pdm' pyproject.toml 2> /dev/null; }; then
+  IS_PDM=1
+fi
 LEGACY_PY=""
-for f in requirements*.txt requirements*.in Pipfile Pipfile.lock poetry.lock setup.py setup.cfg; do
+for f in requirements*.in Pipfile Pipfile.lock poetry.lock setup.py; do
   [ -f "$f" ] && LEGACY_PY="${LEGACY_PY:+$LEGACY_PY }$f"
 done
+if [ "$HAS_PY" = 1 ]; then
+  for f in requirements*.txt setup.cfg; do
+    [ -f "$f" ] && LEGACY_PY="${LEGACY_PY:+$LEGACY_PY }$f"
+  done
+fi
 if [ -f pyproject.toml ] && grep -q '^\[tool\.poetry' pyproject.toml 2> /dev/null; then
   LEGACY_PY="${LEGACY_PY:+$LEGACY_PY }[tool.poetry]"
 fi
+# CI: read each workflow without its comment lines and without `uv pip`, which is uv. A pip,
+# pipx, Poetry or Pipenv command warns even beside setup-uv; setup-python warns only without it.
 CI_PIP=""
 CI_UV=""
 for wf in .github/workflows/*.yml .github/workflows/*.yaml; do
   [ -f "$wf" ] || continue
-  if grep -q 'astral-sh/setup-uv' "$wf"; then
-    CI_UV="${CI_UV:+$CI_UV }$wf"
-  elif grep -Eq 'pip[0-9.]* install|python[0-9.]* -m pip|pipx |actions/setup-python' "$wf"; then
+  body=$(grep -v '^[[:space:]]*#' "$wf" | sed 's/uv pip //g')
+  has_uv=0
+  printf '%s\n' "$body" | grep -q 'astral-sh/setup-uv' && has_uv=1
+  if printf '%s\n' "$body" | grep -Eq 'pip[0-9.]* install|python[0-9.]* -m pip|pipx |poetry install|pipenv install' \
+    || { [ "$has_uv" = 0 ] && printf '%s\n' "$body" | grep -q 'actions/setup-python'; }; then
     CI_PIP="${CI_PIP:+$CI_PIP }$wf"
+  elif [ "$has_uv" = 1 ]; then
+    CI_UV="${CI_UV:+$CI_UV }$wf"
   fi
 done
-if [ -n "$LEGACY_PY" ] || [ -f uv.lock ] || [ -n "$CI_PIP" ] || [ -n "$CI_UV" ]; then
+if [ -f uv.lock ] || [ -f scripts/py-tool.sh ] || [ -n "$CI_PIP" ] || [ -n "$CI_UV" ] \
+  || { [ -n "$LEGACY_PY" ] && [ "$IS_PDM" = 0 ]; }; then
   section "5d. uv migration"
   if [ -f uv.lock ]; then
     ok python.uv_project "uv.lock present — the project's environment is managed by uv"
-  elif [ -n "$LEGACY_PY" ]; then
+  elif [ -n "$LEGACY_PY" ] && [ "$IS_PDM" = 0 ]; then
     warn python.uv_project "Python project not on uv (found $LEGACY_PY, no uv.lock) — re-run setup-project-tooling to migrate it with migrate-to-uv, or ignore if kept on purpose"
   fi
+  # A py-tool.sh from payload 9 or earlier still falls back to pipx and a pip-built .venv.
+  if [ -f scripts/py-tool.sh ]; then
+    if grep -q '^[[:space:]]*exec pipx' scripts/py-tool.sh; then
+      warn python.uv_runner "scripts/py-tool.sh still falls back to pipx or a pip-built .venv — re-run setup-project-tooling to install the uv-only runner"
+    else
+      ok python.uv_runner "scripts/py-tool.sh runs Python tools through uv only"
+    fi
+  fi
   if [ -n "$CI_PIP" ]; then
-    warn ci.python_uv "CI installs Python with pip, pipx or setup-python and not uv ($CI_PIP) — switch to astral-sh/setup-uv and uv sync --locked; see SKILL.md"
+    warn ci.python_uv "CI installs Python with pip, pipx, Poetry, Pipenv or setup-python and not uv ($CI_PIP) — switch to astral-sh/setup-uv and uv sync --locked; see SKILL.md"
   elif [ -n "$CI_UV" ]; then
     ok ci.python_uv "CI sets up Python through astral-sh/setup-uv"
   fi
