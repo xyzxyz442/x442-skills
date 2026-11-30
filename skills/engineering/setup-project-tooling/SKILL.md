@@ -70,10 +70,10 @@ dependencies below are for the hooks the skill wires, the bundled bootstrap, and
   `rust-toolchain.toml` names, with rustfmt and clippy. A release also needs cargo-edit for
   `cargo set-version`, at the version `rs-tool.sh` pins (`CARGO_EDIT_VERSION`). Without them,
   `scripts/rs-tool.sh` stops with the install command.
-- **Go repos only:** Go 1.24 or newer, for `go tool`. golangci-lint v2.15.0 needs Go 1.26; Go 1.24
-  and 1.25 download that toolchain by themselves under the default `GOTOOLCHAIN=auto`. With
-  `GOTOOLCHAIN=local`, install Go 1.26 or newer. Pinning golangci-lint needs Go and the network
-  when the skill is applied.
+- **Go repos only:** Go 1.24 or newer, for `go tool`. The golangci-lint version the Go module pins
+  can need a newer Go; `golangci-lint.mod` names it on its `go` line. Under the default
+  `GOTOOLCHAIN=auto`, Go downloads that toolchain by itself. With `GOTOOLCHAIN=local`, install it.
+  Pinning golangci-lint needs Go and the network when the skill is applied.
 - **Network:** `curl` fetches the `.gitignore` baseline from toptal.com.
 - **Verifier:** `scripts/verify-project-tooling.sh` needs `python3` to validate JSON and to render
   `--json` output.
@@ -782,12 +782,17 @@ Apply when `Cargo.toml` is at the repo root. A Cargo workspace counts.
   | `clippy [--strict \| --fix]` | `cargo clippy --workspace --all-targets`, paths ignored; `--strict` adds `-- -D warnings`; `--fix` adds `--fix --allow-dirty --allow-staged` |
   | `set-version VERSION`        | `cargo set-version --workspace VERSION` (cargo-edit; release only)                                                                           |
 
-  `E` is the edition of the crate each file belongs to, from the nearest `Cargo.toml` above the
-  file: its `[package]` edition, else the root's `[workspace.package]` edition when the crate sets
-  `edition.workspace = true`, else 2015. Files of different editions get one rustfmt call per
-  edition. rustfmt run directly defaults to edition 2015, so the edition must be passed. rustfmt
-  also formats the out-of-line modules a staged file declares (`mod foo;`). lint-staged re-stages
-  only the files it passed, so such a rewrite stays an unstaged change. Review it in `git status`.
+  `E` is the edition of the crate each file belongs to. It comes from the nearest `Cargo.toml`
+  above the file, in this order:
+  1. the crate's own `[package]` edition;
+  2. the root's `[workspace.package]` edition, when the crate inherits it
+     (`edition.workspace = true` or `edition = { workspace = true }`);
+  3. 2015, cargo's default.
+
+  Files of different editions get one rustfmt call per edition. rustfmt run directly defaults to
+  edition 2015, so the edition must be passed. rustfmt also formats the out-of-line modules a
+  staged file declares (`mod foo;`). lint-staged re-stages only the files it passed, so such a
+  rewrite stays an unstaged change. Review it in `git status`.
 
 - **Pinning** → copy [`assets/rust-toolchain.toml`](assets/rust-toolchain.toml) when the repo has
   no toolchain file. It pins an exact channel with the `rustfmt` and `clippy` components, so
@@ -834,11 +839,12 @@ Apply when `Cargo.toml` is at the repo root. A Cargo workspace counts.
   }
   ```
 
-  `cargo set-version --workspace` moves `[workspace.package].version`, every member that inherits
-  it, the `version` requirement of a path dependency on a sibling crate, and `Cargo.lock`, in one
-  command. Do not use `@release-it/bumper` for `Cargo.toml`: it writes one field per file and
-  leaves `Cargo.lock` behind. cargo-edit is installed per machine; `rs-tool.sh` prints the install
-  command when it is missing.
+  `cargo set-version --workspace` changes all version fields in one command. It moves
+  `[workspace.package].version` and every member that inherits it. It moves the `version`
+  requirement of a path dependency on a sibling crate. It also moves `Cargo.lock`. Do not use
+  `@release-it/bumper` for `Cargo.toml`: it writes one field per file and leaves `Cargo.lock`
+  behind. cargo-edit is installed per machine. `rs-tool.sh` prints the install command when it is
+  missing.
 
 ### Go
 
@@ -874,7 +880,7 @@ warns `go.root_module`).
 
   `MODULE` is the module path in `go.mod`, and `GOVERSION` is its `go` line. Without the
   `go mod edit` step, `go mod init` writes the local Go version and forces it on every developer.
-  golangci-lint v2.15.0's dependencies raise the line to `1.26.0` (see Prerequisites). Commit both
+  golangci-lint's dependencies can raise the line (see Prerequisites). Commit both
   `golangci-lint.mod` and `golangci-lint.sum`. The `toolchain` directive in `go.mod` belongs to the
   project; do not change it.
 
@@ -1174,11 +1180,11 @@ failure). Then spot-check:
    ruff (else the pin), and each tool runs. With `uv` removed from `PATH` it must fail with the uv
    install command, not fall back to pip, pipx or a `.venv`. After a uv migration the verifier
    passes `python.uv_project`, `python.uv_runner` and `ci.python_uv`; when the user kept the old
-   setup they warn. For Rust, `scripts/rs-tool.sh --tools` prints `rustfmt clippy
-cargo-set-version`, and the verifier passes `rust.module`, `rust.toolchain_pinned`,
-   `rust.components`, `rust.lintstaged` and `rust.cargo_lock_tracked`. For Go, `scripts/go-tool.sh
---tools` prints `golangci-lint`, and the verifier passes `go.module`, `go.tool_pinned`,
-   `go.config` and `go.lintstaged`.
+   setup they warn. For Rust, `scripts/rs-tool.sh --tools` prints
+   `rustfmt clippy cargo-set-version`, and the verifier passes `rust.module`,
+   `rust.toolchain_pinned`, `rust.components`, `rust.lintstaged` and `rust.cargo_lock_tracked`. For
+   Go, `scripts/go-tool.sh --tools` prints `golangci-lint`, and the verifier passes `go.module`,
+   `go.tool_pinned`, `go.config` and `go.lintstaged`.
 5. **Editor:** `.editorconfig`, `.prettierrc`, `.prettierignore`, and `.vscode/settings.json`
    present; `.vscode/extensions.json` lists the stack's extensions; `.vscode/tasks.json` has the
    **Bootstrap Workspace** task and `initialize.sh` is present and executable.

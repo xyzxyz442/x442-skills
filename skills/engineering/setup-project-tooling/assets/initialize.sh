@@ -9,9 +9,9 @@
 # command. A uv project (pyproject.toml + uv.lock) also gets its own environment built with
 # `uv sync`, separately from the lint tools. Rust tooling runs through scripts/rs-tool.sh: rustup
 # installs the toolchain rust-toolchain.toml names. Go tooling runs through scripts/go-tool.sh: the
-# module is downloaded and golangci-lint is built once. Hooks are repaired by re-running the package.json
-# hook-install command (`install:dev` by default), which delegates to scripts/husky.sh and
-# regenerates the gitignored .husky/ hooks.
+# module is downloaded and golangci-lint is built once. Hooks are repaired by re-running the
+# package.json hook-install command (`install:dev` by default), which delegates to scripts/husky.sh
+# and regenerates the gitignored .husky/ hooks.
 #
 # Usage: ./initialize.sh [full|folder-open] [-f|--force]
 #   full         Full bootstrap (default): deps + hooks (+ Python tools and uv env when applicable)

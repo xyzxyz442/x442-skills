@@ -37,6 +37,17 @@ VERIFY = (
 )
 
 COMMITLINT_CONFIG = "commitlint.config.mjs"
+# The pass-level verifier findings each language post-state fixture must produce.
+LANGUAGE_CHECKS = {
+    "rust-scaffolded": (
+        "rust.module",
+        "rust.toolchain_pinned",
+        "rust.components",
+        "rust.lintstaged",
+        "rust.cargo_lock_tracked",
+    ),
+    "go-scaffolded": ("go.module", "go.tool_pinned", "go.config", "go.lintstaged"),
+}
 EDITORCONFIG = ".editorconfig"
 GITATTRIBUTES = ".gitattributes"
 
@@ -108,18 +119,7 @@ def _grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
         exps.append(gc.finding(findings, "gitattributes.eol_lf", "pass"))
         exps.append(gc.finding(findings, "gitignore.husky", "pass"))
         exps.append(gc.finding(findings, "payload.version", "pass"))
-        ids = (
-            (
-                "rust.module",
-                "rust.toolchain_pinned",
-                "rust.components",
-                "rust.lintstaged",
-                "rust.cargo_lock_tracked",
-            )
-            if eval_id == "rust-scaffolded"
-            else ("go.module", "go.tool_pinned", "go.config", "go.lintstaged")
-        )
-        for fid in ids:
+        for fid in LANGUAGE_CHECKS[eval_id]:
             exps.append(gc.finding(findings, fid, "pass"))
         exps.append(gc.no_findings_at(findings, "warn", ignore={"releaseit.present"}))
     elif eval_id == "fresh":
