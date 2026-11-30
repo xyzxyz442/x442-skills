@@ -57,6 +57,10 @@ jobs:
         working-directory: skills/engineering/setup-project-tooling/scripts
         run: /bin/bash rs-tool.selftest.sh
 
+      - name: Run go-tool.selftest.sh
+        working-directory: skills/engineering/setup-project-tooling/scripts
+        run: /bin/bash go-tool.selftest.sh
+
   cli:
     name: handoff CLI selftest (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
