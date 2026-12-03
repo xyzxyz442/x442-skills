@@ -4,70 +4,70 @@
 
 ### 🚀 Features
 
-- **feature:** run a repo-owned pre-commit hook before lint-staged ([0d67ae8](https://github.com/xyzxyz442/x442-skills/commit/0d67ae835f49caed2826282b7945bcb5114ae2e0))
+- **feature:** run a repo-owned pre-commit hook before lint-staged ([ef65c14](https://github.com/xyzxyz442/x442-skills/commit/ef65c146ecac3d6ba13d0db7361e3ea16c7a66c8))
 
 ### 🐞 Bug Fixes
 
-- **bug:** keep ci:linux from exhausting the Docker VM ([7c3b088](https://github.com/xyzxyz442/x442-skills/commit/7c3b0884225afef138f8903ed49af91deb009563))
-- **bug:** make initialize.sh usage text match its header ([bb1e0db](https://github.com/xyzxyz442/x442-skills/commit/bb1e0db0839eff5d637f0b6affe49602351c60e4))
-- **bug:** stop the delegate grader depending on the grading machine ([d2c73d7](https://github.com/xyzxyz442/x442-skills/commit/d2c73d7ba9d1026d4398c053f3cbdaf161d6e562))
+- **bug:** keep ci:linux from exhausting the Docker VM ([1dff2b7](https://github.com/xyzxyz442/x442-skills/commit/1dff2b742f8ba12843f853c345d4113daca3f7ba))
+- **bug:** make initialize.sh usage text match its header ([a99b9c5](https://github.com/xyzxyz442/x442-skills/commit/a99b9c51120a474878f613f83175f3ea627f8b1a))
+- **bug:** stop the delegate grader depending on the grading machine ([130e273](https://github.com/xyzxyz442/x442-skills/commit/130e273364b227937a4c7764611262895963c2ea))
 
 ### 📚 Documentation
 
-- **docs:** move setup-project-tooling module detail into references ([778d5ec](https://github.com/xyzxyz442/x442-skills/commit/778d5ec07169672e734f616b8c7dcaa67301017e))
-- **docs:** point custom pre-commit gates at the local hook ([407cc81](https://github.com/xyzxyz442/x442-skills/commit/407cc8112f3df87f6308212d731b6f4f80508bb5))
-- **docs:** record why the tool resolvers stay self-contained ([006401a](https://github.com/xyzxyz442/x442-skills/commit/006401a5d9a630f33802432d71c2e03927594012))
+- **docs:** move setup-project-tooling module detail into references ([6fc683f](https://github.com/xyzxyz442/x442-skills/commit/6fc683fd966dc4a74d4f04ed16499f75ade0dcfe))
+- **docs:** point custom pre-commit gates at the local hook ([377e1ee](https://github.com/xyzxyz442/x442-skills/commit/377e1ee1db698cf36d1e95423bfc42b8eaa0369a))
+- **docs:** record why the tool resolvers stay self-contained ([7824b49](https://github.com/xyzxyz442/x442-skills/commit/7824b49aec02e3c9145ba3f5603723cfccc46264))
 
 ### 🧪 Tests
 
-- **test:** skip the read-only write case when the suite runs as root ([a5a0dae](https://github.com/xyzxyz442/x442-skills/commit/a5a0dae133a8b41e40c3c4692e10940e43b6c55a))
+- **test:** skip the read-only write case when the suite runs as root ([f192381](https://github.com/xyzxyz442/x442-skills/commit/f1923811de11e8c799b892daaf72f1a3b55bb72f))
 
 ### 🏗️ Build System
 
-- **build:** re-sync this repo's initialize.sh with the tooling asset ([3745eb8](https://github.com/xyzxyz442/x442-skills/commit/3745eb8ea7e79d043ee0b84233be3101771ea51f))
-- **build:** run this repo's pre-commit gates from the local hook ([d60a81b](https://github.com/xyzxyz442/x442-skills/commit/d60a81b48ac5ac4aa249ab51a909b306316494d2))
+- **build:** re-sync this repo's initialize.sh with the tooling asset ([7473bfe](https://github.com/xyzxyz442/x442-skills/commit/7473bfea35b3934debb1d2891c85f8c33675476f))
+- **build:** run this repo's pre-commit gates from the local hook ([0cbad7b](https://github.com/xyzxyz442/x442-skills/commit/0cbad7b66630b477769308f805f0ef12bdc30042))
 
 ### 🔁 CI/CD
 
-- **ci:** give the macOS handoff CLI job room to finish ([36ee380](https://github.com/xyzxyz442/x442-skills/commit/36ee380fbf57364f5b65c76b45fdb0ba4a5d7bff))
-- **ci:** grade every scripted harness eval in CI ([cbef2fa](https://github.com/xyzxyz442/x442-skills/commit/cbef2fa9f3af7daf775e3c7c29432f5ac538f9c1))
-- **ci:** install what the harness graders need ([661aec9](https://github.com/xyzxyz442/x442-skills/commit/661aec9069d208c6b401983ccb34908c370c16f0))
-- **ci:** run workflows on main only and verify branches locally ([aa092aa](https://github.com/xyzxyz442/x442-skills/commit/aa092aaa9361c0d4e17a19c6c3a8c37800ed6f17))
+- **ci:** give the macOS handoff CLI job room to finish ([3de1590](https://github.com/xyzxyz442/x442-skills/commit/3de1590d7f26eaa3b8a25119ca0dbe61a5592f10))
+- **ci:** grade every scripted harness eval in CI ([b721d17](https://github.com/xyzxyz442/x442-skills/commit/b721d17ef8580ef7f1ee116db87d87831d2b3cf1))
+- **ci:** install what the harness graders need ([046d7e6](https://github.com/xyzxyz442/x442-skills/commit/046d7e6c089ad52537288ee0c9ef73dbe121d017))
+- **ci:** run workflows on main only and verify branches locally ([cc5670a](https://github.com/xyzxyz442/x442-skills/commit/cc5670af88a96bbf848cf95e3222abfa90b177a0))
 
 ## [0.23.1](https://github.com/xyzxyz442/x442-skills/compare/v0.23.0...v0.23.1) (2026-12-03)
 
 ### 🐞 Bug Fixes
 
-- **bug:** keep a literal ampersand in handoff titles and notes on bash 5.2 ([358f58c](https://github.com/xyzxyz442/x442-skills/commit/358f58ce037252090330c8080d97bd6420188ab2))
-- **bug:** keep rust edition and non-json lint-staged checks honest in setup-project-tooling ([136889a](https://github.com/xyzxyz442/x442-skills/commit/136889ac4226e30cf561152e45dc1b02e1b07cf8))
-- **bug:** refuse a shadowed code-review-graph in the setup-embeddings local provider ([b819077](https://github.com/xyzxyz442/x442-skills/commit/b819077f73bcc1a7261aa7188861c64707261a74))
+- **bug:** keep a literal ampersand in handoff titles and notes on bash 5.2 ([b87cea6](https://github.com/xyzxyz442/x442-skills/commit/b87cea60e993439bc9c853b5c5821e3467834b4a))
+- **bug:** keep rust edition and non-json lint-staged checks honest in setup-project-tooling ([c30e72c](https://github.com/xyzxyz442/x442-skills/commit/c30e72cf8d2e6ffda5bf88b163e6966bd0874000))
+- **bug:** refuse a shadowed code-review-graph in the setup-embeddings local provider ([e751902](https://github.com/xyzxyz442/x442-skills/commit/e751902d84f59fdd871aebb799dac603c6743bf5))
 
 ### 🧪 Tests
 
-- **test:** cover a literal ampersand in a handoff title and note ([a7ad75c](https://github.com/xyzxyz442/x442-skills/commit/a7ad75c3a1570dde710a7a5b9c14ab520c09122b))
+- **test:** cover a literal ampersand in a handoff title and note ([30ee93f](https://github.com/xyzxyz442/x442-skills/commit/30ee93fa4e597db281bf35d275744aed6d1231cb))
 
 ## [0.23.0](https://github.com/xyzxyz442/x442-skills/compare/v0.22.1...v0.23.0) (2026-11-30)
 
 ### 🚀 Features
 
-- **feature:** add the go tool resolver and assets to setup-project-tooling ([fb293cc](https://github.com/xyzxyz442/x442-skills/commit/fb293cc5fda108a8b8143ed880094265b1c51175))
-- **feature:** add the rust tool resolver and assets to setup-project-tooling ([2f132a5](https://github.com/xyzxyz442/x442-skills/commit/2f132a5e3aa5b65483924928f10220a3bf9f8ca5))
-- **feature:** bootstrap the rust and go toolchains in initialize.sh ([4ef4405](https://github.com/xyzxyz442/x442-skills/commit/4ef44052e446e5ca098ef236891f512512ce1a14))
-- **feature:** verify the rust and go modules and add their fixtures ([12329bd](https://github.com/xyzxyz442/x442-skills/commit/12329bd3242f02d8f3b051af703a03258a0453fd))
+- **feature:** add the go tool resolver and assets to setup-project-tooling ([24c0bac](https://github.com/xyzxyz442/x442-skills/commit/24c0bacc0e863b5fbe6fc27dd08aa88e958f8981))
+- **feature:** add the rust tool resolver and assets to setup-project-tooling ([f1f33d8](https://github.com/xyzxyz442/x442-skills/commit/f1f33d8c9f42bcd2d78bdb49bd7fd67816c1277f))
+- **feature:** bootstrap the rust and go toolchains in initialize.sh ([585ac06](https://github.com/xyzxyz442/x442-skills/commit/585ac064be03c86b9f5f1118bc44f2f01972938d))
+- **feature:** verify the rust and go modules and add their fixtures ([8bafa9f](https://github.com/xyzxyz442/x442-skills/commit/8bafa9fb9a2c063a932f0207525a8946249cdad7))
 
 ### 🐞 Bug Fixes
 
-- **bug:** resolve the deferred review minors for the rust and go modules ([b6c710a](https://github.com/xyzxyz442/x442-skills/commit/b6c710a64407210be9cf35ea7a2294e3eebba2a2))
-- **bug:** resolve the final review findings for the rust and go modules ([729ea35](https://github.com/xyzxyz442/x442-skills/commit/729ea3511745aa5d2a5cde1f6170c3a476383feb))
-- **bug:** resolve the pr review findings for the rust and go modules ([4f04971](https://github.com/xyzxyz442/x442-skills/commit/4f049712a9c6324dc14ba06a1f1178f8d984664e))
-- **bug:** ship rs-tool.sh executable in setup-project-tooling ([cef00f2](https://github.com/xyzxyz442/x442-skills/commit/cef00f2c4f7c7bd56de6be65a87287e3adb16b42))
+- **bug:** resolve the deferred review minors for the rust and go modules ([a2d5107](https://github.com/xyzxyz442/x442-skills/commit/a2d510735646f99e3fe0abad04a22d83e0b4c2c9))
+- **bug:** resolve the final review findings for the rust and go modules ([d355ced](https://github.com/xyzxyz442/x442-skills/commit/d355cedea3ef3973155e9c8bf422c1d1ec0601d6))
+- **bug:** resolve the pr review findings for the rust and go modules ([baee65f](https://github.com/xyzxyz442/x442-skills/commit/baee65fd0b44e4357d1b2b954e6c5345c8b2f52a))
+- **bug:** ship rs-tool.sh executable in setup-project-tooling ([2cd6f06](https://github.com/xyzxyz442/x442-skills/commit/2cd6f064ab7b4d5e141035893ace163ce4dcef36))
 
 ### 📚 Documentation
 
 - **docs:** add the native language tooling design for setup-project-tooling ([995eecc](https://github.com/xyzxyz442/x442-skills/commit/995eecc445b4df8746036cf8a034ddced90fae51))
-- **docs:** add the native language tooling implementation plan ([0f8be7d](https://github.com/xyzxyz442/x442-skills/commit/0f8be7d94974a938f6845d6fab9d74227304c910))
+- **docs:** add the native language tooling implementation plan ([747f286](https://github.com/xyzxyz442/x442-skills/commit/747f286cfa0a6bd432d909b89c0730915c3e4bca))
 - **docs:** bump the rust version with cargo set-version instead of the bumper plugin ([ce0fd0f](https://github.com/xyzxyz442/x442-skills/commit/ce0fd0f7fc82b84223c702c8731c4f5ac3abd5e1))
-- **docs:** document the rust and go modules of setup-project-tooling ([1bb18cb](https://github.com/xyzxyz442/x442-skills/commit/1bb18cbd76c248feac2b4a322bdf146e44f32dff))
+- **docs:** document the rust and go modules of setup-project-tooling ([e899832](https://github.com/xyzxyz442/x442-skills/commit/e89983278f16e9b7c32d41b8497835adda9efa0d))
 
 ## [0.22.1](https://github.com/xyzxyz442/x442-skills/compare/v0.22.0...v0.22.1) (2026-11-30)
 
