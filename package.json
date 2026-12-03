@@ -13,7 +13,9 @@
     "release": "release-it",
     "release:dry-run": "release-it --dry-run",
     "release:changelog": "release-it --no-git --no-github",
-    "commitlint": "commitlint"
+    "commitlint": "commitlint",
+    "ci": "scripts/ci.sh all",
+    "ci:linux": "scripts/ci.sh --linux"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.3",
