@@ -55,9 +55,10 @@ jobs:
   cli:
     name: handoff CLI selftest (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Measured at eight to ten minutes locally; the ceiling is there to fail a hang loudly
-    # rather than let it sit for the six-hour default.
-    timeout-minutes: 25
+    # About 12 minutes on ubuntu-latest, but 18 to 25 on macos-latest, where the 25-minute ceiling
+    # cut a passing run short. The ceiling is there to fail a hang loudly rather than let it sit
+    # for the six-hour default, so it sits well above the slowest healthy run.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
