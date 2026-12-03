@@ -6,7 +6,7 @@
 #
 # Layers, applied lowest -> highest precedence (exactly CLAUDE.md's load order). Unlike the graph
 # skill this anchors on --scope, NOT a git root: a handoff manifest and its boards live at a
-# workspace directory that is often not a git repo (e.g. ~/Work/Projects). Member/board paths
+# workspace directory that is often not a git repo (e.g. ~/workspace). Member/board paths
 # resolve relative to the manifest that DECLARED them, so committed relative paths are portable.
 #
 #   1. user     ~/.agents/handoff.json                (personal, this machine, not committed —
