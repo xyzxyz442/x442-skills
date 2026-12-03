@@ -221,7 +221,8 @@ These come from sessions where something went wrong. Each one is cheap to adopt.
 - **Split commits by logical unit.** One concern per commit, each passing commitlint on its own.
   It makes review, revert and the generated changelog all better.
 - **Do not edit generated tooling.** `.husky/commit-msg`, `.husky/pre-commit` and the graph hook
-  configs are written by skills. Change the behaviour in `scripts/husky.sh`, or re-run the skill.
+  configs are written by skills, and so is `scripts/husky.sh`, which a re-run overwrites. Put a
+  repo's own pre-commit gates in `scripts/husky-pre-commit.local.sh`, or re-run the skill.
   A hand edit is lost on the next upgrade.
 - **End sessions on purpose.** Before closing, ask whether anything is uncommitted, unreleased or
   still claimed. Work that has to continue goes on the handoff board, not in the transcript.

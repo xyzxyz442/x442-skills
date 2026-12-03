@@ -624,7 +624,9 @@ failure). Then spot-check:
    `git commit -m "chore: ok"` passes; confirm with `npx commitlint --from HEAD~1 --to HEAD`.
 2. **Hooks:** `scripts/husky.sh` is present and executable; `.husky/commit-msg` and
    `.husky/pre-commit` are one-line wrappers calling it and are executable. `scripts/husky.sh -h`
-   prints usage. Re-running the hook-install command rewrites both hooks identically.
+   prints usage. Re-running the hook-install command rewrites both hooks identically. When the repo
+   has `scripts/husky-pre-commit.local.sh`, it is executable and the verifier passes
+   `husky.local_pre_commit`.
 3. **lint-staged:** `.lintstagedrc.json` resolves with the base `*.{json,yml,yaml,md}` glob plus the
    detected language's globs.
 4. **Format and lint:** `<pm> run format` is the unscoped prettier pair, and `prettier --check .`
