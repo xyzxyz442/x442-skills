@@ -87,22 +87,23 @@ run_linux() {
     return 1
   }
   cd "$ROOT" || return 1
+  # --init: act keeps its container alive with `tail -f /dev/null` as PID 1, which never reaps an
+  # orphaned process. The handoff CLI suite leaves many short-lived ones behind, so without an init
+  # the zombies fill the process table, every fork fails, and the job stalls until Docker gives up.
+  # A GitHub runner has a real init, so this is a container-only fix.
+  local opts="--init"
   # act copies the working tree into the container. In a git worktree, .git is a file naming a
   # directory in the main clone, outside the copy, so mount that directory read-only at the same
   # path. A plain clone carries its .git inside the copy and needs nothing.
   local common
   common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
   case "$common" in
-    "$ROOT"/*)
-      act workflow_dispatch --matrix os:ubuntu-latest \
-        -P ubuntu-latest=catthehacker/ubuntu:act-latest "$@"
-      ;;
-    *)
-      act workflow_dispatch --matrix os:ubuntu-latest \
-        -P ubuntu-latest=catthehacker/ubuntu:act-latest \
-        --container-options "-v $common:$common:ro" "$@"
-      ;;
+    "$ROOT"/*) ;;
+    *) opts="$opts -v $common:$common:ro" ;;
   esac
+  # One job at a time: the CLI suite and the harness graders together can exhaust a small Docker VM.
+  act workflow_dispatch --matrix os:ubuntu-latest --concurrent-jobs 1 \
+    -P ubuntu-latest=catthehacker/ubuntu:act-latest --container-options "$opts" "$@"
 }
 
 case "${1:-}" in
