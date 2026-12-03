@@ -16,7 +16,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JOBS="standalone no-rm fixtures installer cli"
+JOBS="standalone no-rm fixtures installer cli harness"
 
 # Every board the selftests create points at an unreachable remote. A cached credential helper
 # could turn a push that must fail into a prompt that hangs.
@@ -65,6 +65,13 @@ job_cli() {
   step "handoff.selftest.sh" skills/engineering/setup-handoff/scripts/payload /bin/bash handoff.selftest.sh || rc=1
   step "trackers.selftest.sh" skills/engineering/setup-handoff/scripts/payload /bin/bash trackers.selftest.sh || rc=1
   return $rc
+}
+
+# Every scripted harness eval, graded on a scratch copy of its fixture. Python runs through uv
+# only; the graders use the standard library, so no project file or lock is needed. The graph
+# graders need code-review-graph and graphify on PATH (the workflow installs them).
+job_harness() {
+  step "run-evals.py" . uv run --no-project --python 3.12 harness/lib/run-evals.py
 }
 
 # act runs each workflow's ubuntu jobs in a container, from this working tree. The macOS matrix
