@@ -183,6 +183,20 @@ sentence_transformers_present() {
   "$py" -c 'import importlib.util,sys; sys.exit(0 if importlib.util.find_spec("sentence_transformers") else 1)' 2> /dev/null
 }
 
+# The probe above inspects uv's environment, but the hooks exec whichever code-review-graph comes
+# first on PATH. A pip or pipx copy ahead of uv's would pass the probe and then fail the embed —
+# after the foreign vectors were already cleared. Exit 0 when PATH's copy IS uv's.
+uv_crg_active() {
+  [ "$(command -v code-review-graph 2> /dev/null)" -ef "$(uv tool dir --bin 2> /dev/null)/code-review-graph" ]
+}
+
+refuse_shadowed_crg() {
+  echo "code-review-graph on PATH ($(command -v code-review-graph || echo none)) is not uv's install," >&2
+  echo "so the embed would run without sentence-transformers. Remove the pip or pipx install," >&2
+  echo "or put $(uv tool dir --bin 2> /dev/null) first on PATH, then re-run. Nothing changed." >&2
+  exit 1
+}
+
 current_provider() { bash "$PROBE" 2> /dev/null; }
 
 print_list() {
@@ -406,6 +420,8 @@ apply_local() {
       echo "uv is not on PATH. Install it first: curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
       exit 1
     }
+    # A shadowing copy would make the 2 GB install useless; say so before asking.
+    if command -v code-review-graph > /dev/null 2>&1 && ! uv_crg_active; then refuse_shadowed_crg; fi
     confirm "Install it now?" || {
       echo "Skipped. Nothing changed."
       exit 0
@@ -418,6 +434,12 @@ apply_local() {
       exit 1
     }
   fi
+  # Re-check what the embed will actually run before the config or the vectors change.
+  uv_crg_active || refuse_shadowed_crg
+  sentence_transformers_present || {
+    echo "sentence-transformers is still not importable in uv's code-review-graph. Nothing changed." >&2
+    exit 1
+  }
   echo "Provider: local (model $m)"
   echo "First run downloads the model (~90 MB) into ~/.cache/huggingface."
   cfg="CRG_EMBEDDING_PROVIDER=local"
