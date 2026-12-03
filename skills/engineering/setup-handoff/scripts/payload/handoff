@@ -1762,9 +1762,12 @@ tmpl_path() {
 # arbitrary user text: a `|` in it closes the s/// expression early (sed then reads the remainder as
 # a filename and fails), and `&` in a replacement expands to the whole match. The redirection has
 # already truncated the destination by then, so the failure lands as a ZERO-BYTE handoff doc while
-# the command still reports success. Bash's ${var//pat/rep} substitutes literally, needs no external
-# process, and cannot be broken by any character in the value.
+# the command still reports success. Bash's ${var//pat/rep} needs no external process and cannot be
+# broken by any character in the value -- but only with patsub_replacement off. Bash 5.2 turns it on
+# by default, and then an unquoted `&` in rep expands to the match ("Fix A & B" rendered as
+# "Fix A PLACEHOLDER_TITLE B" on Linux). Bash 3.2 (macOS) has no such option; the shopt fails silently.
 render_tmpl() { # tmpl-path KEY=value...
+  shopt -u patsub_replacement 2> /dev/null || true
   local content
   content="$(cat "$1")" || return 1
   shift

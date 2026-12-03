@@ -1360,6 +1360,16 @@ chk_contains "naming the reason, not just the fact" \
 chk_contains "a bare --force-secret is refused — an unstated reason is a silent bypass" \
   "$(hb "$SEC" new other-probe --title "p" --force-secret)" "needs a value"
 
+# Bash 5.2 turns patsub_replacement on by default: an unquoted & in the replacement of
+# ${var//pat/rep} expands to the matched text, so the template's placeholder name would replace each
+# '&'. /bin/bash 3.2 has no such option, so only a bash 5.2 run (the ubuntu-latest job) can fail here.
+AMP="$(mkboard)"
+hb "$AMP" new amp-probe --title "Fix A & B" --note "a & b" > /dev/null
+chk "an & in --title stays literal" "title: Fix A & B" \
+  "$(grep '^title:' "$AMP/.agents/handoff/amp-probe-handoff.md")"
+chk "an & in --note stays literal" "note: a & b" \
+  "$(grep '^note:' "$AMP/.agents/handoff/amp-probe-handoff.md")"
+
 # release carries pasted terminal output more often than any other command, and terminal output is
 # where credentials appear.
 hb "$SEC" new rel-probe --title "rel" > /dev/null
