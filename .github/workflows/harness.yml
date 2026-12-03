@@ -34,6 +34,25 @@ jobs:
           git config --global user.name harness
           git config --global user.email harness@example.invalid
 
+      # Some graders call prettier from this repo's own node_modules.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: |
+          npm install --global --no-audit --no-fund --loglevel=error pnpm@12
+          pnpm install --frozen-lockfile --ignore-scripts
+
+      # The delegate dispatcher refuses to run a brief it cannot scan, so its graders need trivy.
+      # Pinned by commit, not by tag: a tag can be moved under you, and this action's tags were.
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+
+      # The cross-repo graph verifier reads a sibling's graph.db with the sqlite3 CLI.
+      - name: Install sqlite3
+        run: command -v sqlite3 || { sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3; }
+
       - uses: astral-sh/setup-uv@v6
 
       # The graph graders run the real tools: register-cross-repo-graph needs code-review-graph,
