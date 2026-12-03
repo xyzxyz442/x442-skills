@@ -3,14 +3,18 @@
 # Installs missing dependencies and repairs Husky hooks so a freshly cloned or freshly
 # opened workspace is ready to commit. Idempotent: it only acts on what is missing or broken.
 #
-# Package-manager aware (npm/pnpm/yarn/bun, detected from the lockfile). Python tooling runs
-# through scripts/py-tool.sh, which uses uv only (uvx, else uv tool run): with uv present this
-# pre-fetches the tools, and without uv it stops with the install command. Hooks are repaired by
-# re-running the package.json hook-install command (`install:dev` by default), which delegates to
-# scripts/husky.sh and regenerates the gitignored .husky/ hooks.
+# Package-manager aware (npm/pnpm/yarn/bun, from package.json's packageManager field, else the
+# lockfile). Python tooling runs through scripts/py-tool.sh, which uses uv only (uvx, else uv tool
+# run): with uv present this pre-fetches the tools, and without uv it stops with the install
+# command. A uv project (pyproject.toml + uv.lock) also gets its own environment built with
+# `uv sync`, separately from the lint tools. Rust tooling runs through scripts/rs-tool.sh: rustup
+# installs the toolchain rust-toolchain.toml names. Go tooling runs through scripts/go-tool.sh: the
+# module is downloaded and golangci-lint is built once. Hooks are repaired by re-running the
+# package.json hook-install command (`install:dev` by default), which delegates to scripts/husky.sh
+# and regenerates the gitignored .husky/ hooks.
 #
 # Usage: ./initialize.sh [full|folder-open] [-f|--force]
-#   full         Full bootstrap (default): deps + hooks (+ Python tool cache when applicable)
+#   full         Full bootstrap (default): deps + hooks (+ Python tools and uv env when applicable)
 #   folder-open  Repair only what is missing/broken (used by the VS Code folderOpen task)
 #   -f, --force  Proceed without prompting
 #   -h, --help   Show usage information
@@ -22,8 +26,11 @@ MODE_SET=false
 FORCE_MODE=false # reserved: proceed without prompting
 
 NODE_MODULES_DIR="node_modules"
+VENV_DIR=".venv"
 HUSKY_SCRIPT="scripts/husky.sh"
 PY_TOOL="scripts/py-tool.sh"
+RS_TOOL="scripts/rs-tool.sh"
+GO_TOOL="scripts/go-tool.sh"
 
 print_usage() {
   echo "Usage: $0 [full|folder-open] [-f|--force]"
@@ -70,8 +77,19 @@ parse_args() {
   done
 }
 
-# section: node package manager (detect from lockfile)
+# section: node package manager (packageManager field, then lockfile)
 detect_pm() {
+  # The packageManager field (corepack's) names the manager outright, so it wins over lockfiles: a
+  # repo that gitignores its lockfile has none, and a yarn 4 repo then fell through to npm, whose
+  # install wrote a package-lock.json beside it.
+  local declared=""
+  [ -f package.json ] && declared="$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"\([a-z]*\)@.*/\1/p' package.json | head -1)"
+  case "$declared" in
+    npm | pnpm | yarn | bun)
+      echo "$declared"
+      return 0
+      ;;
+  esac
   if [ -f pnpm-lock.yaml ]; then
     echo "pnpm"
   elif [ -f yarn.lock ]; then
@@ -227,6 +245,85 @@ bootstrap_python() {
   Then re-run this script."
 }
 
+# section: python project environment (uv)
+# The lint tools above are the skill's; the project's own dependencies are the repo's. A uv project
+# declares them in uv.lock, and without this nothing built the .venv that pytest and the app's
+# imports need — users had to know to run `uv sync` by hand. Keyed on uv.lock, not pyproject.toml
+# alone, which may equally be poetry, hatch or pip.
+is_uv_project() {
+  [ -f pyproject.toml ] && [ -f uv.lock ]
+}
+
+sync_python_env() {
+  if ! command_exists uv; then
+    echo "uv.lock present but uv is not on PATH; skipping the project environment."
+    echo "  Install uv, then run: uv sync   (https://docs.astral.sh/uv/getting-started/installation/)"
+    return 0
+  fi
+  echo "Syncing the project environment with uv sync..."
+  uv sync
+}
+
+# section: rust (rustup, rust-toolchain.toml)
+# rustfmt and clippy are components of the toolchain rust-toolchain.toml names, so installing that
+# toolchain is the whole bootstrap. As with Python, the marker is the resolver, not the language:
+# a repo with Cargo.toml but no scripts/rs-tool.sh has the common base only.
+is_rust_project() {
+  [ -f Cargo.toml ]
+}
+
+rust_module_wired() {
+  [ -f "$RS_TOOL" ]
+}
+
+rust_tools_ready() {
+  command_exists rustup && rustup which rustfmt > /dev/null 2>&1 && rustup which cargo-clippy > /dev/null 2>&1
+}
+
+bootstrap_rust() {
+  if [ ! -x "$RS_TOOL" ]; then
+    echo "Restoring the executable bit on $RS_TOOL"
+    chmod +x "$RS_TOOL"
+  fi
+  command_exists rustup || fail "this repo's Rust tooling runs through rustup, and rustup is not on PATH.
+  Install rustup:  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+  Then re-run this script."
+  # With no argument, rustup installs the active toolchain: the one rust-toolchain.toml names,
+  # with its components.
+  echo "Installing the Rust toolchain rust-toolchain.toml names..."
+  rustup toolchain install
+}
+
+# section: go (go tool, golangci-lint.mod)
+# golangci-lint is pinned in golangci-lint.mod and built by `go tool` on first use. Building it here
+# means the first commit does not pay that build inside a git hook. GOWORK=off covers this call
+# only, because a go.work file rejects -modfile.
+is_go_project() {
+  [ -f go.mod ]
+}
+
+go_module_wired() {
+  [ -f "$GO_TOOL" ]
+}
+
+go_tools_ready() {
+  command_exists go && GOWORK=off go tool -n -modfile=golangci-lint.mod golangci-lint > /dev/null 2>&1
+}
+
+bootstrap_go() {
+  if [ ! -x "$GO_TOOL" ]; then
+    echo "Restoring the executable bit on $GO_TOOL"
+    chmod +x "$GO_TOOL"
+  fi
+  command_exists go || fail "this repo's Go tooling needs Go 1.24 or newer, and go is not on PATH.
+  Install Go:  https://go.dev/dl/
+  Then re-run this script."
+  echo "Downloading Go modules..."
+  go mod download
+  echo "Building golangci-lint from golangci-lint.mod (once, then cached)..."
+  GOWORK=off go tool -n -modfile=golangci-lint.mod golangci-lint > /dev/null
+}
+
 # section: execution
 run_full_bootstrap() {
   if [ -f package.json ]; then
@@ -242,6 +339,23 @@ run_full_bootstrap() {
       bootstrap_python
     else
       echo "Python files present but $PY_TOOL is absent; this repo has the common base only. Skipping Python bootstrap."
+    fi
+  fi
+  if is_uv_project; then
+    sync_python_env
+  fi
+  if is_rust_project; then
+    if rust_module_wired; then
+      bootstrap_rust
+    else
+      echo "Cargo.toml present but $RS_TOOL is absent; this repo has the common base only. Skipping Rust bootstrap."
+    fi
+  fi
+  if is_go_project; then
+    if go_module_wired; then
+      bootstrap_go
+    else
+      echo "go.mod present but $GO_TOOL is absent; this repo has the common base only. Skipping Go bootstrap."
     fi
   fi
 
@@ -283,6 +397,22 @@ run_folder_open_bootstrap() {
   if is_python_project && python_module_wired && ! py_tools_ready; then
     echo "Python tooling is not runnable yet; bootstrapping"
     bootstrap_python
+    acted=true
+  fi
+  if is_uv_project && [ ! -d "$VENV_DIR" ]; then
+    echo "$VENV_DIR is missing; will sync the uv project environment"
+    sync_python_env
+    # Without uv nothing was built, and saying "completed" would be false.
+    if command_exists uv; then acted=true; fi
+  fi
+  if is_rust_project && rust_module_wired && ! rust_tools_ready; then
+    echo "Rust toolchain is not installed yet; bootstrapping"
+    bootstrap_rust
+    acted=true
+  fi
+  if is_go_project && go_module_wired && ! go_tools_ready; then
+    echo "golangci-lint is not built yet; bootstrapping"
+    bootstrap_go
     acted=true
   fi
 
