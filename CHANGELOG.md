@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.24.0](https://github.com/xyzxyz442/x442-skills/compare/v0.23.1...v0.24.0) (2026-12-03)
+
+### 🚀 Features
+
+- **feature:** run a repo-owned pre-commit hook before lint-staged ([0d67ae8](https://github.com/xyzxyz442/x442-skills/commit/0d67ae835f49caed2826282b7945bcb5114ae2e0))
+
+### 🐞 Bug Fixes
+
+- **bug:** keep ci:linux from exhausting the Docker VM ([7c3b088](https://github.com/xyzxyz442/x442-skills/commit/7c3b0884225afef138f8903ed49af91deb009563))
+- **bug:** make initialize.sh usage text match its header ([bb1e0db](https://github.com/xyzxyz442/x442-skills/commit/bb1e0db0839eff5d637f0b6affe49602351c60e4))
+- **bug:** stop the delegate grader depending on the grading machine ([d2c73d7](https://github.com/xyzxyz442/x442-skills/commit/d2c73d7ba9d1026d4398c053f3cbdaf161d6e562))
+
+### 📚 Documentation
+
+- **docs:** move setup-project-tooling module detail into references ([778d5ec](https://github.com/xyzxyz442/x442-skills/commit/778d5ec07169672e734f616b8c7dcaa67301017e))
+- **docs:** point custom pre-commit gates at the local hook ([407cc81](https://github.com/xyzxyz442/x442-skills/commit/407cc8112f3df87f6308212d731b6f4f80508bb5))
+- **docs:** record why the tool resolvers stay self-contained ([006401a](https://github.com/xyzxyz442/x442-skills/commit/006401a5d9a630f33802432d71c2e03927594012))
+
+### 🧪 Tests
+
+- **test:** skip the read-only write case when the suite runs as root ([a5a0dae](https://github.com/xyzxyz442/x442-skills/commit/a5a0dae133a8b41e40c3c4692e10940e43b6c55a))
+
+### 🏗️ Build System
+
+- **build:** re-sync this repo's initialize.sh with the tooling asset ([3745eb8](https://github.com/xyzxyz442/x442-skills/commit/3745eb8ea7e79d043ee0b84233be3101771ea51f))
+- **build:** run this repo's pre-commit gates from the local hook ([d60a81b](https://github.com/xyzxyz442/x442-skills/commit/d60a81b48ac5ac4aa249ab51a909b306316494d2))
+
+### 🔁 CI/CD
+
+- **ci:** give the macOS handoff CLI job room to finish ([36ee380](https://github.com/xyzxyz442/x442-skills/commit/36ee380fbf57364f5b65c76b45fdb0ba4a5d7bff))
+- **ci:** grade every scripted harness eval in CI ([cbef2fa](https://github.com/xyzxyz442/x442-skills/commit/cbef2fa9f3af7daf775e3c7c29432f5ac538f9c1))
+- **ci:** install what the harness graders need ([661aec9](https://github.com/xyzxyz442/x442-skills/commit/661aec9069d208c6b401983ccb34908c370c16f0))
+- **ci:** run workflows on main only and verify branches locally ([aa092aa](https://github.com/xyzxyz442/x442-skills/commit/aa092aaa9361c0d4e17a19c6c3a8c37800ed6f17))
+
 ## [0.23.1](https://github.com/xyzxyz442/x442-skills/compare/v0.23.0...v0.23.1) (2026-12-03)
 
 ### 🐞 Bug Fixes
