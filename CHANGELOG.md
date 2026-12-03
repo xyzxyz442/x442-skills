@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.23.1](https://github.com/xyzxyz442/x442-skills/compare/v0.23.0...v0.23.1) (2026-12-03)
+
+### 🐞 Bug Fixes
+
+- **bug:** keep a literal ampersand in handoff titles and notes on bash 5.2 ([358f58c](https://github.com/xyzxyz442/x442-skills/commit/358f58ce037252090330c8080d97bd6420188ab2))
+- **bug:** keep rust edition and non-json lint-staged checks honest in setup-project-tooling ([136889a](https://github.com/xyzxyz442/x442-skills/commit/136889ac4226e30cf561152e45dc1b02e1b07cf8))
+- **bug:** refuse a shadowed code-review-graph in the setup-embeddings local provider ([b819077](https://github.com/xyzxyz442/x442-skills/commit/b819077f73bcc1a7261aa7188861c64707261a74))
+
+### 🧪 Tests
+
+- **test:** cover a literal ampersand in a handoff title and note ([a7ad75c](https://github.com/xyzxyz442/x442-skills/commit/a7ad75c3a1570dde710a7a5b9c14ab520c09122b))
+
 ## [0.23.0](https://github.com/xyzxyz442/x442-skills/compare/v0.22.1...v0.23.0) (2026-11-30)
 
 ### 🚀 Features
