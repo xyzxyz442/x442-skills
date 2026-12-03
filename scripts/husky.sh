@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# x442-payload-version: setup-project-tooling 10
+# x442-payload-version: setup-project-tooling 20
 # husky.sh — git-hook dispatcher for a repo wired by setup-project-tooling.
 #
 # The marker line above is this skill's payload stamp. setup-project-tooling has no single
@@ -29,7 +29,7 @@
 # Usage: scripts/husky.sh <command> [args...]
 #   install      Point core.hooksPath at .husky/ and (re)generate the hook files
 #   commit-msg   Hook body: lint the commit message  (git passes the message file as $1)
-#   pre-commit   Hook body: run the staged-file checks (standalone rule, fixture mirrors, then lint-staged)
+#   pre-commit   Hook body: run the staged-file checks (the repo's local hook, then lint-staged)
 #   -h, --help   Show usage information
 
 set -euo pipefail
@@ -38,12 +38,14 @@ set -euo pipefail
 # from the repo root, so a repo-relative path resolves.
 HOOKS="commit-msg pre-commit"
 SELF="scripts/husky.sh"
+# A repo's own pre-commit gates live here, not in this file, so a re-install never overwrites them.
+LOCAL_PRE_COMMIT="scripts/husky-pre-commit.local.sh"
 
 print_usage() {
   echo "Usage: $0 <command> [args...]"
   echo "  install      Point core.hooksPath at .husky/ and (re)generate the hook files"
   echo "  commit-msg   Hook body: lint the commit message (git passes the message file as \$1)"
-  echo "  pre-commit   Hook body: run the staged-file checks (standalone rule, fixture mirrors, then lint-staged)"
+  echo "  pre-commit   Hook body: run the staged-file checks (the repo's local hook, then lint-staged)"
   echo "  -h, --help   Show usage information"
 }
 
@@ -195,38 +197,14 @@ run_commit_msg() {
 }
 
 run_pre_commit() {
-  # The standalone rule is a hard gate, not a lint: a foreign-project reference that reaches
-  # main is a path that breaks on every other machine. Staged files only, so the hook stays fast.
-  if [ -x scripts/verify-standalone.sh ]; then
-    echo "husky: verify-standalone"
-    scripts/verify-standalone.sh --staged
-  fi
-  # Shipped tooling may only `rm -f` a named file it created; never a recursive delete (ADR 0028).
-  if [ -x scripts/verify-no-rm.sh ]; then
-    echo "husky: verify-no-rm"
-    scripts/verify-no-rm.sh --staged
-  fi
-  # A payload edit must move that skill's payload.version. Nothing else catches this: the fixture
-  # check below compares fixtures against the payload, and no fixture carries the CLI, so a
-  # CLI-only edit drifts nothing and passes every other gate. Staged set, because the bump has to
-  # be staged with the change that needs it — the same discipline the fixture check already forces.
-  if [ -x scripts/verify-payload-version.sh ]; then
-    echo "husky: verify-payload-version --staged"
-    scripts/verify-payload-version.sh --staged \
-      || fail "a payload changed without its payload.version bump (see above)."
-  fi
-  # Harness fixture boards mirror setup-handoff's payload. Three payload bumps in a row shipped
-  # without the mirrors, and the graders were the first thing to notice. Whole tree, not staged
-  # files: a bump to payload.version is what makes every fixture stale, and the fixtures are not
-  # what is staged. Quiet on pass; the full drift list only when it refuses.
-  if [ -x scripts/sync-fixture-boards.sh ]; then
-    echo "husky: sync-fixture-boards --check"
-    local drift
-    if ! drift="$(bash scripts/sync-fixture-boards.sh --check 2>&1)"; then
-      printf '%s\n' "$drift"
-      fail "fixture boards have drifted from the payload — run: bash scripts/sync-fixture-boards.sh"
-    fi
-    printf '%s\n' "$drift" | tail -1
+  # The repo's own gates run first and fail closed. A missing file is the common case and says
+  # nothing; a file that exists but cannot run is a lost chmod, so it is named rather than
+  # skipped silently — otherwise every gate in it would switch off without notice.
+  if [ -x "$LOCAL_PRE_COMMIT" ]; then
+    echo "husky: $LOCAL_PRE_COMMIT"
+    "./$LOCAL_PRE_COMMIT" "$@" || fail "$LOCAL_PRE_COMMIT failed (see above)."
+  elif [ -e "$LOCAL_PRE_COMMIT" ]; then
+    echo "WARNING: $LOCAL_PRE_COMMIT is not executable, so it was skipped — run: chmod +x $LOCAL_PRE_COMMIT" >&2
   fi
   run_step lint-staged --concurrent false
 }

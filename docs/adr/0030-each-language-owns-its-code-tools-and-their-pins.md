@@ -61,3 +61,6 @@ covers, and releases.
   golangci-lint v2.15.0 needs Go 1.26, which Go 1.24 and 1.25 fetch under `GOTOOLCHAIN=auto`.
 - A floating Rust channel and a golangci-lint v1 config are reported, not silently accepted.
 - Repos with only nested Go modules are out of scope for now.
+- `py-tool.sh`, `rs-tool.sh` and `go-tool.sh` stay self-contained and share no sourced helper.
+  They have only about 8 lines in common (`fail` and `command_exists`), and each one is copied
+  into a repo on its own, so a shared file would have to ship with every one of them.

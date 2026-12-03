@@ -1,0 +1,66 @@
+name: harness
+
+# Grades every scripted eval under harness/ that needs no agent: each post-state, precondition and
+# behavioral case, on a scratch copy of its fixture (harness/lib/run-evals.py). Pre-state cases are
+# skipped, because they are inputs that fail by design until an agent runs the skill.
+#
+# Python runs through uv only, the same rule setup-project-tooling installs into a target repo. The
+# graders use the standard library only, so `uv run --no-project` needs no project file or lock.
+
+# Main only: branch work is verified locally before the merge with `pnpm run ci` and
+# `pnpm run ci:linux`, which run these same steps through scripts/ci.sh. A manual run is
+# still possible from the Actions tab.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  graders:
+    name: harness graders
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # The graders force their own commit identity; an installer a grader runs may still commit.
+      - name: Set a git identity
+        run: |
+          git config --global user.name harness
+          git config --global user.email harness@example.invalid
+
+      # Some graders call prettier from this repo's own node_modules.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: |
+          npm install --global --no-audit --no-fund --loglevel=error pnpm@12
+          pnpm install --frozen-lockfile --ignore-scripts
+
+      # The delegate dispatcher refuses to run a brief it cannot scan, so its graders need trivy.
+      # Pinned by commit, not by tag: a tag can be moved under you, and this action's tags were.
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+
+      # The cross-repo graph verifier reads a sibling's graph.db with the sqlite3 CLI.
+      - name: Install sqlite3
+        run: command -v sqlite3 || { sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3; }
+
+      - uses: astral-sh/setup-uv@v6
+
+      # The graph graders run the real tools: register-cross-repo-graph needs code-review-graph,
+      # and graphify adds the merged-graph assertions. Same install path the skills document.
+      - name: Install the graph tools
+        run: |
+          uv tool install code-review-graph==2.4.0
+          uv tool install graphifyy==0.9.119
+
+      - name: Grade every workspace
+        run: scripts/ci.sh harness

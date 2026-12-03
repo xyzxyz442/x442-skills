@@ -34,7 +34,7 @@ GO_TOOL="scripts/go-tool.sh"
 
 print_usage() {
   echo "Usage: $0 [full|folder-open] [-f|--force]"
-  echo "  full         Full bootstrap (default): deps + hooks (+ Python tool cache when applicable)"
+  echo "  full         Full bootstrap (default): deps + hooks (+ Python tools and uv env when applicable)"
   echo "  folder-open  Repair only what is missing/broken (VS Code folderOpen task)"
   echo "  -f, --force  Proceed without prompting"
   echo "  -h, --help   Show usage information"
