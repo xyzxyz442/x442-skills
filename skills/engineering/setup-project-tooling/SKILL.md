@@ -162,7 +162,7 @@ Adapt `pnpm`/`npm`/`yarn`/`bun` to the detected manager.
 | ------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | `install`    | Points `core.hooksPath` at `.husky/`, then writes `.husky/commit-msg` + `.husky/pre-commit` and marks them executable. |
 | `commit-msg` | Hook body — `commitlint --edit "$1"`.                                                                                  |
-| `pre-commit` | Hook body — the staged-file checks (`lint-staged`).                                                                    |
+| `pre-commit` | Hook body — the repo's local hook (below), then the staged-file checks (`lint-staged`).                                |
 
 Each generated hook is one command that hands git's own arguments to the dispatcher:
 
@@ -171,6 +171,13 @@ Each generated hook is one command that hands git's own arguments to the dispatc
 
 scripts/husky.sh pre-commit "$@"
 ```
+
+**Repo-owned pre-commit gates go in `scripts/husky-pre-commit.local.sh`, never in `husky.sh`.**
+`scripts/husky.sh` is this skill's file and a re-run overwrites it. When the local file exists and
+is executable, `pre-commit` runs it before lint-staged, and a non-zero exit stops the commit. A
+missing file is skipped. A file that is not executable is skipped with a warning, because its gates
+would otherwise switch off without notice; `verify-project-tooling.sh` reports the same as a
+warning.
 
 **Commit `.husky/`.** The hook files are repo state, not user state — identical for everyone —
 and tracking them is what makes a git worktree work. `core.hooksPath` lives in `.git/config`, which

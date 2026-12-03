@@ -48,7 +48,7 @@ jobs:
         with:
           fetch-depth: 1
 
-      # setup-handoff, py-tool, rs-tool, go-tool and setup-embeddings, each under /bin/bash.
+      # setup-handoff, py-tool, rs-tool, go-tool, husky and setup-embeddings, each under /bin/bash.
       - name: Run the installer selftests
         run: scripts/ci.sh installer
 
