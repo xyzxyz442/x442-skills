@@ -16,10 +16,13 @@ name: selftests
 # Minutes are free on a public repository, so the cost here is wall-clock, not money: the CLI
 # suite takes eight to ten minutes and the installer suite about eight seconds.
 
+# Main only: branch work is verified locally before the merge with `pnpm run ci` and
+# `pnpm run ci:linux`, which run these same steps through scripts/ci.sh. A manual run is
+# still possible from the Actions tab.
 on:
   push:
-    branches: ['**']
-  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -45,25 +48,9 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Run setup-handoff.selftest.sh
-        working-directory: skills/engineering/setup-handoff/scripts
-        run: /bin/bash setup-handoff.selftest.sh
-
-      - name: Run py-tool.selftest.sh
-        working-directory: skills/engineering/setup-project-tooling/scripts
-        run: /bin/bash py-tool.selftest.sh
-
-      - name: Run rs-tool.selftest.sh
-        working-directory: skills/engineering/setup-project-tooling/scripts
-        run: /bin/bash rs-tool.selftest.sh
-
-      - name: Run go-tool.selftest.sh
-        working-directory: skills/engineering/setup-project-tooling/scripts
-        run: /bin/bash go-tool.selftest.sh
-
-      - name: Run setup-embeddings.selftest.sh
-        working-directory: skills/engineering/setup-graph-hooks/scripts
-        run: /bin/bash setup-embeddings.selftest.sh
+      # setup-handoff, py-tool, rs-tool, go-tool and setup-embeddings, each under /bin/bash.
+      - name: Run the installer selftests
+        run: scripts/ci.sh installer
 
   cli:
     name: handoff CLI selftest (${{ matrix.os }})
@@ -80,10 +67,6 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Run handoff.selftest.sh
-        working-directory: skills/engineering/setup-handoff/scripts/payload
-        run: /bin/bash handoff.selftest.sh
-
-      - name: Run trackers.selftest.sh
-        working-directory: skills/engineering/setup-handoff/scripts/payload
-        run: /bin/bash trackers.selftest.sh
+      # handoff.selftest.sh and trackers.selftest.sh, each under /bin/bash.
+      - name: Run the handoff CLI selftests
+        run: scripts/ci.sh cli

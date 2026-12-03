@@ -54,7 +54,7 @@ It runs automatically in two places:
 
 - **`pre-commit`**, via [`scripts/husky.sh`](../scripts/husky.sh), on staged files only.
 - **CI**, via [`.github/workflows/standalone.yml`](../.github/workflows/standalone.yml), on the
-  full tree for every push and pull request.
+  full tree for every push to `main`. Before a merge, `pnpm run ci` runs the same check locally.
 
 ## Writing examples that pass
 

@@ -107,8 +107,9 @@ whose board is a deliberately old install (`stale-stamp`, `legacy-install`) — 
 mirror _is_ the scenario.
 
 `--check` is a **gate**, not advice: the pre-commit hook (`scripts/husky.sh pre-commit`) runs it
-over the whole tree and refuses the commit on drift, and the `harness-fixtures` workflow runs it
-in CI for the case where the hook was bypassed or never installed. The stamp is the reason it is
+over the whole tree and refuses the commit on drift, and `pnpm run ci` (before a merge) and the
+`harness-fixtures` workflow (on `main`) run it for the case where the hook was bypassed or never
+installed. The stamp is the reason it is
 whole-tree rather than staged-only — a bump to `payload.version` is what makes every fixture
 stale, and the fixtures are not what is staged. Payloads 28, 29 and 30 each shipped without
 this refresh and the graders were the first thing to notice; the gate exists so that cannot
