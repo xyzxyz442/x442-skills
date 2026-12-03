@@ -25,6 +25,8 @@ _Avoid_: test suite, eval
 The per-language script in a target repository that hooks and scripts call to run that language's
 code tool at its pinned version. It stops with an install command when the runtime is missing.
 _Avoid_: wrapper, runner, shim
+The verifier finding id `python.uv_runner` keeps its old word: a finding id is a stable key that
+scripts match on, so it is exempt from _Avoid_ lists.
 
 ## Board
 

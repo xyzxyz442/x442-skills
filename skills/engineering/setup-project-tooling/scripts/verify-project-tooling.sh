@@ -172,6 +172,13 @@ if [ -f commitlint.config.mjs ]; then
 else
   bad commitlint.config "commitlint.config.mjs missing at repo root"
 fi
+# A repo's own pre-commit gates (assets/husky.sh runs them before lint-staged). Optional, so never
+# a failure; one that cannot run is a warning, because the hook skips it and its gates are off.
+if [ -x scripts/husky-pre-commit.local.sh ]; then
+  ok husky.local_pre_commit "scripts/husky-pre-commit.local.sh runs before lint-staged"
+elif [ -e scripts/husky-pre-commit.local.sh ]; then
+  warn husky.local_pre_commit "scripts/husky-pre-commit.local.sh is not executable, so pre-commit skips it — run: chmod +x scripts/husky-pre-commit.local.sh"
+fi
 # This skill has no single payload directory, so its stamp rides as a marker comment in
 # scripts/husky.sh — the one shipped file that is unambiguously ours and always present.
 check_payload_version \

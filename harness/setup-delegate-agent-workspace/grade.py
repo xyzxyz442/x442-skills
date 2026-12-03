@@ -56,6 +56,9 @@ ADVISORY_OK = {
     # Capability gaps the adapters genuinely have (schema forcing, tool-level scoping). The
     # cascade reports them so a caller knows what it is getting; they are not defects.
     "cascade.warning",
+    # Machine-dependent: whether the user installed setup-secret-guard's shared engine. Without it
+    # the gate stays on its path-name floor and says so; the delegate install itself is healthy.
+    "gate.detector",
 }
 
 

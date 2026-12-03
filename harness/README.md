@@ -68,6 +68,18 @@ supposed to fail:
 
 The verifier stays the single source of truth for "wired correctly."
 
+## Grading every scripted case (no agent)
+
+Post-state, precondition and behavioral cases need no agent: their fixture already is the state
+to grade. `harness/lib/run-evals.py` grades every one of them on a scratch copy of its fixture
+and exits non-zero if any assertion fails. Pre-state cases are skipped, because they are inputs
+that fail by design until an agent runs the skill. `pnpm run ci` runs it as the `harness` job,
+and the `harness` workflow runs it on `main`.
+
+```bash
+uv run --no-project --python 3.12 harness/lib/run-evals.py [--workspace NAME]
+```
+
 ## Running an eval (agent-driven)
 
 Only step 1 needs an agent. **Steps 2-4 make no LLM calls** — they post-process local files,
@@ -107,8 +119,9 @@ whose board is a deliberately old install (`stale-stamp`, `legacy-install`) — 
 mirror _is_ the scenario.
 
 `--check` is a **gate**, not advice: the pre-commit hook (`scripts/husky.sh pre-commit`) runs it
-over the whole tree and refuses the commit on drift, and the `harness-fixtures` workflow runs it
-in CI for the case where the hook was bypassed or never installed. The stamp is the reason it is
+over the whole tree and refuses the commit on drift, and `pnpm run ci` (before a merge) and the
+`harness-fixtures` workflow (on `main`) run it for the case where the hook was bypassed or never
+installed. The stamp is the reason it is
 whole-tree rather than staged-only — a bump to `payload.version` is what makes every fixture
 stale, and the fixtures are not what is staged. Payloads 28, 29 and 30 each shipped without
 this refresh and the graders were the first thing to notice; the gate exists so that cannot

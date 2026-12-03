@@ -967,25 +967,31 @@ chk_contains "a standalone doc refuses --for-review" \
   "$(hb "$R" release fr-ref --for-review)" "no work of its own to hand back"
 
 printf '\nset_field — a write failure is refused, not a silent no-op (minor)\n'
-hb "$R" new writeprotect-case --title "Write protect case" > /dev/null
-WP_DOC="$BOARD/writeprotect-case-handoff.md"
-# A private TMPDIR so "did the failed write leak its scratch files?" is answerable at all — counting
-# files in the shared temp dir would be counting every other process on the machine.
-WP_TMP="$(mktemp -d)"
-chmod 444 "$WP_DOC"
-(
-  export TMPDIR="$WP_TMP"
-  hb "$R" release writeprotect-case --status open "trying"
-) > /dev/null 2>&1
-WP_STATUS=$?
-chmod 644 "$WP_DOC"
-chk "release fails loudly instead of silently no-opping when the doc cannot be written" "nonzero" \
-  "$([ "$WP_STATUS" -ne 0 ] && echo nonzero || echo zero)"
-# set_field's cleanup used to sit AFTER its `|| die`, so the reporting fix leaked both mktemp files
-# on every genuine write failure. Reporting the failure and cleaning up after it are not a trade.
-chk "the failed write leaves no temp files behind" "0" \
-  "$(find "$WP_TMP" -type f | wc -l | tr -d ' ')"
-trash "$WP_TMP" 2> /dev/null
+# chmod cannot make a file unwritable for root (a container runs the suite as root), so there
+# the case has nothing to observe. Say so, rather than report a failure the code did not cause.
+if [ "$(id -u)" -eq 0 ]; then
+  printf '  [SKIP] running as root — a read-only doc is still writable, so a write failure cannot be staged\n'
+else
+  hb "$R" new writeprotect-case --title "Write protect case" > /dev/null
+  WP_DOC="$BOARD/writeprotect-case-handoff.md"
+  # A private TMPDIR so "did the failed write leak its scratch files?" is answerable at all — counting
+  # files in the shared temp dir would be counting every other process on the machine.
+  WP_TMP="$(mktemp -d)"
+  chmod 444 "$WP_DOC"
+  (
+    export TMPDIR="$WP_TMP"
+    hb "$R" release writeprotect-case --status open "trying"
+  ) > /dev/null 2>&1
+  WP_STATUS=$?
+  chmod 644 "$WP_DOC"
+  chk "release fails loudly instead of silently no-opping when the doc cannot be written" "nonzero" \
+    "$([ "$WP_STATUS" -ne 0 ] && echo nonzero || echo zero)"
+  # set_field's cleanup used to sit AFTER its `|| die`, so the reporting fix leaked both mktemp files
+  # on every genuine write failure. Reporting the failure and cleaning up after it are not a trade.
+  chk "the failed write leaves no temp files behind" "0" \
+    "$(find "$WP_TMP" -type f | wc -l | tr -d ' ')"
+  trash "$WP_TMP" 2> /dev/null
+fi
 
 # --- orchestrator children table -------------------------------------------------------------
 # The generated block that lets a fresh session pick up a bundle from the bundle doc alone. Every

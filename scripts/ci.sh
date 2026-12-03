@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# The steps of every CI job, in one place.
+#
+# Each workflow under .github/workflows/ prepares its runner and then calls one job here, so a
+# local run and a GitHub run execute the same steps and cannot drift. GitHub runs them only on
+# main, after a merge. Branch work is verified locally before the merge:
+#
+#   scripts/ci.sh all             # every job on this host (on macOS, /bin/bash is 3.2)
+#   scripts/ci.sh --linux         # the ubuntu jobs in containers through act (bash 5.x)
+#   scripts/ci.sh cli fixtures    # named jobs only
+#   scripts/ci.sh --list          # the job names
+#
+# Read-only on the repository. Runs every named job, reports each, and exits non-zero if any
+# failed.
+
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+JOBS="standalone no-rm fixtures installer cli harness"
+
+# Every board the selftests create points at an unreachable remote. A cached credential helper
+# could turn a push that must fail into a prompt that hangs.
+export GIT_TERMINAL_PROMPT=0
+
+step() { # label dir command...
+  local label="$1" dir="$2"
+  shift 2
+  echo "--- $label"
+  (cd "$ROOT/$dir" && "$@")
+}
+
+job_standalone() { step "verify-standalone" . bash scripts/verify-standalone.sh; }
+
+job_no_rm() { step "verify-no-rm" . bash scripts/verify-no-rm.sh; }
+
+# The payload-version half compares a range. CI_BASE names its base: the workflow passes the
+# commit before the push; locally it defaults to the merge-base with origin/main, which is the
+# branch's own commits (or, on main, the commits not yet pushed).
+job_fixtures() {
+  step "fixture boards match the payload" . bash scripts/sync-fixture-boards.sh --check || return 1
+  local base="${CI_BASE:-}"
+  case "$base" in *[!0]*) ;; *) base="" ;; esac # empty, or the all-zero sha of a new ref
+  [ -n "$base" ] || base="$(git -C "$ROOT" merge-base HEAD origin/main 2> /dev/null || true)"
+  if [ -z "$base" ] || [ "$base" = "$(git -C "$ROOT" rev-parse HEAD)" ]; then
+    echo "--- payload edits carry their version bump: no range to compare — skipped"
+    return 0
+  fi
+  step "payload edits carry their version bump (against ${base:0:12})" . \
+    bash scripts/verify-payload-version.sh --against "$base"
+}
+
+# /bin/bash on purpose: it is 3.2 on macOS and 5.x on Linux, and both must pass.
+job_installer() {
+  local rc=0
+  step "setup-handoff.selftest.sh" skills/engineering/setup-handoff/scripts /bin/bash setup-handoff.selftest.sh || rc=1
+  step "py-tool.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash py-tool.selftest.sh || rc=1
+  step "rs-tool.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash rs-tool.selftest.sh || rc=1
+  step "go-tool.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash go-tool.selftest.sh || rc=1
+  step "husky.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash husky.selftest.sh || rc=1
+  step "setup-embeddings.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash setup-embeddings.selftest.sh || rc=1
+  return $rc
+}
+
+job_cli() {
+  local rc=0
+  step "handoff.selftest.sh" skills/engineering/setup-handoff/scripts/payload /bin/bash handoff.selftest.sh || rc=1
+  step "trackers.selftest.sh" skills/engineering/setup-handoff/scripts/payload /bin/bash trackers.selftest.sh || rc=1
+  return $rc
+}
+
+# Every scripted harness eval, graded on a scratch copy of its fixture. Python runs through uv
+# only; the graders use the standard library, so no project file or lock is needed. The graph
+# graders need code-review-graph and graphify on PATH (the workflow installs them).
+job_harness() {
+  step "run-evals.py" . uv run --no-project --python 3.12 harness/lib/run-evals.py
+}
+
+# act runs each workflow's ubuntu jobs in a container, from this working tree. The macOS matrix
+# legs have no container image, so they are filtered out; `scripts/ci.sh all` on a Mac covers them.
+run_linux() {
+  command -v act > /dev/null 2>&1 || {
+    echo "act is not installed — https://nektosact.com" >&2
+    return 1
+  }
+  docker info > /dev/null 2>&1 || {
+    echo "the Docker daemon is not running — start it, then re-run" >&2
+    return 1
+  }
+  cd "$ROOT" || return 1
+  # --init: act keeps its container alive with `tail -f /dev/null` as PID 1, which never reaps an
+  # orphaned process. The handoff CLI suite leaves many short-lived ones behind, so without an init
+  # the zombies fill the process table, every fork fails, and the job stalls until Docker gives up.
+  # A GitHub runner has a real init, so this is a container-only fix.
+  local opts="--init"
+  # act copies the working tree into the container. In a git worktree, .git is a file naming a
+  # directory in the main clone, outside the copy, so mount that directory read-only at the same
+  # path. A plain clone carries its .git inside the copy and needs nothing.
+  local common
+  common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
+  case "$common" in
+    "$ROOT"/*) ;;
+    *) opts="$opts -v $common:$common:ro" ;;
+  esac
+  # One job at a time: the CLI suite and the harness graders together can exhaust a small Docker VM.
+  act workflow_dispatch --matrix os:ubuntu-latest --concurrent-jobs 1 \
+    -P ubuntu-latest=catthehacker/ubuntu:act-latest --container-options "$opts" "$@"
+}
+
+case "${1:-}" in
+  "" | -h | --help)
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  --list)
+    echo "$JOBS"
+    exit 0
+    ;;
+  --linux)
+    shift
+    run_linux "$@"
+    exit
+    ;;
+  all) set -- $JOBS ;;
+esac
+
+failed=""
+for job in "$@"; do
+  case " $JOBS " in
+    *" $job "*) ;;
+    *)
+      echo "unknown job: $job (jobs: $JOBS)" >&2
+      exit 2
+      ;;
+  esac
+  echo "=== $job"
+  if "job_${job//-/_}"; then
+    echo "=== $job: ok"
+  else
+    echo "=== $job: FAILED"
+    failed="$failed $job"
+  fi
+done
+
+if [ -n "$failed" ]; then
+  echo "FAILED:$failed"
+  exit 1
+fi
+echo "all passed: $*"
