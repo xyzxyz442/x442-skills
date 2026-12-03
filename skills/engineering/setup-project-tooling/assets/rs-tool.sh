@@ -65,14 +65,17 @@ table_edition() { # MANIFEST TABLE -> the literal `edition = "..."` in that tabl
 
 manifest_edition() { # MANIFEST -> its crate's edition
   # [package] edition, else the root's [workspace.package] edition when the crate inherits it
-  # (`edition.workspace = true` or `edition = { workspace = true }`), else the manifest's own
-  # [workspace.package] edition (a root), else 2015, cargo's default.
+  # (`edition.workspace = true` or `edition = { workspace = true }`), else — for a virtual manifest
+  # only — its own [workspace.package] edition, else 2015, cargo's default. A [package] never
+  # inherits [workspace.package] implicitly, even in the same file.
   local v=""
   v="$(table_edition "$1" "[package]")"
   if [ -z "$v" ] && [ -f Cargo.toml ] && grep -qE '^[[:space:]]*edition(\.workspace[[:space:]]*=[[:space:]]*true|[[:space:]]*=[[:space:]]*\{[^}]*workspace[[:space:]]*=[[:space:]]*true)' "$1"; then
     v="$(table_edition Cargo.toml "[workspace.package]")"
   fi
-  [ -n "$v" ] || v="$(table_edition "$1" "[workspace.package]")"
+  if [ -z "$v" ] && ! grep -qE '^[[:space:]]*\[package\][[:space:]]*(#.*)?$' "$1"; then
+    v="$(table_edition "$1" "[workspace.package]")"
+  fi
   echo "${v:-2015}"
 }
 

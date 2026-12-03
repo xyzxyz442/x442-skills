@@ -115,6 +115,18 @@ N="$(new_case '[package]
 name = "acme-rs"
 version = "0.1.0"')"
 chk "rs fmt defaults to 2015" "rustfmt --edition 2015 x.rs" "$(run_in "$N" "$SCRATCH/all-bin" fmt x.rs)"
+# A root [package] with no edition does not inherit [workspace.package] without an explicit
+# edition.workspace = true: cargo builds it as 2015, so it must be formatted as 2015.
+R="$(new_case '[workspace]
+members = ["."]
+
+[workspace.package]
+edition = "2024"
+
+[package]
+name = "acme-rs"')"
+chk "rs fmt does not inherit the workspace edition implicitly" "rustfmt --edition 2015 x.rs" \
+  "$(run_in "$R" "$SCRATCH/all-bin" fmt x.rs)"
 V="$(new_case '[workspace]
 members = ["a", "b", "c"]')"
 mkdir -p "$V/a/src" "$V/b/src" "$V/c/src"
@@ -251,6 +263,9 @@ chk "verify fails a missing component" fail "$(verify_level "$(rust_repo rust-to
 V="$(rust_repo rust-toolchain.toml 1.100.1 "$BOTH")"
 printf 'Cargo.lock\n' >> "$V/.gitignore"
 chk "verify fails an ignored Cargo.lock" fail "$(verify_level "$V" rust.cargo_lock_tracked)"
+V="$(rust_repo rust-toolchain.toml 1.100.1 "$BOTH")"
+mv "$V/.lintstagedrc.json" "$V/.lintstagedrc.yaml"
+chk "verify warns, not fails, when the lint-staged config is not JSON" warn "$(verify_level "$V" rust.lintstaged)"
 V="$(rust_repo rust-toolchain.toml 1.100.1 "$BOTH" unwired)"
 chk "verify warns an unwired rust repo" warn "$(verify_level "$V" rust.module)"
 chk "and skips the rest of the Rust checks" absent "$(verify_level "$V" rust.toolchain_pinned)"

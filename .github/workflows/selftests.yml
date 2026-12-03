@@ -61,6 +61,10 @@ jobs:
         working-directory: skills/engineering/setup-project-tooling/scripts
         run: /bin/bash go-tool.selftest.sh
 
+      - name: Run setup-embeddings.selftest.sh
+        working-directory: skills/engineering/setup-graph-hooks/scripts
+        run: /bin/bash setup-embeddings.selftest.sh
+
   cli:
     name: handoff CLI selftest (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

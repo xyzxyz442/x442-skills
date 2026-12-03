@@ -485,17 +485,33 @@ if [ -f uv.lock ] || [ -f scripts/py-tool.sh ] || [ -n "$CI_PIP" ] || [ -n "$CI_
 fi
 
 # Does a lint-staged key cover a sample path? Reads .lintstagedrc.json, else package.json's
-# "lint-staged" key. A key covers the path when its glob (with {a,b} braces expanded) matches the
-# sample's file name or its full path. Exit 0 when one does.
+# "lint-staged" key, else a .lintstagedrc that holds JSON. A key covers the path when its glob (with
+# {a,b} braces expanded) matches the sample's file name or its full path. Exit 0 when one does, 1
+# when none does, 3 when the config is in a format section 3 accepts but this cannot read (YAML,
+# JavaScript) or is unparsable — coverage is then unknown, not absent.
 lintstaged_covers() { # sample-path
   python3 - "$1" << 'PY' 2> /dev/null
 import fnmatch, json, os, re, sys
 sample = sys.argv[1]
-cfg = {}
+OTHER = (".lintstagedrc.yaml", ".lintstagedrc.yml", ".lintstagedrc.js", ".lintstagedrc.cjs",
+         ".lintstagedrc.mjs", "lint-staged.config.js", "lint-staged.config.mjs",
+         "lint-staged.config.cjs")
+def load(path):
+    try:
+        return json.load(open(path))
+    except ValueError:
+        sys.exit(3)
+cfg = None
 if os.path.isfile(".lintstagedrc.json"):
-    cfg = json.load(open(".lintstagedrc.json"))
-elif os.path.isfile("package.json"):
-    cfg = json.load(open("package.json")).get("lint-staged", {})
+    cfg = load(".lintstagedrc.json")
+elif os.path.isfile("package.json") and "lint-staged" in load("package.json"):
+    cfg = load("package.json")["lint-staged"]
+elif os.path.isfile(".lintstagedrc"):
+    cfg = load(".lintstagedrc")
+elif any(os.path.isfile(f) for f in OTHER):
+    sys.exit(3)
+if not isinstance(cfg, dict):
+    sys.exit(1 if cfg is None else 3)
 def expand(g):
     m = re.search(r"\{([^{}]*)\}", g)
     if not m:
@@ -507,6 +523,15 @@ for key in cfg:
             sys.exit(0)
 sys.exit(1)
 PY
+}
+
+check_lintstaged() { # id sample-path glob language
+  lintstaged_covers "$2"
+  case $? in
+    0) ok "$1" "lint-staged covers $3" ;;
+    3) warn "$1" "lint-staged config is not JSON — cannot check that a glob covers $3; confirm it by hand" ;;
+    *) bad "$1" "no lint-staged glob covers $3 — staged $4 files are never formatted or linted" ;;
+  esac
 }
 
 # A language module's tool resolver: absent means the module was never applied (common base only,
@@ -560,11 +585,7 @@ if [ -f Cargo.toml ]; then
         bad rust.components "$TOOLCHAIN does not list both rustfmt and clippy in components — the hooks would fail on a fresh toolchain"
       fi
     fi
-    if lintstaged_covers src/main.rs; then
-      ok rust.lintstaged "lint-staged covers *.rs"
-    else
-      bad rust.lintstaged "no lint-staged glob covers *.rs — staged Rust files are never formatted or linted"
-    fi
+    check_lintstaged rust.lintstaged src/main.rs '*.rs' Rust
     if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
       if git check-ignore -q --no-index Cargo.lock 2> /dev/null; then
         bad rust.cargo_lock_tracked ".gitignore ignores Cargo.lock — commit it (older toptal rust templates ignore it); remove that line"
@@ -615,11 +636,7 @@ if [ -f go.mod ]; then
     else
       warn go.config_v1 "$GOCFG is a v1 config — the pinned v2 rejects it; run golangci-lint migrate"
     fi
-    if lintstaged_covers main.go; then
-      ok go.lintstaged "lint-staged covers *.go"
-    else
-      bad go.lintstaged "no lint-staged glob covers *.go — staged Go files are never formatted or linted"
-    fi
+    check_lintstaged go.lintstaged main.go '*.go' Go
   fi
 fi
 
