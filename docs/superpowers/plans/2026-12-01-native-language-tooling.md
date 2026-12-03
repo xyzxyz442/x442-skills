@@ -18,8 +18,7 @@ resolvers are tested offline with stub binaries, as `py-tool.selftest.sh` does.
 
 **Spec:** `docs/superpowers/specs/2026-12-01-native-language-tooling-design.md`
 
-All paths below are relative to the repo root of the worktree
-a worktree of this repo (branch
+All paths below are relative to the repo root of a worktree of this repo (branch
 `feature/native-language-tooling`). `SKILL` means `skills/engineering/setup-project-tooling`.
 
 ## Global Constraints
