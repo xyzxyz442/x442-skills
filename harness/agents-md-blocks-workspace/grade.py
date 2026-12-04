@@ -537,7 +537,7 @@ def _installer_hook_expectations(target: Path) -> list[dict]:
         data = json.loads(after_install)
         blob = json.dumps(data)
 
-        handoff_hooks = blob.count("/scripts/hooks.sh")
+        handoff_hooks = blob.count("/scripts/hooks.sh --kind")
         exps = [
             gc.expectation(
                 "every handoff enforcement hook survives the graph installer",

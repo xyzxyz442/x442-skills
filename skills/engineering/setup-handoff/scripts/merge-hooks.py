@@ -103,12 +103,37 @@ def command(hdpath: str, tool: str, kind: str) -> str:
     # and hooks.sh discovers it. What the command still carries is an ANCHOR -- where the repo is,
     # never what it is configured to do -- so resolution stays deterministic instead of depending
     # on the tool's working directory.
+    # The `[ -f … ] ||` guard is for a teammate who has not cloned the shared board: without it
+    # every hook dies with "No such file" on every edit. The path stays right before --kind in the
+    # bash call, because verify-setup-handoff.sh's HOOK_CMD_RE matches on exactly that.
     if tool == "claude":
-        return (
-            f'{CLAUDE_ROOT}bash "$R/{hdpath}/scripts/hooks.sh" '
-            f'--kind {kind} --tool claude --project-dir "$R"'
-        )
-    return f"bash {hdpath}/scripts/hooks.sh --kind {kind} --tool {tool}"
+        hooks = f'"$R/{hdpath}/scripts/hooks.sh"'
+        root, tail = CLAUDE_ROOT, f'--kind {kind} --tool claude --project-dir "$R"'
+    else:
+        hooks = f"{hdpath}/scripts/hooks.sh"
+        root, tail = "", f"--kind {kind} --tool {tool}"
+    return f"{root}[ -f {hooks} ] || {missing_board(hdpath, tool, kind)}; bash {hooks} {tail}"
+
+
+def missing_board(hdpath: str, tool: str, kind: str) -> str:
+    """What a hook does when the board is not there: nothing, except one banner at session start.
+
+    The banner says to CLONE, never to set up: an agent that runs setup-handoff or makes the folder
+    by hand creates a board with no remote, whose leases nobody else sees.
+    """
+    if kind != "sessionstart":
+        return "exit 0"
+    text = (
+        f"Handoff board not found at {hdpath}. The handoff protocol in AGENTS.md (list, claim, "
+        "release) does not work in this session, and edits are not lease-checked. To fix it, "
+        f"clone the team board repository into {hdpath}. Do not run setup-handoff and do not "
+        "create the folder by hand: a new local board has no remote, so nobody else sees its leases."
+    )
+    event = "sessionStart" if tool == "copilot" else "SessionStart"
+    banner = json.dumps(
+        {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
+    )
+    return f"{{ printf '%s\\n' '{banner}'; exit 0; }}"
 
 
 LEGACY_PREFIX = re.compile(r'^((?:HANDOFF_[A-Z_]+=(?:"[^"]*"|\'[^\']*\'|\S*)\s+)+)')
@@ -543,6 +568,42 @@ def _selftest() -> int:
         )
         assert r.returncode == 0, r.stderr
         assert f"--project-dir {repo}" in r.stdout, r.stdout
+
+    # A teammate who has not cloned the shared board has no hooks.sh at all. Without a guard every
+    # hook dies with exit 127 on every edit. With one, the edit and stop hooks do nothing, and
+    # session start says once, as hook JSON, to clone the board -- never to run setup. The repo
+    # sits one level below the temp dir so "../.agents/handoff" resolves to a folder that is empty.
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp).resolve() / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        for tool in ("claude", "gemini", "copilot"):
+            for kind in ("sessionstart", "pretool-edit", "posttool-edit", "stop"):
+                label = f"{tool}/{kind}"
+                cmd = command("../.agents/handoff", tool, kind)
+                assert re.search(
+                    r'/scripts/hooks\.sh"? --kind ', cmd
+                ), f"{label}: the path must stay right before --kind: {cmd}"
+                r = subprocess.run(
+                    ["bash", "-c", cmd],
+                    cwd=repo,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+                assert r.returncode == 0, f"{label}: exit {r.returncode}: {r.stderr}"
+                assert r.stderr == "", f"{label}: stderr must be empty: {r.stderr}"
+                if kind != "sessionstart":
+                    assert r.stdout == "", f"{label}: must print nothing: {r.stdout}"
+                    continue
+                out = json.loads(r.stdout)["hookSpecificOutput"]
+                event = "sessionStart" if tool == "copilot" else "SessionStart"
+                assert out["hookEventName"] == event, f"{label}: {out['hookEventName']}"
+                for needle in ("../.agents/handoff", "clone", "setup-handoff"):
+                    assert (
+                        needle in out["additionalContext"]
+                    ), f"{label}: banner lacks {needle}"
 
     print("merge-hooks selftest OK")
     return 0

@@ -20,6 +20,10 @@ doc you do not hold the lease for (the hooks block it).
 .agents/handoff/handoff claim HANDOFF_ID "what you're doing"
 ```
 
+If `.agents/handoff/` does not exist, the team board is not cloned on this machine: clone
+the team board repository there. Do not run setup-handoff and do not create the folder by hand — a
+new local board has no remote, so nobody else sees its leases.
+
 File a new handoff when your work hands off to another session/repo, or when you find work you
 will not finish here (SEVERITY is low, medium, or high):
 
