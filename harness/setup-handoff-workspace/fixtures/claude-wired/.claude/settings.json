@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; bash \"$R/.agents/handoff/scripts/hooks.sh\" --kind sessionstart --tool claude --project-dir \"$R\""
+            "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; [ -f \"$R/.agents/handoff/scripts/hooks.sh\" ] || { printf '%s\\n' '{\"hookSpecificOutput\": {\"hookEventName\": \"SessionStart\", \"additionalContext\": \"Handoff board not found at .agents/handoff. The handoff protocol in AGENTS.md (list, claim, release) does not work in this session, and edits are not lease-checked. To fix it, clone the team board repository into .agents/handoff. Do not run setup-handoff and do not create the folder by hand: a new local board has no remote, so nobody else sees its leases.\"}}'; exit 0; }; bash \"$R/.agents/handoff/scripts/hooks.sh\" --kind sessionstart --tool claude --project-dir \"$R\""
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; bash \"$R/.agents/handoff/scripts/hooks.sh\" --kind posttool-edit --tool claude --project-dir \"$R\""
+            "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; [ -f \"$R/.agents/handoff/scripts/hooks.sh\" ] || exit 0; bash \"$R/.agents/handoff/scripts/hooks.sh\" --kind posttool-edit --tool claude --project-dir \"$R\""
           }
         ],
         "matcher": "Edit|Write|MultiEdit"
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; bash \"$R/.agents/handoff/scripts/hooks.sh\" --kind pretool-edit --tool claude --project-dir \"$R\""
+            "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; [ -f \"$R/.agents/handoff/scripts/hooks.sh\" ] || exit 0; bash \"$R/.agents/handoff/scripts/hooks.sh\" --kind pretool-edit --tool claude --project-dir \"$R\""
           }
         ],
         "matcher": "Edit|Write|MultiEdit"
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; bash \"$R/.agents/handoff/scripts/hooks.sh\" --kind stop --tool claude --project-dir \"$R\""
+            "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; [ -f \"$R/.agents/handoff/scripts/hooks.sh\" ] || exit 0; bash \"$R/.agents/handoff/scripts/hooks.sh\" --kind stop --tool claude --project-dir \"$R\""
           }
         ]
       }
