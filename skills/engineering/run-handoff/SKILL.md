@@ -70,6 +70,9 @@ handoff claim <id> "what you're doing"
   `checkpoint` retry the same way before falling back to today's warning; `claim` stays strict and
   refuses once the retries are spent, rather than half-taking a lease
   ([ADR 0019](../../../docs/adr/0019-a-lease-commit-touches-only-its-group-and-a-lost-race-retries.md)).
+  Older commits this clone never pushed — a lease extend whose push was rejected, an offline
+  release — travel onto the remote with the next write. If the remote changed the same file, the
+  command stops and keeps every local commit; resolve that clone by hand.
 
 ## Restricted work stays in this session
 

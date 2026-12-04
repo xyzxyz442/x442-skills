@@ -36,6 +36,19 @@ ADR 0002.
   rebuilt, which is what makes the loop a correct compare-and-swap. `release` and `checkpoint`
   use the same loop before falling back to today's warning. `claim` stays strict: after the
   last attempt it refuses.
+  - _2026-12-04:_ the retry took back only the newest commit before it fast-forwarded. A clone
+    can hold older unpushed commits: the post-edit hook's lease extend pushes once and keeps its
+    commit when that push is rejected, and an offline `release` keeps its commit by design. With
+    one such commit below the newest, the fast-forward failed, and every later `claim`,
+    `release`, `checkpoint` and extend on that clone failed until a person merged by hand. Now
+    the catch-up soft-resets **all** unpushed commits onto the merge base and fast-forwards, so
+    their changes travel in the next commit, whose body names the commits it carries. `claim`
+    uses the same catch-up before it reads the lease. When the remote changed a path that a
+    carried commit also changed, git refuses the fast-forward, the commits are put back as they
+    were, and the command warns (`release`) or refuses (`claim`) as before. A rebase was
+    rejected: each lease commit carries its section index, so a rebase conflicts on generated
+    files, and a hook killed during a rebase leaves the shared clone mid-rebase for every
+    session.
 
 ## Considered options
 

@@ -3381,9 +3381,12 @@ cmd_list() {
 # lease that its holder has already stopped working, which is the one failure the board exists to
 # prevent. Reads never touch the network at all.
 
-# Fetch and fast-forward so the local view of the leases is current. Never merge, never rebase: a
-# board whose history has genuinely diverged is a repair job, and papering over it on the claim
-# path is how two machines end up both believing they hold the same lease.
+# Fetch and catch up so the local view of the leases is current. Never merge, never rebase: a
+# board whose history has genuinely diverged — the remote changed a file this clone also changed
+# without pushing — is a repair job, and papering over it on the claim path is how two machines end
+# up both believing they hold the same lease. Unpushed local commits that touch nothing the remote
+# changed are carried onto its tip (board_catch_up); that is not a merge, and git refuses it the
+# moment the two sides overlap.
 board_sync_or_die() {
   local br
   board_git fetch --quiet || die "cannot reach the board's remote, so this claim cannot be safe.
@@ -3395,8 +3398,16 @@ board_sync_or_die() {
   br="$(board_git rev-parse --abbrev-ref HEAD)"
   [ -n "$br" ] && [ "$br" != "HEAD" ] || die "the board is in detached HEAD — check out its branch before claiming."
   board_git rev-parse --verify --quiet '@{upstream}' > /dev/null || return 0 # no upstream yet; the first push sets it
-  drop_generated_indexes
-  board_git merge --ff-only --quiet '@{upstream}' && return 0
+  if board_catch_up; then
+    # Commit what the catch-up carried now, before the claim reads the lease: a claim that then
+    # refuses must not leave those changes staged with no commit to hold them.
+    # Nothing is left staged when the carried commits held only generated files, which are rebuilt.
+    if [ -n "$CATCH_UP_CARRIED" ] && ! board_git diff --cached --quiet; then
+      board_git commit --quiet -m "$(carried_message "chore(other): carry unpushed commits onto the remote's tip")"
+    fi
+    CATCH_UP_CARRIED=""
+    return 0
+  fi
   die "the board's local history has diverged from its remote, or an uncommitted change is in the way.
        A claim will not merge that for you — sort it out in $DIR, then retry."
 }
@@ -3476,11 +3487,55 @@ drop_generated_indexes() {
 # that refuses every time is an outage that a longer loop would only hide.
 LEASE_PUSH_ATTEMPTS=3
 
+# Subjects of the unpushed commits a catch-up folded into the next commit, one "- subject" per line.
+# Accumulated for the life of this command: a claim can catch up, lose its push, and catch up again,
+# and the commit that finally lands must still name every commit it carries.
+CATCH_UP_CARRIED=""
+
+# Put this clone on the remote's tip, carrying every unpushed local change with it (ADR 0019).
+# A fast-forward is enough when nothing local is unpushed. When the clone holds unpushed commits AND
+# the remote has moved — a lease extend the post-edit hook could not push, an offline release —
+# those commits are soft-reset onto the merge base, so their changes stay staged, and the
+# fast-forward carries them onto the tip. Retrying with only the newest commit taken back left any
+# older one behind, and from then on every write on the clone failed until somebody merged by hand.
+# Git itself refuses the fast-forward when a carried path changed on the remote too; the commits are
+# then put back exactly as they were and this returns 1. Nothing is merged, rebased or discarded,
+# and there is no `reset --hard`: a board holds irreplaceable documents.
+board_catch_up() { # -> 0 when the local branch now sits on the remote's tip
+  local orig base carried_before="$CATCH_UP_CARRIED"
+  drop_generated_indexes
+  orig="$(board_git rev-parse HEAD)" || return 1
+  base="$(board_git merge-base HEAD '@{upstream}')" || return 1
+  if [ "$base" != "$orig" ]; then
+    # Only ahead: the remote has not moved, and the next push carries these commits as they are.
+    [ "$base" = "$(board_git rev-parse '@{upstream}')" ] && return 0
+    CATCH_UP_CARRIED="$CATCH_UP_CARRIED$(board_git log --format='- %s' "$base..$orig")"$'\n'
+    board_git reset --soft --quiet "$base" || return 1
+    # The carried commits' generated indexes are now staged too. Drop them again: they are rebuilt
+    # on the new tip, and leaving them makes git refuse over a file another machine also rebuilt.
+    drop_generated_indexes
+  fi
+  board_git merge --ff-only --quiet '@{upstream}' && return 0
+  if [ "$base" != "$orig" ]; then
+    board_git reset --soft --quiet "$orig"
+    drop_generated_indexes
+    CATCH_UP_CARRIED="$carried_before"
+  fi
+  return 1
+}
+
+# A commit message that names the unpushed commits a catch-up folded into this commit.
+carried_message() { # subject -> message
+  printf '%s' "$1"
+  if [ -n "$CATCH_UP_CARRIED" ]; then
+    printf '\n\nAlso carries unpushed commits from this clone:\n%s' "${CATCH_UP_CARRIED%$'\n'}"
+  fi
+}
+
 # After a rejected push: take the remote's new tip, keeping whatever is staged for our own commit.
 lease_resync() { # -> 0 when the local branch now sits on the remote's tip
   board_git fetch --quiet || return 1
-  drop_generated_indexes
-  board_git merge --ff-only --quiet '@{upstream}'
+  board_catch_up
 }
 
 # ADR 0019: a lease commit regenerates only its own section — the sub-index and the bundle tables
@@ -3512,7 +3567,7 @@ lease_commit_push() { # key subject [doc-path] -> 0 won, non-zero lost or could 
   while IFS= read -r rel; do
     [ -n "$rel" ] && board_git add -- "$DIR/$rel"
   done < <(board_generated_dirty)
-  board_git commit --quiet -m "$subject" || return 1
+  board_git commit --quiet -m "$(carried_message "$subject")" || return 1
   board_git push --quiet "$(board_remote)" HEAD || return 1
   return 0
 }
@@ -3577,7 +3632,7 @@ release_recommit() { # subject doc
   while IFS= read -r rel; do
     [ -n "$rel" ] && board_git add -- "$DIR/$rel"
   done < <(board_generated_dirty)
-  board_git commit --quiet -m "$1"
+  board_git commit --quiet -m "$(carried_message "$1")"
 }
 
 warn_open_dependencies() { # doc-path id
