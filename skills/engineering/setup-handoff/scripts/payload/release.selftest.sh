@@ -299,3 +299,111 @@ chk "the archived bundle is in the pushed commit" "yes" \
   "$(git -C "$AS" cat-file -e origin/HEAD:archive/as-bundle-handoff.md 2> /dev/null \
     || git -C "$AS" cat-file -e "@{upstream}:archive/as-bundle-handoff.md" 2> /dev/null && echo yes || echo no)"
 chk "and nothing about it is left uncommitted" "" "$(git -C "$AS" status --porcelain -- as-bundle-handoff.md archive/as-bundle-handoff.md)"
+
+printf '\ndedicated board — older unpushed commits are carried onto the tip, never stranded (ADR 0019)\n'
+# Regression test. The post-edit hook's lease extend pushes once and keeps its commit when that push
+# is rejected, and an offline release does the same by design. The retry used to take back only the
+# NEWEST commit and fast-forward, so with an older unpushed commit below it the branch had diverged:
+# every later release, checkpoint and claim on that clone failed until somebody merged by hand.
+strand() { # board file text -> commit an edit to FILE locally and never push it, as the hook does
+  printf '%s\n' "$3" >> "$1/$2"
+  git -C "$1" add -- "$2"
+  git -C "$1" commit -qm "stranded: $3"
+}
+bot_rollup() { # clone -> push an unrelated root-index commit, as the board's CI does
+  git -C "$1" pull -q --ff-only
+  printf '\n<!-- rebuilt -->\n' >> "$1/INDEX.md"
+  git -C "$1" commit -qam "chore(other): rebuild the board-root index"
+  git -C "$1" push -q
+}
+carried() { # board text -> 1 when nothing is left unpushed and the remote names "stranded: TEXT"
+  git -C "$1" fetch -q
+  # Captured first, not piped into `grep -q`: under pipefail an early-exiting grep SIGPIPEs git log
+  # and the pipeline reports failure even when the text is there.
+  local unpushed bodies
+  unpushed="$(git -C "$1" log --format=%s '@{upstream}..HEAD')"
+  bodies="$(git -C "$1" log --format=%B '@{upstream}')"
+  case "$bodies" in *"stranded: $2"*) [ -z "$unpushed" ] && echo 1 || echo 0 ;; *) echo 0 ;; esac
+}
+GD="$(mkshared_grouped)"
+GD2="$(mkclone "$GD")"
+HANDOFF_GROUP=alpha "$GD/handoff" claim a-work "holding" > /dev/null 2>&1
+strand "$GD" alpha/.locks/a-work-handoff/owner "extend=1"
+bot_rollup "$GD2"
+GD_CP="$(HANDOFF_GROUP=alpha "$GD/handoff" checkpoint a-work "midway" 2>&1)"
+chk "a checkpoint on a clone with a stranded commit lands its push" "" \
+  "$(printf '%s' "$GD_CP" | grep -o 'push did not land')"
+chk "and carries the stranded commit onto the remote" "1" "$(carried "$GD" "extend=1")"
+
+strand "$GD" alpha/.locks/a-work-handoff/owner "extend=2"
+bot_rollup "$GD2"
+GD_REL="$(HANDOFF_GROUP=alpha "$GD/handoff" release a-work --status open "stopping" 2>&1)"
+chk "a release on a clone with a stranded commit lands its push" "" \
+  "$(printf '%s' "$GD_REL" | grep -o 'push did not land')"
+chk "and carries the stranded commit onto the remote" "1" "$(carried "$GD" "extend=2")"
+chk "and the released lease is gone from the remote" "" "$(remote_leases "$GD")"
+
+strand "$GD" alpha/a-more-handoff.md "a local note"
+bot_rollup "$GD2"
+GD_CL="$(HANDOFF_GROUP=beta "$GD/handoff" claim b-work "after a stranded commit" 2>&1)"
+chk_contains "a claim on a clone with a stranded commit succeeds" "$GD_CL" "Claimed b-work-handoff"
+chk "and carries the stranded commit onto the remote" "1" "$(carried "$GD" "a local note")"
+chk "and the lease is on the remote" "b-work-handoff" "$(remote_leases "$GD")"
+HANDOFF_GROUP=beta "$GD/handoff" release b-work --status open "stopping" > /dev/null 2>&1
+
+# A claim that refuses AFTER the catch-up — the lease is held elsewhere — must not leave the carried
+# change staged with no commit to hold it.
+git -C "$GD2" pull -q --ff-only
+HANDOFF_SESSION_ID=machine-two HANDOFF_GROUP=alpha "$GD2/handoff" claim a-more "machine two" > /dev/null 2>&1
+strand "$GD" alpha/a-work-handoff.md "kept while refused"
+GD_HELD="$(HANDOFF_GROUP=alpha "$GD/handoff" claim a-more "too late" 2>&1)"
+chk_contains "a claim of a lease held elsewhere still refuses" "$GD_HELD" "CLAIMED by"
+chk "and the carried change is committed, not left staged" "" "$(git -C "$GD" diff --cached --name-only)"
+chk "and that commit sits on the remote's tip" "yes" \
+  "$(git -C "$GD" merge-base --is-ancestor '@{upstream}' HEAD && echo yes || echo no)"
+chk "and it names the commit it carries" "1" \
+  "$(git -C "$GD" log --format=%B -1 | grep -c 'stranded: kept while refused')"
+HANDOFF_SESSION_ID=machine-two HANDOFF_GROUP=alpha "$GD2/handoff" release a-more --status open "done here" > /dev/null 2>&1
+
+# An offline release strands a commit that carries its section's generated INDEX.md, and another
+# machine then writes in the same section. Generated files are rebuilt, never compared, so the
+# catch-up must not refuse over them.
+GD_URL="$(git -C "$GD" remote get-url origin)"
+HANDOFF_GROUP=alpha "$GD/handoff" claim a-work "to release offline" > /dev/null 2>&1
+git -C "$GD" remote set-url origin /nonexistent/gone.git
+HANDOFF_GROUP=alpha "$GD/handoff" release a-work --status open "offline" > /dev/null 2>&1
+git -C "$GD" remote set-url origin "$GD_URL"
+chk "the offline release commit carries the section index" "1" \
+  "$(git -C "$GD" show --name-only --format= HEAD | grep -cxF 'alpha/INDEX.md')"
+git -C "$GD2" pull -q --ff-only
+HANDOFF_SESSION_ID=machine-two HANDOFF_GROUP=alpha "$GD2/handoff" claim a-more "same section" > /dev/null 2>&1
+GD_IX="$(HANDOFF_GROUP=beta "$GD/handoff" claim b-work "after the offline release" 2>&1)"
+chk_contains "a claim after a stranded release in a busy section succeeds" "$GD_IX" "Claimed b-work-handoff"
+chk "and the remote holds both machines' work, not the stranded lease" "a-more-handoff b-work-handoff" \
+  "$(remote_leases "$GD")"
+HANDOFF_GROUP=beta "$GD/handoff" release b-work --status open "stopping" > /dev/null 2>&1
+HANDOFF_SESSION_ID=machine-two HANDOFF_GROUP=alpha "$GD2/handoff" release a-more --status open "done" > /dev/null 2>&1
+
+# The remote changed the SAME file: nothing may be merged, discarded or rebased. The command stops,
+# and every local commit is still there exactly as it was.
+HANDOFF_GROUP=alpha "$GD/handoff" claim a-work "held across the overlap" > /dev/null 2>&1
+strand "$GD" alpha/a-more-handoff.md "local side"
+git -C "$GD2" pull -q --ff-only
+printf 'remote side\n' >> "$GD2/alpha/a-more-handoff.md"
+git -C "$GD2" commit -qam "remote edit of the same doc"
+git -C "$GD2" push -q
+GD_OVR="$(HANDOFF_GROUP=alpha "$GD/handoff" release a-work --status open "overlap" 2>&1)"
+chk_contains "an overlapping remote change makes the release warn" "$GD_OVR" "push did not land"
+chk "and the release commit is kept locally" "1" \
+  "$(git -C "$GD" log --format=%s -1 | grep -c 'release a-work')"
+chk "and the stranded commit is still below it" "1" \
+  "$(git -C "$GD" log --format=%s -2 | grep -c 'stranded: local side')"
+chk "and its text is still on disk" "1" "$(grep -c 'local side' "$GD/alpha/a-more-handoff.md")"
+GD_OV="$(HANDOFF_GROUP=beta "$GD/handoff" claim b-work "overlap" 2>&1)"
+chk_contains "an overlapping remote change refuses the claim" "$GD_OV" "diverged"
+chk "and both local commits are still on the branch" "2" \
+  "$(git -C "$GD" log --format=%s -2 | grep -c 'release a-work\|stranded: local side')"
+chk "and nothing was claimed" "free" \
+  "$(cd "$GD" && HANDOFF_NO_MAIN=1 HANDOFF_GROUP=beta . ./handoff && lock_state b-work-handoff | cut -d'|' -f1)"
+chk "and nothing is left staged" "" "$(git -C "$GD" diff --cached --name-only)"
+trash "$GD" "$GD2" 2> /dev/null
