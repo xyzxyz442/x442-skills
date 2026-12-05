@@ -5854,6 +5854,159 @@ cmd_checkpoint() { # <id> [current-state text] [--force-secret REASON]
   echo "Checkpointed $id — Current state published, lease kept."
 }
 
+# Signed approvals (ADR 0031). An approval is a person's decision on a handoff's ask, signed with
+# their SSH key under the namespace `handoff-approval` and checked against the board's committed
+# `signers` file. It gates nothing: no release path reads it. These helpers are shared by `approve`
+# (which writes the section) and `verify-approval` (which rebuilds the signed bytes from it), so the
+# two can never disagree about what was signed.
+APPROVAL_NAMESPACE="handoff-approval"
+APPROVAL_SECTIONS="Context Where Verify Decisions"
+
+# The ask, hashed. Each approved section contributes its heading and its trimmed body, so an edit to
+# Current state, Ruled out, Suggested skills or Activity after approval does not void it, and an
+# edit to what was asked does.
+approval_sections_hash() { # doc-path -> 64-char hex
+  local s
+  for s in $APPROVAL_SECTIONS; do
+    printf '## %s\n' "$s"
+    doc_section "$1" "$s"
+    printf '\n'
+  done | shasum -a 256 | cut -d' ' -f1
+}
+
+# The six signed lines. An empty note is written `note:` with no trailing space, because editors
+# strip trailing whitespace and a stripped space would break the signature.
+approval_message() { # id decision signer time hash note -> the signed lines
+  printf 'id: %s\ndecision: %s\nsigner: %s\ntime: %s\nsections: sha256:%s\nnote:%s\n' \
+    "$1" "$2" "$3" "$4" "$5" "${6:+ $6}"
+}
+
+# The key git already uses for SSH commit signing. A `key::` literal is written to a scratch file,
+# reported as `tmp:<path>` so the caller removes that file and never the user's own key.
+approval_signing_key() { # -> path | tmp:path; 1 with no output when none is configured
+  [ "$(git config gpg.format 2> /dev/null)" = "ssh" ] || return 1
+  local k t
+  k="$(git config user.signingkey 2> /dev/null)" || return 1
+  [ -n "$k" ] || return 1
+  case "$k" in
+    key::*)
+      t="$(mktemp)" || return 1
+      printf '%s\n' "${k#key::}" > "$t"
+      printf 'tmp:%s' "$t"
+      ;;
+    "~/"*) printf '%s' "$HOME/${k#\~/}" ;;
+    *) printf '%s' "$k" ;;
+  esac
+}
+
+cmd_approve() { # <id> --decision approve|approve-with-changes|reject [--note TEXT]
+  local usage="usage: handoff approve <id> --decision approve|approve-with-changes|reject [--note TEXT]"
+  local raw="" decision="" note="" id f
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --decision)
+        require_value --decision "$#" "${2:-}"
+        decision="$2"
+        shift
+        ;;
+      --note)
+        require_value --note "$#" "${2:-}"
+        note="$2"
+        shift
+        ;;
+      --*) reject_unknown_flag "$1" ;;
+      *)
+        [ -z "$raw" ] || die "$usage"
+        raw="$1"
+        ;;
+    esac
+    shift
+  done
+  [ -n "$raw" ] || die "$usage"
+  case "$decision" in
+    approve | approve-with-changes | reject) ;;
+    *) die "--decision must be one of approve|approve-with-changes|reject (got '${decision}')" ;;
+  esac
+  id="$(resolve_id "$raw")" || die "unusable id: '$raw' (needs at least one letter or digit)"
+  f="$(doc_of "$id")" || no_such "$id"
+  require_writable "$f" "$id"
+  is_standalone "$f" && die "$id is a standalone handoff — there is no lease, so there is nothing to approve under one."
+  is_orchestrator "$f" && die "$id is an orchestrator — it holds no work of its own; approve a child."
+  local kind owner exp
+  IFS='|' read -r kind owner exp <<< "$(lock_state "$(lock_key "$id")")"
+  [ "$kind" = "free" ] && die "$id is not claimed — claim it first: handoff claim $id"
+  lease_is_mine "$id" || die "this session does not hold the lease on $id (held by ${owner:-unknown}, $kind). Only the holder can approve it.$(advisory_hint)"
+
+  # Everything that can refuse runs before the doc is touched, so a refusal leaves it byte-identical.
+  local h="${HANDOFF_HANDLE:-${HC_HANDLE:-}}"
+  [ -n "$h" ] || die "no handle — set \"handle\" in .agents/handoff.local.json (your tracker login) to approve."
+  h="$(validate_reviewer "$h" 2> /dev/null)" || die "your handle '${HANDOFF_HANDLE:-${HC_HANDLE:-}}' is not usable — no whitespace, colons, quotes, commas, brackets or '#'."
+  [ -f "$DIR/signers" ] || die "no signers file at $DIR/signers — enrol signers there first (ADR 0031)."
+  command -v ssh-keygen > /dev/null 2>&1 || die "ssh-keygen not found — approvals need OpenSSH 8.2 or later."
+  local key keytmp=""
+  key="$(approval_signing_key)" || die "no signing key — set git gpg.format=ssh and user.signingkey to your SSH key."
+  case "$key" in tmp:*)
+    keytmp="${key#tmp:}"
+    key="$keytmp"
+    ;;
+  esac
+  note="$(printf '%s' "$note" | tr '\r\n\t' '   ' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')"
+  local hits
+  if hits="$(printf '%s\n' "$note" | scan_secrets)"; then
+    [ -n "$keytmp" ] && rm -f "$keytmp"
+    die_on_secret "the approval note on $id" "$hits"
+  fi
+
+  local hash when msg sig block t
+  hash="$(approval_sections_hash "$f")"
+  when="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  msg="$(mktemp)" || die "mktemp failed"
+  sig="$(mktemp)" || die "mktemp failed"
+  approval_message "$id" "$decision" "$h" "$when" "$hash" "$note" > "$msg"
+  echo "About to sign: $decision on $id, sections sha256:$hash" >&2
+  echo "If your key asks for a touch now, it is for this approval and nothing else." >&2
+  if ! ssh-keygen -Y sign -n "$APPROVAL_NAMESPACE" -f "$key" < "$msg" > "$sig"; then
+    rm -f "$msg" "$sig"
+    [ -n "$keytmp" ] && rm -f "$keytmp"
+    die "signing failed — nothing was written."
+  fi
+  [ -n "$keytmp" ] && rm -f "$keytmp"
+  if ! ssh-keygen -Y verify -f "$DIR/signers" -I "$h" -n "$APPROVAL_NAMESPACE" -s "$sig" < "$msg" > /dev/null 2>&1; then
+    rm -f "$msg" "$sig"
+    die "your signing key is not enrolled for '$h' in signers — nothing was written."
+  fi
+
+  block="$(mktemp)" || die "mktemp failed"
+  {
+    printf '## Approval\n\n'
+    cat "$msg"
+    printf '\n```text\n'
+    cat "$sig"
+    printf '```\n\n'
+  } > "$block"
+  rm -f "$msg" "$sig"
+  # One approval per doc: drop any earlier section, then place this one directly above Activity
+  # (or at the end when the doc has no Activity yet; log_activity below then adds it after).
+  t="$(mktemp)" || die "mktemp failed"
+  awk -v bf="$block" '
+    function put() { while ((getline line < bf) > 0) print line; close(bf); done = 1 }
+    /^## Approval$/ { skip = 1; next }
+    skip && /^## / { skip = 0 }
+    skip { next }
+    !done && /^## Activity$/ { put() }
+    { print }
+    END { if (!done) { print ""; put() } }
+  ' "$f" > "$t"
+  cat "$t" > "$f"
+  rm -f "$t" "$block"
+  set_field "$f" updated "$(today)"
+  log_activity "$f" "approval ($decision) signed by $h."
+  [ -n "$(board_remote)" ] && machine_refs_file "$f"
+  lease_index > /dev/null
+  release_commit_push "chore(other): approve $id ($decision)" "$f"
+  echo "Approved $id — $decision, signed by $h. Check it with: handoff verify-approval $id"
+}
+
 # Every release path ends the same way: drop the lease, then regenerate the index. It is a helper
 # rather than three copies because the standalone and orchestrator branches `return` early and used
 # to skip the `clear_lock` at the function's end — stranding any lease held on a doc that was
@@ -7202,6 +7355,10 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_release "$@"
       ;;
+    approve)
+      shift
+      cmd_approve "$@"
+      ;;
     reap)
       shift
       cmd_reap "$@"
@@ -7220,6 +7377,6 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_locations "$@"
       ;;
-    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
+    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
   esac
 fi
