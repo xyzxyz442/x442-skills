@@ -124,4 +124,17 @@ chk_contains "an archived approval is still verified" "$(hb "$AP" verify-approva
 mv "$APB/signers" "$APK/signers.aside"
 chk_contains "no signers file is named as the cause" "$(hb "$AP" verify-approval ap-ver)" "approval unverified — no signers file at"
 mv "$APK/signers.aside" "$APB/signers"
+
+printf '\nlist and the session banner show the approval\n'
+# Counted with grep -c, not tested with grep -q: under pipefail a -q that exits early makes the
+# pipeline fail, and a negative assertion built on it would pass whatever the output said.
+chk_contains "list marks an approved row" "$(hb "$AP" list | grep '^ap-ver-handoff ')" "approval: approve by alice (unverified)"
+chk "list leaves a row with no approval unmarked" "0" "$(hb "$AP" list | grep '^ap-none-handoff ' | grep -c 'approval:')"
+cp "$SRC/hooks.sh" "$APB/scripts/hooks.sh"
+AP_BANNER="$(cd "$AP" && printf '{}' | bash "$APB/scripts/hooks.sh" \
+  --kind sessionstart --tool claude --project-dir "$AP" 2>&1 | awk '{ gsub(/\\n/, "\n"); print }')"
+chk_contains "the banner marks an approved row" "$(printf '%s\n' "$AP_BANNER" | grep 'ap-ver-handoff')" \
+  "APPROVAL: approve by alice (unverified)"
+chk "the banner leaves a row with no approval unmarked" "0" \
+  "$(printf '%s\n' "$AP_BANNER" | grep 'ap-none-handoff' | grep -c 'APPROVAL')"
 unset HANDOFF_HANDLE
