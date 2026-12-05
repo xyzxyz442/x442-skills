@@ -625,12 +625,15 @@ case "$KIND" in
     # Signed approvals (ADR 0031). Checking one runs ssh-keygen through the CLI, so the CLI is
     # resolved once per banner, here and never on the per-edit path; a doc without an `## Approval`
     # section costs nothing. No CLI means every approval reads as unverified, never as verified.
+    # The resolver names the CLI file itself, which need not be executable and, run outside the
+    # board's dispatcher, does not know its board: so it runs through bash with the board named.
+    # When no rung resolves, the board's own `handoff` (the dispatcher, or the CLI on an old board)
+    # is the last candidate.
     AP_CLI=""
     if command -v handoff_cli_resolve > /dev/null 2>&1; then
       AP_CLI="$(handoff_cli_resolve "$DIR" 2> /dev/null | cut -d' ' -f2-)"
-    elif [ -f "$DIR/handoff" ]; then
-      AP_CLI="$DIR/handoff"
     fi
+    [ -z "$AP_CLI" ] && [ -f "$DIR/handoff" ] && AP_CLI="$DIR/handoff"
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       id="$(basename "$f" .md)"
@@ -698,7 +701,8 @@ case "$KIND" in
         # The CLI takes the unprefixed id; a prefix-layout stem carries the section in front of it.
         ap_id="$id"
         [ "$LAYOUT" = "prefix" ] && [ -n "$GROUP" ] && ap_id="${id#"$GROUP"--}"
-        [ -n "$AP_CLI" ] && "$AP_CLI" verify-approval "$ap_id" > /dev/null 2>&1 && ap_state=verified
+        [ -n "$AP_CLI" ] && HANDOFF_BOARD_PATH="$DIR" bash "$AP_CLI" verify-approval "$ap_id" > /dev/null 2>&1 \
+          && ap_state=verified
         line="$line [APPROVAL: $ap_dec by $ap_by ($ap_state)]"
       fi
       if lock_live "$id" && [ -n "$(field session)" ] && [ "$(lock_session "$id")" = "$(field session)" ]; then

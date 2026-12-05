@@ -137,4 +137,39 @@ chk_contains "the banner marks an approved row" "$(printf '%s\n' "$AP_BANNER" | 
   "APPROVAL: approve by alice (unverified)"
 chk "the banner leaves a row with no approval unmarked" "0" \
   "$(printf '%s\n' "$AP_BANNER" | grep 'ap-none-handoff' | grep -c 'APPROVAL')"
+
+printf '\nverify-approval — hardware-key fixtures and user presence\n'
+# Made by harness/lib/approval-fixtures/make-fixtures.sh with a software security key (sk_sign.py):
+# real sk-ssh-ed25519 signatures that ssh-keygen verifies, one with the user-presence bit and one
+# without. The CLI has no test bypass for presence; only the authenticator is simulated.
+APFX="$HERE/../../../../../harness/lib/approval-fixtures"
+HW="$(mkboard)"
+HWB="$HW/.agents/handoff"
+cp "$APFX/signers" "$APFX"/fixture-*-handoff.md "$HWB/"
+OUT="$(hb "$HW" verify-approval fixture-touch)"
+RC=$?
+chk "a touched hardware-key approval exits zero" "0" "$RC"
+chk_contains "and is reported verified" "$OUT" "fixture-touch-handoff: approval verified — approve by fixture-touch"
+chk_contains "a hardware-key approval made without a touch fails" \
+  "$(hb "$HW" verify-approval fixture-notouch)" "approval unverified — no user presence"
+chk_contains "list shows a verified approval" \
+  "$(hb "$HW" list | grep '^fixture-touch-handoff ')" "approval: approve by fixture-touch (verified)"
+cp "$SRC/hooks.sh" "$HWB/scripts/hooks.sh"
+HW_BANNER="$(cd "$HW" && printf '{}' | bash "$HWB/scripts/hooks.sh" \
+  --kind sessionstart --tool claude --project-dir "$HW" 2>&1 | awk '{ gsub(/\\n/, "\n"); print }')"
+chk_contains "the banner shows a verified approval" "$(printf '%s\n' "$HW_BANNER" | grep 'fixture-touch-handoff')" \
+  "APPROVAL: approve by fixture-touch (verified)"
+# The resolver's vendored rung names scripts/handoff-cli: a file that need not be executable and
+# that, run outside the board's dispatcher, does not know its board. It outranks the board's own
+# `handoff`, so the banner must verify through it.
+cp "$SRC/handoff" "$HWB/scripts/handoff-cli"
+chmod -x "$HWB/scripts/handoff-cli"
+HW_VBANNER="$(cd "$HW" && printf '{}' | bash "$HWB/scripts/hooks.sh" \
+  --kind sessionstart --tool claude --project-dir "$HW" 2>&1 | awk '{ gsub(/\\n/, "\n"); print }')"
+chk_contains "the banner verifies through a vendored, non-executable CLI" \
+  "$(printf '%s\n' "$HW_VBANNER" | grep 'fixture-touch-handoff')" "APPROVAL: approve by fixture-touch (verified)"
+awk '{ print } /^## Decisions$/ { print ""; print "- a decision added after approval" }' \
+  "$HWB/fixture-touch-handoff.md" > "$HWB/t" && cat "$HWB/t" > "$HWB/fixture-touch-handoff.md"
+chk_contains "an edit to Decisions voids a hardware approval" \
+  "$(hb "$HW" verify-approval fixture-touch)" "approval unverified — changed since approval"
 unset HANDOFF_HANDLE
