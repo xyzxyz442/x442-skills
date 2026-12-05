@@ -658,5 +658,21 @@ chk "roll-up: a workflow without the step draws a warning" "warn" "$(vfind "$MC"
 "$INSTALLER" "$MC" --tools claude --primary none > /dev/null 2>&1
 chk "roll-up: a re-run restores the step" "pass" "$(vfind "$MC" board.mirror_workflow.rollup)"
 
+printf '\nthe signers file (ADR 0031)\n'
+SG="$(mkparentrepo)"
+"$INSTALLER" "$SG" --tools claude --primary none > /dev/null 2>&1
+chk "no signers file is reported, not warned" "pass" "$(vfind "$SG" board.signers.absent)"
+printf 'alice namespaces="handoff-approval" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample\n' > "$SG/.agents/handoff/signers"
+chk "a software key in signers is warned" "warn" "$(vfind "$SG" board.signers.keytype)"
+printf 'alice sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29texample\n' > "$SG/.agents/handoff/signers"
+chk "a key without the approval namespace is warned" "warn" "$(vfind "$SG" board.signers.namespace)"
+chk "and its hardware key type is not" "none" "$(vfind "$SG" board.signers.keytype)"
+{
+  printf '# enrolled by review\n\n'
+  printf 'alice namespaces="handoff-approval" sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29texample\n'
+} > "$SG/.agents/handoff/signers"
+chk "a hardware key with the namespace draws no key-type warning" "none" "$(vfind "$SG" board.signers.keytype)"
+chk "and no namespace warning" "none" "$(vfind "$SG" board.signers.namespace)"
+
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]

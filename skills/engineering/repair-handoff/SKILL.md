@@ -338,3 +338,7 @@ failed` and `handoff list` recovers.
 - **Ordering with the cross-repo sync.** If `register-cross-repo-handoff` ran after `setup-handoff`,
   the board moved out of this repo. Re-running the installer without `--handoff-dir` would scaffold
   a fresh empty board beside it — always resolve `$BOARD` from the wired hook command first.
+- **The signers file is reported, never repaired.** `board.signers.keytype` and
+  `board.signers.namespace` warn about a line in `signers` whose approvals can never verify (ADR
+  0031). That file names people's keys and changes only by a reviewed commit, so this skill never
+  edits it. Report the line and who it names, and leave the change to its owner.
