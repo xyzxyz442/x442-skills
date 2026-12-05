@@ -3346,6 +3346,16 @@ cmd_list() {
       rvw_h="$(meta "$f" reviewer)"
       extra="$extra  ⇤ review${rvw_h:+ → $rvw_h}"
     fi
+    # A signed approval (ADR 0031), shown and never enforced. Only a doc that carries the section
+    # pays for a check, which runs ssh-keygen and python3. A subshell, so nothing in it can end the
+    # listing.
+    if grep -q '^## Approval$' "$f"; then
+      local ap_dec ap_by ap_state=unverified
+      ap_dec="$(doc_section "$f" Approval | sed -n 's/^decision: //p' | head -1)"
+      ap_by="$(doc_section "$f" Approval | sed -n 's/^signer: //p' | head -1)"
+      (approval_check "$f" "$(meta "$f" id)") > /dev/null 2>&1 && ap_state=verified
+      extra="$extra  approval: $ap_dec by $ap_by ($ap_state)"
+    fi
     # A cross-board wait (ADR 0018): when blocked_on names a recognised "external — HOST/OWNER/
     # REPO#ID" reference and that board is cloned on this machine (via the developer's own `boards`
     # map), show its current status next to the entry — read-only, never fetched, never copied.
@@ -6042,9 +6052,16 @@ cmd_verify_approval() { # <id> -> one line on stdout; 0 only when the approval i
   local usage="usage: handoff verify-approval <id>"
   [ $# -eq 1 ] || die "$usage"
   case "$1" in --*) reject_unknown_flag "$1" ;; esac
-  local raw="$1" id f sec
+  local raw="$1" id f
   id="$(resolve_id "$raw")" || die "unusable id: '$raw' (needs at least one letter or digit)"
   f="$(doc_of "$id")" || no_such "$id"
+  approval_check "$f" "$id"
+}
+
+# The checks themselves, on a doc already found. `list` calls this with the doc's own frontmatter
+# id, so it never has to turn a section-prefixed file stem back into an id.
+approval_check() { # doc-path id -> one line on stdout; 0 only when the approval is verified
+  local f="$1" id="$2" sec
   unverified() {
     printf '%s: approval unverified — %s\n' "$id" "$1"
     return 1
