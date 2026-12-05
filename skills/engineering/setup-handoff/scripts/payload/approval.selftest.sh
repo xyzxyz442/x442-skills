@@ -79,6 +79,41 @@ chk "the activity log keeps both approvals" "2" "$(ap_count "$APR" 'signed by al
 chk_contains "close is not gated by an approval" \
   "$(hb "$AP" release ap-refuse --status done --verified-by "ran approval.selftest.sh, close case")" "ap-refuse-handoff → done, moved to archive/"
 
+printf '\napprove — what is signed is what stays on disk\n'
+# On a board with a remote, every write rewrites a home path to `~` (ADR 0020). Done after signing,
+# that rewrite broke the signature of the very approval it had just made.
+hb "$AP" new ap-home --title "Home path" > /dev/null
+hb "$AP" claim ap-home "drafting" > /dev/null
+APH="$(ap_doc ap-home)"
+awk -v l="see $HOME/proj/file for the reproduction" '{ print } /^## Context$/ { print ""; print l }' "$APH" > "$APK/h"
+cat "$APK/h" > "$APH"
+hb "$AP" approve ap-home --decision approve --note "notes in $HOME/work/x" > /dev/null
+chk_contains "a home path in the note or the ask does not break the signature" \
+  "$(hb "$AP" verify-approval ap-home)" "not a hardware key"
+
+# A signing key whose configured value merely looks like the scratch-file marker must never be
+# removed: approve deletes only a file it created.
+hb "$AP" new ap-keep --title "Key kept" > /dev/null
+hb "$AP" claim ap-keep "drafting" > /dev/null
+cp "$APK/alice" "$APK/victim"
+cp "$APK/alice.pub" "$APK/victim.pub"
+git -C "$AP" config user.signingkey "tmp:$APK/victim"
+hb "$AP" approve ap-keep --decision approve > /dev/null
+chk "a configured key that looks like a scratch file is never removed" "yes" "$([ -f "$APK/victim" ] && echo yes || echo no)"
+git -C "$AP" config user.signingkey "$APK/alice"
+
+# A `## Approval` line inside a fenced block is text, not the section: replacing the section must
+# not delete it, nor anything after it.
+hb "$AP" new ap-fence --title "Fenced heading" > /dev/null
+hb "$AP" claim ap-fence "drafting" > /dev/null
+APF="$(ap_doc ap-fence)"
+awk '{ print } /^## Context$/ { print ""; print "```text"; print "## Approval"; print "KEEP THIS LINE"; print "```" }' "$APF" > "$APK/f"
+cat "$APK/f" > "$APF"
+hb "$AP" approve ap-fence --decision approve > /dev/null
+hb "$AP" approve ap-fence --decision reject > /dev/null
+chk "a fenced heading in another section survives approve" "1" "$(ap_count "$APF" '^KEEP THIS LINE$')"
+chk "and approve keeps exactly one real section beside it" "2" "$(ap_count "$APF" '^## Approval$')"
+
 printf '\nverify-approval — signer, ask and key checks (ADR 0031)\n'
 # An ed25519 test key passes every check up to the key type, so a clean approval made with one
 # stops at "not a hardware key". Each earlier check is reached by breaking exactly one thing.
@@ -172,4 +207,12 @@ awk '{ print } /^## Decisions$/ { print ""; print "- a decision added after appr
   "$HWB/fixture-touch-handoff.md" > "$HWB/t" && cat "$HWB/t" > "$HWB/fixture-touch-handoff.md"
 chk_contains "an edit to Decisions voids a hardware approval" \
   "$(hb "$HW" verify-approval fixture-touch)" "approval unverified — changed since approval"
+
+# The presence parser runs in the project directory, at every session start. A module planted
+# there must not be imported in place of the standard library and fake a touch.
+HP="$(mkboard)"
+cp "$APFX/signers" "$APFX"/fixture-*-handoff.md "$HP/.agents/handoff/"
+printf 'import sys\nprint("sk 1")\nsys.exit(0)\n' > "$HP/base64.py"
+chk_contains "a module planted in the working directory cannot fake a touch" \
+  "$(hb "$HP" verify-approval fixture-notouch)" "approval unverified — no user presence"
 unset HANDOFF_HANDLE

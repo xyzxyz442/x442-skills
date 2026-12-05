@@ -24,7 +24,7 @@ keeps no roles (ADR 0011), and `reviewer` stays a pointer (ADR 0016).
   `handoff.local.json` is per-machine and authorises nothing. A signature made with a person's own
   key is none of these. It is the same across sessions, a session without the key cannot make it,
   and the list of keys is a committed file that changes by review.
-- **The agent runs on the approver's machine.** A key in an SSH agent that does not confirm each
+- **The agent runs on the signer's machine.** A key in an SSH agent that does not confirm each
   use can sign for the person without the person knowing. Only a presence factor closes that: a
   FIDO2 key that requires a touch to sign.
 - **`ssh-keygen -Y verify` does not check presence.** The `allowed_signers` format accepts only
@@ -97,10 +97,10 @@ keeps no roles (ADR 0011), and `reviewer` stays a pointer (ADR 0016).
   only", it compares the signer itself.
 - **A sidecar signature file beside the doc.** Rejected: every path that moves a doc moves one file.
 - **A pull-request approval on the code host.** Rejected as the approval record: the agent on the
-  approver's machine holds the approver's token and can approve as that person, and it needs the
+  person's machine holds that person's token and can approve as them, and it needs the
   network and a pull request for each decision. It stays the right gate for merging the change that
   a decision produces.
-- **Refuse a close by anyone but the approver.** Rejected by ADRs 0015 and 0016, for the reasons
+- **Refuse a close by anyone but the signer.** Rejected by ADRs 0015 and 0016, for the reasons
   they give, and this ADR does not reopen it.
 - **Change nothing.** This was the fallback. The approval then stays self-reported.
 
@@ -110,6 +110,16 @@ keeps no roles (ADR 0011), and `reviewer` stays a pointer (ADR 0016).
   person expects a touch for something else, such as a signed commit. The namespace stops a
   signature being reused across purposes, not this deception. Printing the decision and the hash
   before the touch is the only mitigation, and it is outside the board's control.
+- **A verified approval is only as trustworthy as the signers file it was checked against.**
+  `verify-approval` reads the file on disk. A session that can write it can enrol a key of its own,
+  and nothing in a signature tells a hardware key from a software one that sets the presence bit;
+  the test fixtures are made exactly that way. The control is the review the file gets on the
+  board's remote, such as branch protection or a code owner. A consumer that must not trust the
+  local checkout checks against the signers file from that protected branch.
+- **Verified means "this signer signed this ask", not "this is the signer's latest word".** The
+  signed `time` is never compared with anything. An earlier approval taken from git history and
+  put back over a later reject still verifies, because the ask did not change. Closing that needs a
+  counter or a ledger, which this design does not have.
 - A person without a hardware key can still approve. The approval shows as unverified, which is
   what every approval is today. Nobody is locked out.
 - `verify-approval` depends on OpenSSH 8.2 or later on the reading machine, for security-key
