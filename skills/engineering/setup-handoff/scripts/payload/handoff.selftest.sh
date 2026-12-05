@@ -4162,6 +4162,9 @@ chk_contains "a typo'd flag AFTER a valid one is refused too" \
 # runs out of WASM memory ("memory access out of bounds"), so new sections go there, not here.
 # shellcheck disable=SC1091
 . "$HERE/release.selftest.sh"
+# Signed approvals (ADR 0031), in their own file for the same reason.
+# shellcheck disable=SC1091
+. "$HERE/approval.selftest.sh"
 
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]
