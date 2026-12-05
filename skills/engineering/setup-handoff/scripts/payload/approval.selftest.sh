@@ -78,4 +78,50 @@ chk "the new decision replaces the old one" "1" "$(ap_count "$APR" '^decision: r
 chk "the activity log keeps both approvals" "2" "$(ap_count "$APR" 'signed by alice')"
 chk_contains "close is not gated by an approval" \
   "$(hb "$AP" release ap-refuse --status done --verified-by "ran approval.selftest.sh, close case")" "ap-refuse-handoff → done, moved to archive/"
+
+printf '\nverify-approval — signer, ask and key checks (ADR 0031)\n'
+# An ed25519 test key passes every check up to the key type, so a clean approval made with one
+# stops at "not a hardware key". Each earlier check is reached by breaking exactly one thing.
+ap_approved() { # id -> a claimed doc approved by alice
+  hb "$AP" new "$1" --title "Verify $1" > /dev/null
+  hb "$AP" claim "$1" "drafting" > /dev/null
+  hb "$AP" approve "$1" --decision approve --note "fine" > /dev/null
+}
+ap_approved ap-ver
+OUT="$(hb "$AP" verify-approval ap-ver)"
+RC=$?
+chk "an approval that is not hardware-signed exits non-zero" "1" "$RC"
+chk_contains "a clean ed25519 approval stops at the key type" "$OUT" "ap-ver-handoff: approval unverified — not a hardware key"
+
+hb "$AP" checkpoint ap-ver "moved on to the next step" > /dev/null
+chk_contains "an edit outside the ask does not void it" "$(hb "$AP" verify-approval ap-ver)" "not a hardware key"
+
+ap_approved ap-changed
+insert_into_verify "$(ap_doc ap-changed)" "one more check, added after approval"
+chk_contains "a changed ask fails" "$(hb "$AP" verify-approval ap-changed)" "approval unverified — changed since approval"
+
+ap_approved ap-mallory
+sed 's/^signer: alice$/signer: mallory/' "$(ap_doc ap-mallory)" > "$APK/m" && cat "$APK/m" > "$(ap_doc ap-mallory)"
+chk_contains "an unlisted signer fails and is named" "$(hb "$AP" verify-approval ap-mallory)" \
+  "signature does not verify for signer 'mallory' in signers"
+
+hb "$AP" new ap-copy --title "Copy target" > /dev/null
+# A new doc has no Activity yet, so the copied section simply goes at the end.
+{
+  printf '\n'
+  awk '/^## Approval$/ { on = 1 } on && /^## / && $0 != "## Approval" { on = 0 } on { print }' "$(ap_doc ap-ver)"
+} >> "$(ap_doc ap-copy)"
+chk_contains "an approval copied into another doc fails" "$(hb "$AP" verify-approval ap-copy)" \
+  "approval is for ap-ver-handoff, not ap-copy-handoff"
+
+hb "$AP" new ap-none --title "Never approved" > /dev/null
+chk_contains "a doc with no approval says so" "$(hb "$AP" verify-approval ap-none)" "approval unverified — no approval section"
+
+ap_approved ap-arch
+hb "$AP" release ap-arch --status done --verified-by "ran approval.selftest.sh, archive case" > /dev/null
+chk_contains "an archived approval is still verified" "$(hb "$AP" verify-approval ap-arch)" "not a hardware key"
+
+mv "$APB/signers" "$APK/signers.aside"
+chk_contains "no signers file is named as the cause" "$(hb "$AP" verify-approval ap-ver)" "approval unverified — no signers file at"
+mv "$APK/signers.aside" "$APB/signers"
 unset HANDOFF_HANDLE
