@@ -103,12 +103,12 @@ check_payload_version() { # installed-version skill-name   (caller reads the sta
   fi
 }
 
-is_json() { python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
+is_json() { python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
 # VS Code reads its .vscode/*.json files as JSONC: `//` and `/* */` comments and trailing commas
 # are legal there, and a repo's own extensions.json often carries them. Strict JSON failed those
 # files as invalid. Comments are stripped outside strings only, so a URL's `//` survives.
 is_jsonc() {
-  python3 - "$1" 2> /dev/null << 'PY'
+  python3 -I - "$1" 2> /dev/null << 'PY'
 import json, re, sys
 src = open(sys.argv[1]).read()
 out, i, n = [], 0, len(src)
@@ -188,7 +188,7 @@ check_payload_version \
 section "2. Declared tooling in package.json"
 if [ -f package.json ] && is_json package.json; then
   ok package_json.valid "package.json is valid JSON"
-  python3 - << 'PY' 2> /dev/null
+  python3 -I - << 'PY' 2> /dev/null
 import json,sys
 d=json.load(open("package.json"))
 dev=d.get("devDependencies",{})
@@ -221,7 +221,7 @@ fi
 section "3. Staged-file lint/format (lint-staged)"
 LS=0
 if [ -f package.json ] && is_json package.json; then
-  python3 -c "import json,sys; sys.exit(0 if 'lint-staged' in json.load(open('package.json')) else 1)" 2> /dev/null && {
+  python3 -I -c "import json,sys; sys.exit(0 if 'lint-staged' in json.load(open('package.json')) else 1)" 2> /dev/null && {
     ok lintstaged.config "lint-staged config found (package.json key)"
     LS=1
   }
@@ -390,7 +390,7 @@ if [ -f ProjectSettings/ProjectVersion.txt ] && [ -d Assets ]; then
     warn unity.git "not a git work tree — Unity ignore and attribute checks skipped"
   fi
   if [ -f Packages/manifest.json ]; then
-    if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(1 if {'devDependencies','scripts','lint-staged'} & set(d) else 0)" Packages/manifest.json 2> /dev/null; then
+    if python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(1 if {'devDependencies','scripts','lint-staged'} & set(d) else 0)" Packages/manifest.json 2> /dev/null; then
       ok unity.manifest "Packages/manifest.json carries no npm keys"
     else
       bad unity.manifest "Packages/manifest.json has npm keys (devDependencies, scripts or lint-staged) or does not parse — it is Unity's package manifest; move them to the root package.json"
@@ -497,7 +497,7 @@ fi
 # when none does, 3 when the config is in a format section 3 accepts but this cannot read (YAML,
 # JavaScript) or is unparsable — coverage is then unknown, not absent.
 lintstaged_covers() { # sample-path
-  python3 - "$1" << 'PY' 2> /dev/null
+  python3 -I - "$1" << 'PY' 2> /dev/null
 import fnmatch, json, os, re, sys
 sample = sys.argv[1]
 OTHER = (".lintstagedrc.yaml", ".lintstagedrc.yml", ".lintstagedrc.js", ".lintstagedrc.cjs",
@@ -655,7 +655,7 @@ if [ -f .release-it.json ]; then
   # all. An extension-less "CHANGELOG" renders as plain text on GitHub and slips past every
   # markdown-keyed tool (prettier infers no parser for it, so .prettierignore's CHANGELOG.md entry
   # never applies). Warn rather than fail: the path is the repo's to choose.
-  INFILE=$(python3 -c "
+  INFILE=$(python3 -I -c "
 import json,sys
 p=json.load(open('.release-it.json')).get('plugins',{}).get('@release-it/conventional-changelog',{})
 print(p.get('infile','') if isinstance(p,dict) else '')" 2> /dev/null)
@@ -672,7 +672,7 @@ fi
 # or has not re-run the skill. Advisory only — keeping it is a legitimate choice.
 LEGACY=""
 if [ -f package.json ]; then
-  LEGACY=$(python3 -c "
+  LEGACY=$(python3 -I -c "
 import json,re
 p=json.load(open('package.json'))
 deps={**p.get('dependencies',{}),**p.get('devDependencies',{})}
@@ -695,7 +695,7 @@ echo "Summary: $P passed, $W warnings, $F failed"
 
 if [ "$JSON" = 1 ]; then
   exec 1>&3
-  python3 - "$FINDINGS" "$ROOT" "$P" "$W" "$F" << 'PY'
+  python3 -I - "$FINDINGS" "$ROOT" "$P" "$W" "$F" << 'PY'
 import json, sys
 
 path, root, npass, nwarn, nfail = sys.argv[1:6]

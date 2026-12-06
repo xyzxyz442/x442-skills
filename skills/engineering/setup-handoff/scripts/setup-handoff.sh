@@ -113,7 +113,7 @@ setup_board_visibility() { # remote-url -> public|private|unknown
     return 0
   }
   vis="$(printf '{"repo": "%s"}' "$repo" | bash "$adapter" visibility 2> /dev/null \
-    | python3 -c 'import json, sys
+    | python3 -I -c 'import json, sys
 try: print(str(json.load(sys.stdin).get("visibility", "")).lower())
 except Exception: print("")' 2> /dev/null)"
   case "$vis" in
@@ -205,7 +205,7 @@ read_payload_stamp() { # file-holding-"setup-handoff N" -> integer or empty
 board_payload_version() { # board-dir -> integer or empty
   local b="$1" v=""
   if [ -f "$b/handoff.json" ] && command -v python3 > /dev/null 2>&1; then
-    v="$(python3 -c 'import json, sys
+    v="$(python3 -I -c 'import json, sys
 try:
     d = json.load(open(sys.argv[1]))
 except Exception:
@@ -304,7 +304,7 @@ write_board_config() { # dest topology repo_name
   TOPO="$topo" RN="$rn" GRPS="$GROUP_LIST" GRPS_SET="$GROUP_LIST_SET" LAY="$LAYOUT" LAY_SET="$LAYOUT_SET" ALLOW="$ALLOW_VERIFY" \
     PAYLOAD_VERSION="$(cat "$SKILL_DIR/scripts/payload.version" 2> /dev/null | head -1)" \
     SCHEMA_VERSION="$(sed -n 's/^SCHEMA_VERSION=//p' "$PAYLOAD/handoff" | head -1)" \
-    python3 - "$dest" << 'PY'
+    python3 -I - "$dest" << 'PY'
 import json, os, sys
 
 dest = sys.argv[1]
@@ -613,7 +613,7 @@ supersede_legacy() { # path reason
 migrate_legacy_shell_config() { # board-dir
   if [ -f "$1/config" ] && [ ! -f "$1/handoff.json" ] && [ ! -f "$1/config.json" ]; then
     echo "Migrating legacy shell config -> handoff.json in $1"
-    python3 - "$1/config" "$1/handoff.json" << 'PY'
+    python3 -I - "$1/config" "$1/handoff.json" << 'PY'
 import json, sys
 MAP = {"TOPOLOGY": "topology", "REPO_NAME": "repoName", "HANDOFF_GROUPS": "groups",
        "HANDOFF_GROUP_LAYOUT": "groupLayout", "HANDOFF_TTL_HOURS": "ttlHours",
@@ -776,7 +776,7 @@ install_mirror_workflow() { # board-dir
   # Sections, and the tracker, read from the board's own committed config — never guessed, and never
   # taken from flags, so the file cannot claim a section the board does not host.
   sections="$(
-    python3 - "$b/handoff.json" << 'PY'
+    python3 -I - "$b/handoff.json" << 'PY'
 import json, sys
 try:
     cfg = json.load(open(sys.argv[1]))
@@ -792,7 +792,7 @@ PY
   # workflow itself needs no list — `./handoff mirror` walks the trackers on its own — but the token
   # decision below does: a job may only rely on GITHUB_TOKEN when every tracker is this repository.
   tracker="$(
-    python3 - "$b/handoff.json" << 'PY'
+    python3 -I - "$b/handoff.json" << 'PY'
 import json, sys
 try:
     cfg = json.load(open(sys.argv[1]))
@@ -820,13 +820,13 @@ PY
     token_expr='${{ secrets.HANDOFF_TRACKER_TOKEN }}'
     token_note="The tracker(s) — $tracker — are not only this workflow's own repository, so set a repository secret named HANDOFF_TRACKER_TOKEN with issues:write on each of them. Only the name appears here."
   fi
-  rel="$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]) or ".")' "$(cd "$b" && pwd -P)" "$(cd "$top" && pwd -P)")"
+  rel="$(python3 -I -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]) or ".")' "$(cd "$b" && pwd -P)" "$(cd "$top" && pwd -P)")"
   dest="$top/.github/workflows/handoff-mirror.yml"
   mkdir -p "$(dirname "$dest")"
   tmp="$(mktemp)" || die "mktemp failed"
   # Substitution by python, not sed: the token expression contains ${{ }} and the note contains
   # arbitrary text, both of which sed would happily mangle into something that still parses as YAML.
-  python3 - "$ASSETS/mirror-workflow.yml" "$tmp" "$branch" "$sections" "$rel" "$token_expr" "$token_note" << 'PY'
+  python3 -I - "$ASSETS/mirror-workflow.yml" "$tmp" "$branch" "$sections" "$rel" "$token_expr" "$token_note" << 'PY'
 import io, sys
 src, dst, branch, sections, rel, token_expr, token_note = sys.argv[1:8]
 t = io.open(src, encoding="utf-8").read()
@@ -921,7 +921,7 @@ if [ -n "$LOCAL_BOARD" ]; then
   # before writing. A warning, not a refusal: taking one checkout off the team board can be meant.
   _team=""
   if [ -f "$REPO/.agents/handoff.json" ]; then
-    _team="$(python3 -c 'import json, sys
+    _team="$(python3 -I -c 'import json, sys
 try:
     d = json.load(open(sys.argv[1]))
 except Exception:
@@ -951,7 +951,7 @@ sys.stdout.write(v if isinstance(v, str) else "")' "$REPO/.agents/handoff.json")
       echo "  in .agents/handoff.local.json, \"boards\": { \"${_lb_remote:-<its host/owner/repo>}\": \"$_lb_abs\" } (ADR 0022)."
     fi
   fi
-  python3 -c 'import json, os, sys
+  python3 -I -c 'import json, os, sys
 path, board, group = sys.argv[1], sys.argv[2], sys.argv[3]
 cfg = {}
 if os.path.isfile(path):
@@ -990,7 +990,7 @@ if [ "$TOPOLOGY" = "cross-repo" ]; then
   case "$BOARD_ARG" in /*) ;; *) BOARD_ARG="$(cd "$REPO/$BOARD_ARG" 2> /dev/null && pwd || echo "$REPO/$BOARD_ARG")" ;; esac
   HDEST="$BOARD_ARG"
   # path recorded in tool configs, relative to the repo when possible
-  HDPATH="$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$HDEST" "$REPO" 2> /dev/null || echo "$HDEST")"
+  HDPATH="$(python3 -I -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$HDEST" "$REPO" 2> /dev/null || echo "$HDEST")"
 else
   # single-repo (repo-level board). Location is configurable via --handoff-dir, but must live
   # INSIDE the repo (a shared parent dir is what --topology cross-repo is for).
@@ -1168,7 +1168,7 @@ render_and_merge() { # $1 = tool  $2 = is_primary(1|0)
   local repo_id=""
   if [ "$TOPOLOGY" = "cross-repo" ]; then
     repo_id="$REPO_ID"
-    [ -n "$repo_id" ] || repo_id="$(python3 -c 'import json,sys
+    [ -n "$repo_id" ] || repo_id="$(python3 -I -c 'import json,sys
 for p in sys.argv[1:]:
     try: d = json.load(open(p))
     except Exception: continue
@@ -1260,7 +1260,7 @@ fi
 # Record the choice where the verifier can read it, so a deliberately absent routing block is not
 # reported as a broken install. Written on EVERY run, true or false: a stale `true` left behind by
 # one run with the flag would keep excusing a genuinely missing block on every run without it.
-python3 - "$REPO/.agents/handoff.json" "$LOCAL_WIRING" << 'PYEOF'
+python3 -I - "$REPO/.agents/handoff.json" "$LOCAL_WIRING" << 'PYEOF'
 import json, os, sys
 
 path, local = sys.argv[1], sys.argv[2] == "1"

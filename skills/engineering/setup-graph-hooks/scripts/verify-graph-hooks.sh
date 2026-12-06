@@ -116,15 +116,15 @@ check_payload_version() { # installed-version skill-name   (caller reads the sta
 # Two shapes, two names. They used to share the name `is_json` across the verify scripts with
 # different argument meanings (a file path in some, a JSON string in others) — one copy-paste away
 # from a check that silently always passes.
-is_json() { python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
-is_json_str() { printf '%s' "$1" | python3 -c "import json,sys; json.load(sys.stdin)" 2> /dev/null; }
+is_json() { python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
+is_json_str() { printf '%s' "$1" | python3 -I -c "import json,sys; json.load(sys.stdin)" 2> /dev/null; }
 
 # Semantic search is an opt-in tier, so ZERO embeddings is a healthy state, not a defect:
 # CRG's semantic_search() falls back to keyword search over node names. Only a half-finished
 # embed, or vectors the hooks can no longer refresh, deserve a warning.
 check_embeddings() {
   read -r EMB NODES NPROV EPROV EDETAIL <<< "$(
-    python3 - << 'PY' 2> /dev/null
+    python3 -I - << 'PY' 2> /dev/null
 import sqlite3
 
 
@@ -499,7 +499,7 @@ echo "Summary: $P passed, $W warnings, $F failed"
 
 if [ "$JSON" = 1 ]; then
   exec 1>&3
-  python3 - "$FINDINGS" "$ROOT" "$P" "$W" "$F" << 'PY'
+  python3 -I - "$FINDINGS" "$ROOT" "$P" "$W" "$F" << 'PY'
 import json, sys
 
 path, root, npass, nwarn, nfail = sys.argv[1:6]

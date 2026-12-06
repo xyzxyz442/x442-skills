@@ -1,0 +1,31 @@
+name: python-isolated
+
+# Every python3 one-liner in shipped shell runs with -I. Without it, `python3 -c` and `python3 -`
+# put the working directory first on sys.path, so a module planted in a project directory
+# replaces the real one inside a hook. The pre-commit hook catches a violation locally; this
+# catches it when the hook was bypassed or never installed.
+#
+# Rule: AGENTS.md, House rules. Gate: scripts/verify-python-isolated.sh.
+
+# Main only: branch work is verified locally before the merge with `pnpm run ci` and
+# `pnpm run ci:linux`, which run these same steps through scripts/ci.sh. A manual run is
+# still possible from the Actions tab.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-python-isolated:
+    name: python one-liners run isolated
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Verify every python3 one-liner carries -I
+        run: scripts/ci.sh python-isolated

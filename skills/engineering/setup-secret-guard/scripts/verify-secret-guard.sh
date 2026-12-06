@@ -233,7 +233,7 @@ section "## 3. read-path guard fires"
 GUARD="${HOME_DIR}/scripts/secret-file-guard.py"
 if [ -f "$GUARD" ]; then
   probe() { # probe <json-payload> -> allow|ask|deny
-    printf '%s' "$1" | python3 "$GUARD" 2> /dev/null | python3 -c '
+    printf '%s' "$1" | python3 "$GUARD" 2> /dev/null | python3 -I -c '
 import json, sys
 raw = sys.stdin.read().strip()
 if not raw:
@@ -256,7 +256,7 @@ print(o.get("permissionDecision", "allow"))' 2> /dev/null || echo allow
     # Built with a real JSON encoder, not printf. A probe command containing a quote used to
     # produce malformed JSON, the guard bailed out of parsing it and returned allow, and the
     # probe passed without exercising anything -- a test that cannot fail is worse than none.
-    python3 -c 'import json, sys
+    python3 -I -c 'import json, sys
 print(json.dumps({"tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$1"
   }
 
@@ -273,7 +273,7 @@ print(json.dumps({"tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))
   # plain read into a broken command -- worse than allowing or denying it.
   printf 'SERVICE=billing\nDB_PASSWORD=not-a-real-password-000\n' > "${TMP}/probe${DOTENV}"
   PL="$(payload_for "cat ${TMP}/probe${DOTENV}")"
-  REWRITE="$(printf '%s' "$PL" | python3 "$GUARD" 2> /dev/null | python3 -c '
+  REWRITE="$(printf '%s' "$PL" | python3 "$GUARD" 2> /dev/null | python3 -I -c '
 import json, sys
 raw = sys.stdin.read().strip()
 if not raw:
@@ -316,7 +316,7 @@ print(u.get("command", ""))' 2> /dev/null || true)"
   # CONTENT holds a credential -- invisible to a filename deny rule -- must prompt. A clean
   # one must not, or every config read becomes a prompt people learn to dismiss.
   read_payload_for() { # read_payload_for <path> -> a Read-tool PreToolUse envelope
-    python3 -c 'import json, sys
+    python3 -I -c 'import json, sys
 print(json.dumps({"tool_name": "Read", "tool_input": {"file_path": sys.argv[1]}}))' "$1"
   }
   D="$(probe "$(read_payload_for "${TMP}/values.yaml")")"
@@ -398,7 +398,7 @@ printf '%s\n' '{"spec":{"source":{"targetRevision":"main","helm":{"values":"app:
 STUB
   chmod +x "${TMP}/stubbin/argocd"
   PL="$(payload_for "argocd app get acme-api -o json | jq -c .spec.source")"
-  REWRITE="$(printf '%s' "$PL" | python3 "$GUARD" 2> /dev/null | python3 -c '
+  REWRITE="$(printf '%s' "$PL" | python3 "$GUARD" 2> /dev/null | python3 -I -c '
 import json, sys
 raw = sys.stdin.read().strip()
 d = json.loads(raw) if raw else {}
@@ -436,7 +436,7 @@ print((d.get("hookSpecificOutput", {}).get("updatedInput") or {}).get("command",
   # Read updatedInput itself: an ask's reason also names redact-view, so a grep of the whole
   # hook output passes whether or not the routing survived.
   if printf '%s' "$(payload_for "helm template acme ./chart -f values-uat.yaml | yq .kind")" \
-    | python3 "$GUARD" 2> /dev/null | python3 -c '
+    | python3 "$GUARD" 2> /dev/null | python3 -I -c '
 import json, sys
 raw = sys.stdin.read().strip()
 u = (json.loads(raw).get("hookSpecificOutput", {}).get("updatedInput") or {}) if raw else {}
@@ -588,9 +588,9 @@ fi
 section "## 4. wiring"
 SETTINGS="${HOME_DIR}/settings.json"
 if [ -f "$SETTINGS" ]; then
-  if python3 -c "import json,sys; json.load(open('$SETTINGS'))" 2> /dev/null; then
+  if python3 -I -c "import json,sys; json.load(open('$SETTINGS'))" 2> /dev/null; then
     ok "wiring.json_valid" "settings.json is valid JSON"
-    HOOKED="$(python3 -c "
+    HOOKED="$(python3 -I -c "
 import json
 d = json.load(open('$SETTINGS'))
 print(sum(1 for g in d.get('hooks', {}).get('PreToolUse', [])
@@ -604,7 +604,7 @@ print(sum(1 for g in d.get('hooks', {}).get('PreToolUse', [])
       warn "wiring.hook.duplicated" "the guard is wired ${HOOKED} times — it will run more than once per call"
     fi
     if [ "$HOOKED" != "0" ]; then
-      MATCHES_READ="$(python3 -c "
+      MATCHES_READ="$(python3 -I -c "
 import json
 d = json.load(open('$SETTINGS'))
 ms = [g.get('matcher', '') for g in d.get('hooks', {}).get('PreToolUse', [])
@@ -616,7 +616,7 @@ print('yes' if ms and all('Read' in m.split('|') for m in ms) else 'no')" 2> /de
         warn "wiring.hook_matcher.stale" "the guard's matcher does not cover Read — a Helm values file opens raw; re-run setup-secret-guard.sh"
       fi
     fi
-    DENY="$(python3 -c "
+    DENY="$(python3 -I -c "
 import json
 d = json.load(open('$SETTINGS'))
 print(len(d.get('permissions', {}).get('deny', [])))" 2> /dev/null || echo 0)"
@@ -625,7 +625,7 @@ print(len(d.get('permissions', {}).get('deny', [])))" 2> /dev/null || echo 0)"
     else
       bad "wiring.deny" "no deny rules — Read and Edit are unguarded"
     fi
-    DUPES="$(python3 -c "
+    DUPES="$(python3 -I -c "
 import json
 d = json.load(open('$SETTINGS'))
 r = d.get('permissions', {}).get('deny', [])
@@ -675,7 +675,7 @@ fi
 # ---------------------------------------------------------------------------------- output
 
 if [ "$JSON" -eq 1 ]; then
-  python3 - "$FINDINGS" << 'PY'
+  python3 -I - "$FINDINGS" << 'PY'
 import json, sys
 out = []
 with open(sys.argv[1], encoding="utf-8") as fh:

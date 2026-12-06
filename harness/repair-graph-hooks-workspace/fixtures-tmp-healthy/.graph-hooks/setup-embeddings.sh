@@ -137,22 +137,22 @@ endpoint_models() { # $1=base  $2=flavor  -> embedding-capable model names, one 
   case "$2" in
     ollama)
       names=$(curl -sf --max-time 2 "$1/api/tags" 2> /dev/null \
-        | python3 -c 'import json,sys; [print(m["name"]) for m in json.load(sys.stdin).get("models",[])]' 2> /dev/null)
+        | python3 -I -c 'import json,sys; [print(m["name"]) for m in json.load(sys.stdin).get("models",[])]' 2> /dev/null)
       [ -z "$names" ] && return 0
       for n in $names; do
         caps=$(curl -sf --max-time 5 "$1/api/show" \
           -H 'Content-Type: application/json' -d "{\"model\":\"$n\"}" 2> /dev/null \
-          | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin).get("capabilities") or []))' 2> /dev/null)
+          | python3 -I -c 'import json,sys; print(",".join(json.load(sys.stdin).get("capabilities") or []))' 2> /dev/null)
         case ",$caps," in *,embedding,*) printf '%s\n' "$n" ;; esac
       done
       ;;
     lmstudio)
       curl -sf --max-time 3 "$1/api/v0/models" 2> /dev/null \
-        | python3 -c 'import json,sys; [print(m["id"]) for m in json.load(sys.stdin).get("data",[]) if m.get("type")=="embeddings"]' 2> /dev/null
+        | python3 -I -c 'import json,sys; [print(m["id"]) for m in json.load(sys.stdin).get("data",[]) if m.get("type")=="embeddings"]' 2> /dev/null
       ;;
     *)
       curl -sf --max-time 3 "$1/v1/models" 2> /dev/null \
-        | python3 -c 'import json,sys; [print(m["id"]) for m in json.load(sys.stdin).get("data",[])]' 2> /dev/null
+        | python3 -I -c 'import json,sys; [print(m["id"]) for m in json.load(sys.stdin).get("data",[])]' 2> /dev/null
       ;;
   esac
 }
@@ -262,7 +262,7 @@ sync_mcp_env() {
     echo "      otherwise it reads keyword mode."
     return 0
   fi
-  python3 - "$base/v1" "$model" "$key" << 'PY'
+  python3 -I - "$base/v1" "$model" "$key" << 'PY'
 import json, os, sys
 base, model, key = sys.argv[1], sys.argv[2], sys.argv[3]
 # The same server, described by two schemas: .mcp.json nests it under "mcpServers", VS Code's
@@ -303,7 +303,7 @@ PY
 # The local provider needs no env anywhere: CRG's default provider IS local, so the MCP server
 # picks the vectors up with no extra wiring. Strip any Ollama env we previously injected.
 unsync_mcp_env() {
-  python3 - << 'PY'
+  python3 -I - << 'PY'
 import json, os
 for path, top in ((".mcp.json", "mcpServers"), (".vscode/mcp.json", "servers")):
     if not os.path.exists(path):
@@ -345,7 +345,7 @@ PY
 # migrating between embedders is ours to do.
 purge_foreign_vectors() { # $1=provider  $2=model — drop vectors no longer comparable with these
   [ -f .code-review-graph/graph.db ] || return 0
-  python3 - "$1" "$2" << 'PY'
+  python3 -I - "$1" "$2" << 'PY'
 import sqlite3, sys
 
 want = "%s:%s" % (sys.argv[1], sys.argv[2])

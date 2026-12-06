@@ -102,7 +102,7 @@ decide() { # decide <deny|ask> <reason>
     fi
     exit 0
   fi
-  python3 - "$TOOL" "$1" "$msg" << 'PY'
+  python3 -I - "$TOOL" "$1" "$msg" << 'PY'
 import json, sys
 tool, decision, msg = sys.argv[1], sys.argv[2], sys.argv[3]
 if tool == "gemini":
@@ -180,7 +180,7 @@ END {
 }
 '
 if [ "$HAVE_PY" -eq 1 ]; then
-  FIELDS="$(printf '%s' "$PAYLOAD" | python3 -c "$EXTRACT" 2> /dev/null || true)"
+  FIELDS="$(printf '%s' "$PAYLOAD" | python3 -I -c "$EXTRACT" 2> /dev/null || true)"
   TOOL_NAME="$(printf '%s\n' "$FIELDS" | sed -n 1p)"
   CMD="$(printf '%s\n' "$FIELDS" | sed -n 2p)"
   FILE_PATH="$(printf '%s\n' "$FIELDS" | sed -n 3p)"

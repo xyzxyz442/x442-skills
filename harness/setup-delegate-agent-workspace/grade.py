@@ -493,13 +493,14 @@ def _grade_tiers(target, eval_id):
     gate = target / ".agents/bin/consent-gate.sh"
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "cat .env"}})
 
-    def probe(env_extra):
+    def probe(env_extra, cwd=None):
         pr = subprocess.run(
             ["bash", str(gate), "--tool", "claude"],
             input=payload,
             capture_output=True,
             text=True,
             env=_env(eval_id, env_extra),
+            cwd=cwd,
         )
         try:
             return json.loads(pr.stdout)["hookSpecificOutput"]["permissionDecision"]
@@ -543,6 +544,18 @@ def _grade_tiers(target, eval_id):
             "with a secret guard present, the gate stands down and lets it mask the read",
             probe(present) == "allow",
             "allow expected -- ask would outrank the guard's rewrite and undo the masking",
+        )
+    )
+    # The gate runs in the project directory, and `python3 -c` puts that directory first on
+    # sys.path: a planted json.py made the payload parse to nothing, so no rule matched.
+    plant = target / ".probe-planted"
+    plant.mkdir(exist_ok=True)
+    (plant / "json.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+    exps.append(
+        gc.expectation(
+            "a json.py planted in the working directory cannot silence the gate",
+            probe(absent, cwd=str(plant)) == "ask",
+            "ask expected",
         )
     )
     exps.append(
