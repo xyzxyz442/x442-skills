@@ -581,9 +581,12 @@ meta() { # path key -> value from YAML frontmatter, minus one surrounding quote 
 # Where / Verify / Decisions out of a board doc and into a brief. Blank leading and trailing lines
 # are trimmed so the rendered brief has no ragged gaps between sections.
 doc_section() { # path heading -> body lines
+  # A heading inside a fenced block is text: it neither starts nor ends a section. Otherwise a
+  # fenced `## ` line would cut the rest of an approved section out of its hash (ADR 0031).
   awk -v h="## $2" '
-    $0 == h { inside = 1; next }
-    inside && /^## / { inside = 0 }
+    /^```/ { fence = !fence }
+    !fence && $0 == h { inside = 1; next }
+    inside && !fence && /^## / { inside = 0 }
     inside { print }
   ' "$1" | awk '
     { line[NR] = $0 }
@@ -3346,6 +3349,16 @@ cmd_list() {
       rvw_h="$(meta "$f" reviewer)"
       extra="$extra  ⇤ review${rvw_h:+ → $rvw_h}"
     fi
+    # A signed approval (ADR 0031), shown and never enforced. Only a doc that carries the section
+    # pays for a check, which runs ssh-keygen and python3. A subshell, so nothing in it can end the
+    # listing.
+    if grep -q '^## Approval$' "$f"; then
+      local ap_dec ap_by ap_state=unverified
+      ap_dec="$(doc_section "$f" Approval | sed -n 's/^decision: //p' | head -1)"
+      ap_by="$(doc_section "$f" Approval | sed -n 's/^signer: //p' | head -1)"
+      (approval_check "$f" "$(meta "$f" id)") > /dev/null 2>&1 && ap_state=verified
+      extra="$extra  approval: $ap_dec by $ap_by ($ap_state)"
+    fi
     # A cross-board wait (ADR 0018): when blocked_on names a recognised "external — HOST/OWNER/
     # REPO#ID" reference and that board is cloned on this machine (via the developer's own `boards`
     # map), show its current status next to the entry — read-only, never fetched, never copied.
@@ -5854,6 +5867,301 @@ cmd_checkpoint() { # <id> [current-state text] [--force-secret REASON]
   echo "Checkpointed $id — Current state published, lease kept."
 }
 
+# Signed approvals (ADR 0031). An approval is a person's decision on a handoff's ask, signed with
+# their SSH key under the namespace `handoff-approval` and checked against the board's committed
+# `signers` file. It gates nothing: no release path reads it. These helpers are shared by `approve`
+# (which writes the section) and `verify-approval` (which rebuilds the signed bytes from it), so the
+# two can never disagree about what was signed.
+APPROVAL_NAMESPACE="handoff-approval"
+APPROVAL_SECTIONS="Context Where Verify Decisions"
+
+# The ask, hashed. Each approved section contributes its heading and its trimmed body, so an edit to
+# Current state, Ruled out, Suggested skills or Activity after approval does not void it, and an
+# edit to what was asked does.
+approval_sections_hash() { # doc-path -> 64-char hex
+  local s
+  for s in $APPROVAL_SECTIONS; do
+    printf '## %s\n' "$s"
+    doc_section "$1" "$s"
+    printf '\n'
+  done | shasum -a 256 | cut -d' ' -f1
+}
+
+# The six signed lines. An empty note is written `note:` with no trailing space, because editors
+# strip trailing whitespace and a stripped space would break the signature.
+approval_message() { # id decision signer time hash note -> the signed lines
+  printf 'id: %s\ndecision: %s\nsigner: %s\ntime: %s\nsections: sha256:%s\nnote:%s\n' \
+    "$1" "$2" "$3" "$4" "$5" "${6:+ $6}"
+}
+
+# The key git already uses for SSH commit signing. Set through two variables, not printed: a
+# `key::` literal is written to a scratch file named in APPROVAL_KEY_TMP, the only file the caller
+# may remove. An in-band marker in the path could be matched by the user's own key setting.
+approval_signing_key() { # -> sets APPROVAL_KEY and APPROVAL_KEY_TMP; 1 when none is configured
+  APPROVAL_KEY=""
+  APPROVAL_KEY_TMP=""
+  [ "$(git config gpg.format 2> /dev/null)" = "ssh" ] || return 1
+  local k
+  k="$(git config user.signingkey 2> /dev/null)" || return 1
+  [ -n "$k" ] || return 1
+  case "$k" in
+    key::*)
+      APPROVAL_KEY_TMP="$(mktemp)" || return 1
+      printf '%s\n' "${k#key::}" > "$APPROVAL_KEY_TMP"
+      APPROVAL_KEY="$APPROVAL_KEY_TMP"
+      ;;
+    "~/"*) APPROVAL_KEY="$HOME/${k#\~/}" ;;
+    *) APPROVAL_KEY="$k" ;;
+  esac
+}
+
+cmd_approve() { # <id> --decision approve|approve-with-changes|reject [--note TEXT]
+  local usage="usage: handoff approve <id> --decision approve|approve-with-changes|reject [--note TEXT]"
+  local raw="" decision="" note="" id f
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --decision)
+        require_value --decision "$#" "${2:-}"
+        decision="$2"
+        shift
+        ;;
+      --note)
+        require_value --note "$#" "${2:-}"
+        note="$2"
+        shift
+        ;;
+      --*) reject_unknown_flag "$1" ;;
+      *)
+        [ -z "$raw" ] || die "$usage"
+        raw="$1"
+        ;;
+    esac
+    shift
+  done
+  [ -n "$raw" ] || die "$usage"
+  case "$decision" in
+    approve | approve-with-changes | reject) ;;
+    *) die "--decision must be one of approve|approve-with-changes|reject (got '${decision}')" ;;
+  esac
+  id="$(resolve_id "$raw")" || die "unusable id: '$raw' (needs at least one letter or digit)"
+  f="$(doc_of "$id")" || no_such "$id"
+  require_writable "$f" "$id"
+  is_standalone "$f" && die "$id is a standalone handoff — there is no lease, so there is nothing to approve under one."
+  is_orchestrator "$f" && die "$id is an orchestrator — it holds no work of its own; approve a child."
+  local kind owner exp
+  IFS='|' read -r kind owner exp <<< "$(lock_state "$(lock_key "$id")")"
+  [ "$kind" = "free" ] && die "$id is not claimed — claim it first: handoff claim $id"
+  lease_is_mine "$id" || die "this session does not hold the lease on $id (held by ${owner:-unknown}, $kind). Only the holder can approve it.$(advisory_hint)"
+
+  # Everything that can refuse runs before the doc is touched, so a refusal leaves it byte-identical.
+  local h="${HANDOFF_HANDLE:-${HC_HANDLE:-}}"
+  [ -n "$h" ] || die "no handle — set \"handle\" in .agents/handoff.local.json (your tracker login) to approve."
+  h="$(validate_reviewer "$h" 2> /dev/null)" || die "your handle '${HANDOFF_HANDLE:-${HC_HANDLE:-}}' is not usable — no whitespace, colons, quotes, commas, brackets or '#'."
+  [ -f "$DIR/signers" ] || die "no signers file at $DIR/signers — enrol signers there first (ADR 0031)."
+  command -v ssh-keygen > /dev/null 2>&1 || die "ssh-keygen not found — approvals need OpenSSH 8.2 or later."
+  local key keytmp
+  approval_signing_key || die "no signing key — set git gpg.format=ssh and user.signingkey to your SSH key."
+  key="$APPROVAL_KEY"
+  keytmp="$APPROVAL_KEY_TMP"
+  note="$(printf '%s' "$note" | tr '\r\n\t' '   ' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')"
+  # A board with a remote rewrites home paths to `~` on every write (ADR 0020). That must happen to
+  # the note and the doc BEFORE they are hashed and signed, or the rewrite breaks the signature.
+  local base
+  base="$(mktemp)" || die "mktemp failed"
+  if [ -n "$(board_remote)" ]; then
+    note="$(printf '%s\n' "$note" | machine_refs_filter 2> /dev/null)"
+    machine_refs_filter < "$f" > "$base" 2> /dev/null
+  else
+    cat "$f" > "$base"
+  fi
+  local hits
+  if hits="$(printf '%s\n' "$note" | scan_secrets)"; then
+    [ -n "$keytmp" ] && rm -f "$keytmp"
+    rm -f "$base"
+    die_on_secret "the approval note on $id" "$hits"
+  fi
+
+  local hash when msg sig block t
+  hash="$(approval_sections_hash "$base")"
+  when="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  msg="$(mktemp)" || die "mktemp failed"
+  sig="$(mktemp)" || die "mktemp failed"
+  approval_message "$id" "$decision" "$h" "$when" "$hash" "$note" > "$msg"
+  echo "About to sign: $decision on $id, sections sha256:$hash" >&2
+  echo "If your key asks for a touch now, it is for this approval and nothing else." >&2
+  if ! ssh-keygen -Y sign -n "$APPROVAL_NAMESPACE" -f "$key" < "$msg" > "$sig"; then
+    rm -f "$msg" "$sig" "$base"
+    [ -n "$keytmp" ] && rm -f "$keytmp"
+    die "signing failed — nothing was written."
+  fi
+  [ -n "$keytmp" ] && rm -f "$keytmp"
+  if ! ssh-keygen -Y verify -f "$DIR/signers" -I "$h" -n "$APPROVAL_NAMESPACE" -s "$sig" < "$msg" > /dev/null 2>&1; then
+    rm -f "$msg" "$sig" "$base"
+    die "your signing key is not enrolled for '$h' in signers — nothing was written."
+  fi
+
+  block="$(mktemp)" || die "mktemp failed"
+  {
+    printf '## Approval\n\n'
+    cat "$msg"
+    printf '\n```text\n'
+    cat "$sig"
+    printf '```\n\n'
+  } > "$block"
+  rm -f "$msg" "$sig"
+  # One approval per doc: drop any earlier section, then place this one directly above Activity
+  # (or at the end when the doc has no Activity yet; log_activity below then adds it after).
+  t="$(mktemp)" || die "mktemp failed"
+  # A heading inside a fenced block is text, so headings are only matched outside fences.
+  awk -v bf="$block" '
+    function put() { while ((getline line < bf) > 0) print line; close(bf); done = 1 }
+    /^```/ { fence = !fence }
+    !fence && /^## Approval$/ { skip = 1; next }
+    skip && !fence && /^## / { skip = 0 }
+    skip { next }
+    !fence && !done && /^## Activity$/ { put() }
+    { print }
+    END { if (!done) { print ""; put() } }
+  ' "$base" > "$t"
+  cat "$t" > "$f"
+  rm -f "$t" "$block" "$base"
+  set_field "$f" updated "$(today)"
+  log_activity "$f" "approval ($decision) signed by $h."
+  [ -n "$(board_remote)" ] && machine_refs_file "$f"
+  lease_index > /dev/null
+  release_commit_push "chore(other): approve $id ($decision)" "$f"
+  echo "Approved $id — $decision, signed by $h. Check it with: handoff verify-approval $id"
+}
+
+# What the SSHSIG blob says about the key and the touch. `ssh-keygen -Y verify` checks the signature
+# but not user presence (it only logs the flags), so the presence bit is read here. Layout from
+# OpenSSH PROTOCOL.sshsig (the blob) and PROTOCOL.u2f (a security-key signature: type, signature,
+# flags byte, counter); bit 0x01 is SSH_SK_USER_PRESENCE_REQD in sk-api.h.
+approval_presence() { # armored-signature-file -> plain | sk 0 | sk 1; 1 when it cannot be parsed
+  # -I (isolated): a script on stdin otherwise puts the working directory first on sys.path, and a
+  # planted base64.py there would decide what this prints.
+  python3 -I - "$1" << 'PY' 2> /dev/null
+import base64, struct, sys
+lines = open(sys.argv[1]).read().split("\n")
+d = base64.b64decode("".join(l.strip() for l in lines if l.strip() and not l.startswith("-----")))
+def s(b, o):
+    n = struct.unpack(">I", b[o:o + 4])[0]
+    if o + 4 + n > len(b):
+        raise ValueError("short")
+    return b[o + 4:o + 4 + n], o + 4 + n
+if d[:6] != b"SSHSIG":
+    sys.exit(1)
+o = 10
+pk, o = s(d, o)
+for _ in range(3):
+    _, o = s(d, o)
+sig, o = s(d, o)
+kt, _ = s(pk, 0)
+if kt not in (b"sk-ssh-ed25519@openssh.com", b"sk-ecdsa-sha2-nistp256@openssh.com"):
+    print("plain")
+    sys.exit(0)
+_, p = s(sig, 0)
+_, p = s(sig, p)
+print("sk %d" % (sig[p] & 1))
+PY
+}
+
+cmd_verify_approval() { # <id> -> one line on stdout; 0 only when the approval is verified
+  local usage="usage: handoff verify-approval <id>"
+  [ $# -eq 1 ] || die "$usage"
+  case "$1" in --*) reject_unknown_flag "$1" ;; esac
+  local raw="$1" id f
+  id="$(resolve_id "$raw")" || die "unusable id: '$raw' (needs at least one letter or digit)"
+  f="$(doc_of "$id")" || no_such "$id"
+  approval_check "$f" "$id"
+}
+
+# True when a principal pattern in the signers file matches the handle, so an unknown signer can be
+# told apart from a bad signature. The first field of an allowed_signers line is a comma-separated
+# list of patterns with `*` and `?` wildcards; a negated `!pattern` never admits anyone. A case
+# pattern does no filename expansion, so a `*` here cannot match files in the working directory.
+approval_signer_listed() { # signers-file handle -> 0 when listed
+  local principals p
+  while read -r principals _; do
+    case "$principals" in '' | '#'*) continue ;; esac
+    while [ -n "$principals" ]; do
+      p="${principals%%,*}"
+      [ "$p" = "$principals" ] && principals="" || principals="${principals#*,}"
+      case "$p" in '!'*) continue ;; esac
+      # shellcheck disable=SC2254 # the pattern is meant to match as a pattern
+      case "$2" in $p) return 0 ;; esac
+    done
+  done < "$1"
+  return 1
+}
+
+# The checks themselves, on a doc already found. `list` calls this with the doc's own frontmatter
+# id, so it never has to turn a section-prefixed file stem back into an id.
+approval_check() { # doc-path id -> one line on stdout; 0 only when the approval is verified
+  local f="$1" id="$2" sec
+  unverified() {
+    printf '%s: approval unverified — %s\n' "$id" "$1"
+    return 1
+  }
+  sec="$(doc_section "$f" Approval)"
+  [ -n "$sec" ] || {
+    unverified "no approval section"
+    return 1
+  }
+  val() { printf '%s\n' "$sec" | sed -n "s/^$1: //p" | head -1; }
+  local a_id a_dec a_sig a_time a_hash a_note
+  a_id="$(val id)"
+  a_dec="$(val decision)"
+  a_sig="$(val signer)"
+  a_time="$(val time)"
+  a_hash="$(val sections)"
+  a_hash="${a_hash#sha256:}"
+  a_note="$(printf '%s\n' "$sec" | sed -n 's/^note: \{0,1\}//p' | head -1)"
+  [ "$a_id" = "$id" ] || {
+    unverified "approval is for ${a_id:-no id}, not $id"
+    return 1
+  }
+  [ -f "$DIR/signers" ] || {
+    unverified "no signers file at $DIR/signers"
+    return 1
+  }
+  command -v ssh-keygen > /dev/null 2>&1 || {
+    unverified "ssh-keygen not found — cannot check the signature"
+    return 1
+  }
+  local msg sig rc=0 presence
+  msg="$(mktemp)" || die "mktemp failed"
+  sig="$(mktemp)" || die "mktemp failed"
+  approval_message "$a_id" "$a_dec" "$a_sig" "$a_time" "$a_hash" "$a_note" > "$msg"
+  printf '%s\n' "$sec" | awk '/^```text$/ { on = 1; next } on && /^```$/ { on = 0 } on { print }' > "$sig"
+  if ! approval_signer_listed "$DIR/signers" "$a_sig"; then
+    unverified "signer '$a_sig' is not in signers"
+    rc=1
+  elif ! ssh-keygen -Y verify -f "$DIR/signers" -I "$a_sig" -n "$APPROVAL_NAMESPACE" -s "$sig" < "$msg" > /dev/null 2>&1; then
+    unverified "signature does not verify for signer '$a_sig' in signers"
+    rc=1
+  elif [ "$(approval_sections_hash "$f")" != "$a_hash" ]; then
+    unverified "changed since approval"
+    rc=1
+  elif ! command -v python3 > /dev/null 2>&1; then
+    unverified "python3 not found — cannot read the presence flag"
+    rc=1
+  elif ! presence="$(approval_presence "$sig")"; then
+    unverified "the signature could not be read"
+    rc=1
+  elif [ "$presence" = "plain" ]; then
+    unverified "not a hardware key"
+    rc=1
+  elif [ "$presence" != "sk 1" ]; then
+    unverified "no user presence"
+    rc=1
+  else
+    printf '%s: approval verified — %s by %s\n' "$id" "$a_dec" "$a_sig"
+  fi
+  rm -f "$msg" "$sig"
+  return $rc
+}
+
 # Every release path ends the same way: drop the lease, then regenerate the index. It is a helper
 # rather than three copies because the standalone and orchestrator branches `return` early and used
 # to skip the `clear_lock` at the function's end — stranding any lease held on a doc that was
@@ -7202,6 +7510,14 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_release "$@"
       ;;
+    approve)
+      shift
+      cmd_approve "$@"
+      ;;
+    verify-approval)
+      shift
+      cmd_verify_approval "$@"
+      ;;
     reap)
       shift
       cmd_reap "$@"
@@ -7220,6 +7536,6 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_locations "$@"
       ;;
-    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
+    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id> | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
   esac
 fi

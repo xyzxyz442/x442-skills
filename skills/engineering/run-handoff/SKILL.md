@@ -549,6 +549,28 @@ handoff release <id> --status done --verified-by "<how you verified LIVE code>"
   when it is a genuine false positive, and say concretely why the match is safe — the override is
   recorded on the doc's Activity log, not silently applied.
 
+## Approval
+
+Some work needs a person's decision before it goes on: approve, approve with changes, or reject.
+A board records that as an **approval**, signed with the person's own hardware key
+([ADR 0031](../../../docs/adr/0031-an-approval-is-signed-by-a-hardware-key-and-gates-nothing.md)).
+Text such as "approved by alice" in a doc is not an approval, because any session can write it.
+
+- **Ask; do not approve.** When work needs a decision, put the ask in `## Context`, `## Where`,
+  `## Verify` and `## Decisions`, release the doc, and tell the person. Never run
+  `handoff approve` yourself. The command signs as the person whose key is configured, and that
+  person is not you.
+- **A touch the person did not expect is a refusal.** `approve` prints the decision and a hash
+  before the key asks for a touch. If the person did not start it, they must not touch the key.
+- **Check, do not trust.** `handoff verify-approval <id>` exits 0 only when a **signer** listed in
+  the board's `signers` file signed with a hardware key and a touch, and the ask has not changed
+  since. `list` and the session banner show `(verified)` or `(unverified)` next to the decision.
+- **An approval gates nothing.** Closing a handoff never reads it, and an unverified approval is
+  shown, not refused. A tool that needs a verified approval runs `verify-approval` and decides for
+  itself.
+- **Edits after approval.** A change to the four sections above voids the approval: ask again.
+  Current state, Ruled out and Activity can change freely.
+
 ## `verify:` commands are not auto-run
 
 A doc may carry a `verify:` command as a machine gate for `done`. It is **never executed
