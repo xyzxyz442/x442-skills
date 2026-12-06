@@ -581,9 +581,12 @@ meta() { # path key -> value from YAML frontmatter, minus one surrounding quote 
 # Where / Verify / Decisions out of a board doc and into a brief. Blank leading and trailing lines
 # are trimmed so the rendered brief has no ragged gaps between sections.
 doc_section() { # path heading -> body lines
+  # A heading inside a fenced block is text: it neither starts nor ends a section. Otherwise a
+  # fenced `## ` line would cut the rest of an approved section out of its hash (ADR 0031).
   awk -v h="## $2" '
-    $0 == h { inside = 1; next }
-    inside && /^## / { inside = 0 }
+    /^```/ { fence = !fence }
+    !fence && $0 == h { inside = 1; next }
+    inside && !fence && /^## / { inside = 0 }
     inside { print }
   ' "$1" | awk '
     { line[NR] = $0 }
@@ -6073,6 +6076,25 @@ cmd_verify_approval() { # <id> -> one line on stdout; 0 only when the approval i
   approval_check "$f" "$id"
 }
 
+# True when a principal pattern in the signers file matches the handle, so an unknown signer can be
+# told apart from a bad signature. The first field of an allowed_signers line is a comma-separated
+# list of patterns with `*` and `?` wildcards; a negated `!pattern` never admits anyone. A case
+# pattern does no filename expansion, so a `*` here cannot match files in the working directory.
+approval_signer_listed() { # signers-file handle -> 0 when listed
+  local principals p
+  while read -r principals _; do
+    case "$principals" in '' | '#'*) continue ;; esac
+    while [ -n "$principals" ]; do
+      p="${principals%%,*}"
+      [ "$p" = "$principals" ] && principals="" || principals="${principals#*,}"
+      case "$p" in '!'*) continue ;; esac
+      # shellcheck disable=SC2254 # the pattern is meant to match as a pattern
+      case "$2" in $p) return 0 ;; esac
+    done
+  done < "$1"
+  return 1
+}
+
 # The checks themselves, on a doc already found. `list` calls this with the doc's own frontmatter
 # id, so it never has to turn a section-prefixed file stem back into an id.
 approval_check() { # doc-path id -> one line on stdout; 0 only when the approval is verified
@@ -6112,7 +6134,10 @@ approval_check() { # doc-path id -> one line on stdout; 0 only when the approval
   sig="$(mktemp)" || die "mktemp failed"
   approval_message "$a_id" "$a_dec" "$a_sig" "$a_time" "$a_hash" "$a_note" > "$msg"
   printf '%s\n' "$sec" | awk '/^```text$/ { on = 1; next } on && /^```$/ { on = 0 } on { print }' > "$sig"
-  if ! ssh-keygen -Y verify -f "$DIR/signers" -I "$a_sig" -n "$APPROVAL_NAMESPACE" -s "$sig" < "$msg" > /dev/null 2>&1; then
+  if ! approval_signer_listed "$DIR/signers" "$a_sig"; then
+    unverified "signer '$a_sig' is not in signers"
+    rc=1
+  elif ! ssh-keygen -Y verify -f "$DIR/signers" -I "$a_sig" -n "$APPROVAL_NAMESPACE" -s "$sig" < "$msg" > /dev/null 2>&1; then
     unverified "signature does not verify for signer '$a_sig' in signers"
     rc=1
   elif [ "$(approval_sections_hash "$f")" != "$a_hash" ]; then

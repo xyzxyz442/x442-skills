@@ -135,10 +135,28 @@ ap_approved ap-changed
 insert_into_verify "$(ap_doc ap-changed)" "one more check, added after approval"
 chk_contains "a changed ask fails" "$(hb "$AP" verify-approval ap-changed)" "approval unverified — changed since approval"
 
+# A `## ` line inside a fenced block is text, so it must not end the section it sits in: the
+# decision after it is part of the ask, and changing it voids the approval.
+hb "$AP" new ap-fenced-ask --title "Fenced line in the ask" > /dev/null
+hb "$AP" claim ap-fenced-ask "drafting" > /dev/null
+awk '{ print } /^## Decisions$/ { print ""; print "```text"; print "## Notes"; print "```"; print ""; print "- the original decision" }' \
+  "$(ap_doc ap-fenced-ask)" > "$APK/fa" && cat "$APK/fa" > "$(ap_doc ap-fenced-ask)"
+hb "$AP" approve ap-fenced-ask --decision approve > /dev/null
+sed 's/^- the original decision$/- a different decision/' "$(ap_doc ap-fenced-ask)" > "$APK/fa" && cat "$APK/fa" > "$(ap_doc ap-fenced-ask)"
+chk_contains "a change below a fenced heading line in the ask fails" \
+  "$(hb "$AP" verify-approval ap-fenced-ask)" "approval unverified — changed since approval"
+
 ap_approved ap-mallory
 sed 's/^signer: alice$/signer: mallory/' "$(ap_doc ap-mallory)" > "$APK/m" && cat "$APK/m" > "$(ap_doc ap-mallory)"
 chk_contains "an unlisted signer fails and is named" "$(hb "$AP" verify-approval ap-mallory)" \
-  "signature does not verify for signer 'mallory' in signers"
+  "approval unverified — signer 'mallory' is not in signers"
+
+# A listed signer whose key did not make the signature is a different cause from an unknown one.
+printf 'bob namespaces="handoff-approval" %s\n' "$(cut -d' ' -f1,2 "$APK/bob.pub")" >> "$APB/signers"
+ap_approved ap-bob
+sed 's/^signer: alice$/signer: bob/' "$(ap_doc ap-bob)" > "$APK/m" && cat "$APK/m" > "$(ap_doc ap-bob)"
+chk_contains "a listed signer whose key did not sign fails as a bad signature" \
+  "$(hb "$AP" verify-approval ap-bob)" "signature does not verify for signer 'bob' in signers"
 
 hb "$AP" new ap-copy --title "Copy target" > /dev/null
 # A new doc has no Activity yet, so the copied section simply goes at the end.
@@ -164,12 +182,15 @@ printf '\nlist and the session banner show the approval\n'
 # Counted with grep -c, not tested with grep -q: under pipefail a -q that exits early makes the
 # pipeline fail, and a negative assertion built on it would pass whatever the output said.
 chk_contains "list marks an approved row" "$(hb "$AP" list | grep '^ap-ver-handoff ')" "approval: approve by alice (unverified)"
+chk "list shows the row with no approval" "1" "$(hb "$AP" list | grep -c '^ap-none-handoff ')"
 chk "list leaves a row with no approval unmarked" "0" "$(hb "$AP" list | grep '^ap-none-handoff ' | grep -c 'approval:')"
 cp "$SRC/hooks.sh" "$APB/scripts/hooks.sh"
 AP_BANNER="$(cd "$AP" && printf '{}' | bash "$APB/scripts/hooks.sh" \
   --kind sessionstart --tool claude --project-dir "$AP" 2>&1 | awk '{ gsub(/\\n/, "\n"); print }')"
 chk_contains "the banner marks an approved row" "$(printf '%s\n' "$AP_BANNER" | grep 'ap-ver-handoff')" \
   "APPROVAL: approve by alice (unverified)"
+chk "the banner shows the row with no approval" "1" \
+  "$(printf '%s\n' "$AP_BANNER" | grep -c 'ap-none-handoff')"
 chk "the banner leaves a row with no approval unmarked" "0" \
   "$(printf '%s\n' "$AP_BANNER" | grep 'ap-none-handoff' | grep -c 'APPROVAL')"
 

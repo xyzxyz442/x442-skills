@@ -70,8 +70,9 @@ keeps no roles (ADR 0011), and `reviewer` stays a pointer (ADR 0016).
   Each failure names its cause: an unknown signer names the handle it expected, a missing flag says
   "no user presence".
 
-- **`list` and the session banner show the result** as `approved (verified)` or
-  `approved (unverified)`, with the decision and the handle. They verify only docs that carry an
+- **`list` and the session banner show the result** as the decision and the handle followed by
+  `(verified)` or `(unverified)`, for example `approval: reject by alice (verified)`. A fixed
+  `approved` would misread a rejection. They verify only docs that carry an
   `## Approval` section.
 - **It gates nothing.** No `release` path reads the approval. An unverified approval is shown, never
   refused at close. A tool that consumes the board and needs a verified approval runs

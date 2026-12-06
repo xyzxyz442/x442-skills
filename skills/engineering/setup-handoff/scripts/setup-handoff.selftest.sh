@@ -667,6 +667,9 @@ chk "a software key in signers is warned" "warn" "$(vfind "$SG" board.signers.ke
 printf 'alice sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29texample\n' > "$SG/.agents/handoff/signers"
 chk "a key without the approval namespace is warned" "warn" "$(vfind "$SG" board.signers.namespace)"
 chk "and its hardware key type is not" "none" "$(vfind "$SG" board.signers.keytype)"
+# ADR 0031 restricts every key to the approval namespace: a key that may also sign for git is warned.
+printf 'alice namespaces="git,handoff-approval" sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29texample\n' > "$SG/.agents/handoff/signers"
+chk "a key that also signs for another namespace is warned" "warn" "$(vfind "$SG" board.signers.namespace)"
 {
   printf '# enrolled by review\n\n'
   printf 'alice namespaces="handoff-approval" sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29texample\n'
