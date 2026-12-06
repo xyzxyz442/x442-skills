@@ -53,7 +53,7 @@ SCOPE="$(bash "$HERE/cross-repo-scope.sh" 2> /dev/null || true)"
 [ "$HAVE_CRG" = 0 ] && [ "$HAVE_GFY" = 0 ] && [ -z "$SCOPE" ] && exit 0
 
 # Extract a search term: first non-flag word > 2 chars that is not a path
-PATTERN="$(printf '%s' "$CMD" | python3 -c "import sys,shlex
+PATTERN="$(printf '%s' "$CMD" | python3 -I -c "import sys,shlex
 try: parts=shlex.split(sys.stdin.read())
 except Exception: parts=sys.stdin.read().split()
 bases={'grep','egrep','fgrep','rg','ripgrep','ag','ack','fd','find'}
@@ -80,7 +80,7 @@ case "$TIER_KIND" in
 esac
 
 query_crg() { # $1=db $2=pattern  (FTS5, falls back to LIKE; read-only)
-  python3 - "$1" "$2" << 'PY' 2> /dev/null
+  python3 -I - "$1" "$2" << 'PY' 2> /dev/null
 import sqlite3, sys, os
 
 
@@ -147,7 +147,7 @@ PY
 }
 
 query_gfy() { # $1=graph.json $2=pattern
-  python3 - "$1" "$2" << 'PY' 2> /dev/null
+  python3 -I - "$1" "$2" << 'PY' 2> /dev/null
 import json, sys, os
 gfile, pat = sys.argv[1], sys.argv[2].lower()
 if not os.path.exists(gfile): sys.exit(0)
@@ -169,7 +169,7 @@ PY
 # The command comes in as $2, NOT on stdin: the heredoc below already occupies stdin with the
 # script itself, so a sys.stdin.read() here would silently return "" and match nothing.
 target_alias() { # $1=scope lines  $2=command; stdout: alias of the sibling it targets, or nothing
-  python3 - "$1" "$2" << 'PY' 2> /dev/null || true
+  python3 -I - "$1" "$2" << 'PY' 2> /dev/null || true
 import os, shlex, sys
 
 scope = [ln.split("\t") for ln in sys.argv[1].splitlines() if "\t" in ln]
@@ -275,7 +275,7 @@ for stale in "$DIR"/first-*; do
 done
 
 emit_neutral() { # $1=context|deny  $2=text   (python does the JSON escaping)
-  python3 - "$1" "$2" << 'PY'
+  python3 -I - "$1" "$2" << 'PY'
 import json, sys
 mode, text = sys.argv[1], sys.argv[2]
 if mode == "context":

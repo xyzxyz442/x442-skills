@@ -108,7 +108,7 @@ say() { [ "$DRY" = 1 ] && printf '  would: %s\n' "$1" || printf '  %s\n' "$2"; }
 
 # ---- resolve the cascade (the shared brain: the verifier calls the same resolver) ------------
 EFF="$(python3 "$HERE/manifest/resolve.py" --scope "$SCOPE" --root "$ROOT")" || RC=1
-q() { printf '%s' "$EFF" | python3 -c "$1" "${@:2}"; }
+q() { printf '%s' "$EFF" | python3 -I -c "$1" "${@:2}"; }
 
 echo "Repo:  $ROOT"
 echo "Scope: $(q 'import json,sys;print(json.load(sys.stdin)["scope_rel"])')"
@@ -164,7 +164,7 @@ CONFIRMED=""
 MERGED=""
 
 # ---- CRG phase (additive; locked, because `register` read-modify-writes one global file) ------
-crg_registry() { printf '%s' "$EFF" | python3 -c 'import json,sys;print(json.load(sys.stdin)["registry_path"])'; }
+crg_registry() { printf '%s' "$EFF" | python3 -I -c 'import json,sys;print(json.load(sys.stdin)["registry_path"])'; }
 LOCK="$(dirname "$(crg_registry)")/.sync.lock"
 lock_acquire() {
   mkdir -p "$(dirname "$LOCK")" 2> /dev/null || return 1
@@ -203,7 +203,7 @@ if [ "$MERGE_ONLY" = 0 ] && want crg; then
         continue
       fi
 
-      held="$(printf '%s' "$EFF" | python3 -c '
+      held="$(printf '%s' "$EFF" | python3 -I -c '
 import json,sys
 d=json.load(sys.stdin)
 a=sys.argv[1]
@@ -245,7 +245,7 @@ for e in d["effective"]:
           [ -z "$gone" ] && continue
           say "code-review-graph unregister $gone" "- $gone unregistered (left this repo's scope)"
           [ "$DRY" = 0 ] && code-review-graph unregister "$gone" > /dev/null 2>&1 || true
-        done <<< "$(python3 -c '
+        done <<< "$(python3 -I -c '
 import json,sys
 # Only ever prune what THIS repo registered — never another project unregisters entry.
 state=json.load(open(sys.argv[1]))
@@ -352,7 +352,7 @@ fi
 # have nothing to act on. --prune is what settles the ledger back down to the current scope.
 if [ "$DRY" = 0 ] && [ "$MERGE_ONLY" = 0 ]; then
   mkdir -p "$ROOT/.code-review-graph"
-  printf '%s' "$EFF" | python3 -c '
+  printf '%s' "$EFF" | python3 -I -c '
 import json,os,sys
 d=json.load(sys.stdin)
 conf={a for a in sys.argv[1].split(",") if a}

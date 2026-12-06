@@ -89,7 +89,7 @@ finish() { # exit-code [summary-suffix]
   echo "Summary: $P passed, $W warnings, $F failed${2:-}"
   if [ "$JSON" = 1 ]; then
     exec 1>&3
-    python3 - "$FINDINGS" "$ROOT" "$P" "$W" "$F" << 'PY'
+    python3 -I - "$FINDINGS" "$ROOT" "$P" "$W" "$F" << 'PY'
 import json, sys
 
 path, root, npass, nwarn, nfail = sys.argv[1:6]
@@ -121,7 +121,7 @@ PY
 }
 
 EFF="$(python3 "$HERE/manifest/resolve.py" --scope "$SCOPE" --root "$ROOT" 2> /dev/null)"
-q() { printf '%s' "$EFF" | python3 -c "$1" "${@:2}"; }
+q() { printf '%s' "$EFF" | python3 -I -c "$1" "${@:2}"; }
 
 echo "Repo:  $ROOT"
 echo "Scope: $(q 'import json,sys;print(json.load(sys.stdin)["scope_rel"])' 2> /dev/null || echo '?')"
@@ -267,7 +267,7 @@ if [ "$NGFY" = "0" ]; then
   fi
 elif [ ! -f "$OUT" ]; then
   bad merged.present "$NGFY in-scope graphify repo(s) but no $OUT — run sync-cross-repo-graph.sh --merge-only"
-elif ! python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$OUT" 2> /dev/null; then
+elif ! python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$OUT" 2> /dev/null; then
   bad merged.json_valid "$OUT is not valid JSON — rebuild: sync-cross-repo-graph.sh --merge-only"
 else
   ok merged.json_valid "$OUT present and parses ($NGFY repo(s) merged)"
@@ -348,7 +348,7 @@ else
   # End-to-end: take a real symbol out of an in-scope sibling's graph and try to grep for it.
   # HOME is redirected so the hook's once-per-hour allowance file is a throwaway — otherwise this
   # check would burn the user's real slot and its result would depend on whether they had grepped.
-  SIB="$(printf '%s' "$EFF" | python3 -c '
+  SIB="$(printf '%s' "$EFF" | python3 -I -c '
 import json,sys
 d=json.load(sys.stdin)
 for e in d["effective"]:

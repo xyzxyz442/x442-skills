@@ -237,7 +237,7 @@ for t in $TOOLS_LIST; do
         [ -f "$legacy" ] && printf '{"hooks": {}}' | merge "$legacy"
       done
       if [ -f .claude/settings.example.json ] \
-        && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d in ({}, {"hooks": {}}) else 1)' .claude/settings.example.json 2> /dev/null; then
+        && python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d in ({}, {"hooks": {}}) else 1)' .claude/settings.example.json 2> /dev/null; then
         echo "  ~ .claude/settings.example.json no longer used by graph hooks — remove it if nothing else needs it"
       fi
       echo "  + .claude/settings.json (claude hooks; graph groups removed from settings.local.json)"

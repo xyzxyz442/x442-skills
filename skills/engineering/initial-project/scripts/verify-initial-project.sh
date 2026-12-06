@@ -78,7 +78,7 @@ if [ "$JSON" = 1 ]; then
   exec 3>&1 1> /dev/null
 fi
 
-is_json() { python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
+is_json() { python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
 
 # A distinctive line from references/karpathy-guidelines.md. Its presence in a tool entry
 # file means the shared guidance was copied where it must never live.
@@ -128,7 +128,7 @@ if [ -f "$CP" ]; then
   else bad copilot.link.missing "$CP present but does not reference AGENTS.md"; fi
   if [ -f .vscode/settings.json ]; then
     if is_json .vscode/settings.json; then
-      python3 -c "import json,sys; d=json.load(open('.vscode/settings.json')); loc=d.get('chat.agentFilesLocations',{}); sys.exit(0 if isinstance(loc,dict) and loc.get('.') is True else 1)" 2> /dev/null \
+      python3 -I -c "import json,sys; d=json.load(open('.vscode/settings.json')); loc=d.get('chat.agentFilesLocations',{}); sys.exit(0 if isinstance(loc,dict) and loc.get('.') is True else 1)" 2> /dev/null \
         && ok copilot.vscode.agent_files_locations ".vscode/settings.json lists the repo root in chat.agentFilesLocations" \
         || bad copilot.vscode.agent_files_locations ".vscode/settings.json missing chat.agentFilesLocations \".\": true"
     else bad copilot.vscode.json_valid ".vscode/settings.json is not valid JSON"; fi
@@ -152,7 +152,7 @@ echo "Summary: $P passed, $W warnings, $F failed"
 
 if [ "$JSON" = 1 ]; then
   exec 1>&3
-  python3 - "$FINDINGS" "$ROOT" "$P" "$W" "$F" << 'PY'
+  python3 -I - "$FINDINGS" "$ROOT" "$P" "$W" "$F" << 'PY'
 import json, sys
 
 path, root, npass, nwarn, nfail = sys.argv[1:6]

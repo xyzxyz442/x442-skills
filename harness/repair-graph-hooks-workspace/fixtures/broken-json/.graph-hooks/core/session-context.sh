@@ -17,7 +17,7 @@ TIER="$(bash "$HERE/embed-provider.sh" --tier 2> /dev/null | head -1)"
 # them. Treated as optional (like embed-provider.sh) so an older install just gets no notice.
 HEALTH="$(bash "$HERE/embed-health.sh" 2> /dev/null || true)"
 
-SCOPE="$SCOPE" TIER="$TIER" HEALTH="$HEALTH" python3 - << 'PY'
+SCOPE="$SCOPE" TIER="$TIER" HEALTH="$HEALTH" python3 -I - << 'PY'
 import json, os, shutil, sqlite3, subprocess
 
 

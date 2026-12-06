@@ -253,7 +253,7 @@ SCHEMA_VERSION=4
 schema_note() { # -> one line, or nothing
   local board=0 ahead=0 f v
   if [ -f "$DIR/handoff.json" ] && command -v python3 > /dev/null 2>&1; then
-    board="$(python3 -c 'import json,sys
+    board="$(python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 v = d.get("schema")
@@ -325,7 +325,7 @@ is_archived() { [ -f "$(arch_file "$1")" ]; }
 
 # --- payload field extraction: python3 first (repo standard), sed fallback ------------
 py_field() { # $1 = session|path|source|tool|parses
-  printf '%s' "$PAYLOAD" | python3 -c '
+  printf '%s' "$PAYLOAD" | python3 -I -c '
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -382,7 +382,7 @@ field() {
 # All emit helpers pass their strings as argv into json.dumps — no eval, and json.dumps
 # handles every escaping concern. `mode` selects the JSON shape, `$TOOL` the per-tool keys.
 _emit() { # $1 = mode (deny|context|stop)  $2 = payload string  ($TOOL from env)
-  python3 - "$TOOL" "$1" "$2" << 'PY' 2> /dev/null
+  python3 -I - "$TOOL" "$1" "$2" << 'PY' 2> /dev/null
 import json, sys
 tool, mode, s = sys.argv[1], sys.argv[2], sys.argv[3]
 if mode == "deny":
