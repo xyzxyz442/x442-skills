@@ -208,9 +208,10 @@ else
       sk-ssh-ed25519@openssh.com | sk-ecdsa-sha2-nistp256@openssh.com) ;;
       *) warn board.signers.keytype "signers line $n uses $kt, not a hardware key — its approvals can never verify" ;;
     esac
+    # Exactly this namespace: a list such as "git,handoff-approval" lets the key sign for git too.
     case "$opts" in
-      *handoff-approval*) ;;
-      *) warn board.signers.namespace "signers line $n lacks namespaces=\"handoff-approval\"" ;;
+      *'namespaces="handoff-approval"'*) ;;
+      *) warn board.signers.namespace "signers line $n is not restricted to namespaces=\"handoff-approval\"" ;;
     esac
   done << EOF
 $(awk '
