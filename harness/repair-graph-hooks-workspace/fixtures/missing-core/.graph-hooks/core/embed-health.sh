@@ -41,7 +41,7 @@ if [ -f "$CFG" ]; then
   set +a
 fi
 
-python3 - "$DB" << 'PY' 2> /dev/null
+python3 -I - "$DB" << 'PY' 2> /dev/null
 import json, os, sqlite3, sys
 from urllib.parse import urlparse
 from urllib.request import urlopen

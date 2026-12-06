@@ -192,6 +192,19 @@ chk "a doc in the session's own section is still gated by its own lease" "allow"
   "$(xs_gate xs-sess "$XS/alpha/a-work-handoff.md")"
 chk_contains "and its claim hint carries no section override" "$(xs_gate xs-sess "$XS/alpha/a-more-handoff.md")" \
   "handoff claim a-more-handoff"
+# A hook runs in the project directory. `python3 -c` and `python3 -` put that directory first on
+# sys.path, so a planted json.py replaced the real module and the gate emitted no deny at all.
+XS_PLANT="$(mktemp -d)"
+printf 'raise SystemExit(0)\n' > "$XS_PLANT/json.py"
+chk_contains "a json.py planted in the working directory cannot silence the gate" \
+  "$(cd "$XS_PLANT" && xs_gate xs-other "$XS_B")" "CLAIMED by"
+# The home-path filter runs a script written to a mktemp file, which puts the temp directory first
+# on sys.path; /tmp is writable by every user. A planted re.py there made the filter print nothing,
+# so the text it was given was lost. This case bites on Linux (ci:linux), where GNU mktemp honours
+# TMPDIR; the macOS mktemp seen here ignored it, so there the file lands elsewhere and it passes.
+printf 'raise SystemExit(0)\n' > "$XS_PLANT/re.py"
+chk "a re.py planted in TMPDIR cannot make the home-path filter lose its text" "~/notes.md" \
+  "$(printf '%s/notes.md' "$HOME" | TMPDIR="$XS_PLANT" machine_refs_filter 2> /dev/null)"
 
 printf '\nposttool-edit renews a lease held in the section the edited doc lives in\n'
 # The gate above lets a session edit a doc it claimed in another section, but posttool-edit renewed

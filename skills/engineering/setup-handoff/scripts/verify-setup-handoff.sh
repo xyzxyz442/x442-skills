@@ -105,8 +105,8 @@ check_payload_version() { # installed-version skill-name   (caller reads the sta
   fi
 }
 
-is_json() { python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
-is_json_str() { printf '%s' "$1" | python3 -c "import json,sys; json.load(sys.stdin)" 2> /dev/null; }
+is_json() { python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
+is_json_str() { printf '%s' "$1" | python3 -I -c "import json,sys; json.load(sys.stdin)" 2> /dev/null; }
 
 # How a handoff hook command is RECOGNIZED, everywhere in this script. Mirrors is_managed() in
 # merge-hooks.py, which is the authority: a command is ours iff it invokes `<board>/scripts/hooks.sh`
@@ -246,7 +246,7 @@ else warn board.template.brief "handoff-brief-template.md missing — re-run set
 installed_payload_version() {
   local v=""
   if [ -f "$HD/handoff.json" ] && command -v python3 > /dev/null 2>&1; then
-    v="$(python3 -c 'import json,sys
+    v="$(python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 g = d.get("_generated") or {}
@@ -264,7 +264,7 @@ check_payload_version "$(installed_payload_version)" setup-handoff
 CLI_SCHEMA="$(sed -n 's/^SCHEMA_VERSION=//p' "$SCRIPT_DIR/payload/handoff" 2> /dev/null | head -1)"
 BOARD_SCHEMA=""
 if [ -f "$HD/handoff.json" ] && command -v python3 > /dev/null 2>&1; then
-  BOARD_SCHEMA="$(python3 -c 'import json,sys
+  BOARD_SCHEMA="$(python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 v = d.get("schema")
@@ -326,7 +326,7 @@ else bad board.config.present "config missing (no handoff.json)"; fi
 # malformed-JSON FAIL above already covers that condition, so this check stays silent rather
 # than printing a false PASS for a check it never actually performed.
 if [ -n "$BOARD_CFG" ] && [ "$(basename "$BOARD_CFG")" != "config" ] && command -v python3 > /dev/null 2>&1; then
-  UNKNOWN="$(python3 -c '
+  UNKNOWN="$(python3 -I -c '
 import json,sys
 known={"topology","repoName","group","groups","groupLayout","ttlHours","allowVerifyCmd",
        "board","boardPath","environments","layout","boardRemote","locations","repo",
@@ -356,7 +356,7 @@ if [ -n "$BOARD_CFG" ] && [ "$(basename "$BOARD_CFG")" != "config" ] && command 
       warn) warn "$_id" "$_msg" ;;
       fail) bad "$_id" "$_msg" ;;
     esac
-  done < <(python3 -c '
+  done < <(python3 -I -c '
 import json, re, sys
 def norm(u):
     s = re.sub(r"^[a-zA-Z+][a-zA-Z0-9+.-]*://", "", u)
@@ -426,7 +426,7 @@ fi
 # opt-in.
 # Anything else in it is ignored by the CLI, so say so instead of letting it look like it applies.
 if [ -f "$ROOT/.agents/handoff.local.json" ] && command -v python3 > /dev/null 2>&1; then
-  LOCAL_EXTRA="$(python3 -c 'import json,sys
+  LOCAL_EXTRA="$(python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 if isinstance(d, dict):
@@ -444,7 +444,7 @@ fi
 if [ -f "$ROOT/.agents/handoff.local.json" ] && command -v python3 > /dev/null 2>&1; then
   while IFS='|' read -r _id _msg; do
     [ -n "$_id" ] && warn "$_id" "$_msg"
-  done < <(python3 -c 'import json, re, sys
+  done < <(python3 -I -c 'import json, re, sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 if not isinstance(d, dict): raise SystemExit(0)
@@ -478,7 +478,7 @@ fi
 # works, it is just behind, and re-running the installer now refreshes it.
 # Markers carry their `<!-- ` opener: bare `handoff:begin` is a substring of `cross-repo-handoff:begin`,
 # so the old check passed on a repo that had only the sibling skill's block.
-HDREL="$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$HD" "$ROOT" 2> /dev/null || echo ".agents/handoff")"
+HDREL="$(python3 -I -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$HD" "$ROOT" 2> /dev/null || echo ".agents/handoff")"
 if [ ! -f "$SCRIPT_DIR/splice-agents-block.py" ]; then
   warn agents.block.checkable "cannot check the AGENTS.md block: splice-agents-block.py not found beside this verifier"
 else
@@ -492,7 +492,7 @@ else
   # scroll past, and it takes the real ones with it. The installer records the choice on every run
   # (true or false), so this reads a declaration rather than inferring one from an absence.
   LOCAL_WIRING="$(
-    python3 - "$ROOT/.agents/handoff.json" 2> /dev/null << 'PYEOF'
+    python3 -I - "$ROOT/.agents/handoff.json" 2> /dev/null << 'PYEOF'
 import json, os, sys
 
 path = sys.argv[1]
@@ -533,7 +533,7 @@ if [ -n "$WF" ] && [ -f "$WF" ]; then
   BOARD_SECTIONS=""
   if [ -n "$BOARD_CFG" ] && command -v python3 > /dev/null 2>&1; then
     BOARD_SECTIONS="$(
-      python3 - "$BOARD_CFG" << 'PY' 2> /dev/null
+      python3 -I - "$BOARD_CFG" << 'PY' 2> /dev/null
 import json, sys
 try:
     cfg = json.load(open(sys.argv[1]))
@@ -742,7 +742,7 @@ EXT_KIND="" EXT_PATTERN="" EXT_PRESENT=0 EXT_REPO="" EXT_SYSTEM="" EXT_PUBLIC=0 
 if [ -f "$HD/handoff.json" ] && command -v python3 > /dev/null 2>&1; then
   # Unit-separated, not tab-separated: `read` collapses consecutive tabs, so an empty field would
   # shift every field after it.
-  IFS=$'\x1f' read -r EXT_PRESENT EXT_KIND EXT_PATTERN EXT_REPO EXT_SYSTEM EXT_PUBLIC <<< "$(python3 -c 'import json,sys
+  IFS=$'\x1f' read -r EXT_PRESENT EXT_KIND EXT_PATTERN EXT_REPO EXT_SYSTEM EXT_PUBLIC <<< "$(python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 e = d.get("external") if isinstance(d, dict) else None
@@ -782,7 +782,7 @@ if [ -f "$HD/handoff.json" ] && command -v python3 > /dev/null 2>&1; then
   # Records are \x1f-separated, never tab: `read` collapses consecutive tabs, so an entry with an
   # empty refPattern would shift every field after it (the `external` reader above does the same).
   TRK_REPORT="$(
-    python3 - "$HD/handoff.json" "$(git -C "$HD" config --get remote.origin.url 2> /dev/null)" << 'PY'
+    python3 -I - "$HD/handoff.json" "$(git -C "$HD" config --get remote.origin.url 2> /dev/null)" << 'PY'
 import json, re, sys
 try:
     d = json.load(open(sys.argv[1]))
@@ -862,7 +862,7 @@ fi
 # warning — ADR 0020 says a rule can never opt a group's public repositories into publishing, and
 # the CLI itself refuses to mirror through one (tracker_rules_reject_public).
 if [ -f "$HD/handoff.json" ] && command -v python3 > /dev/null 2>&1; then
-  RULES_REPORT="$(python3 -c 'import json,sys
+  RULES_REPORT="$(python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 if not isinstance(d, dict): raise SystemExit(0)
@@ -1183,7 +1183,7 @@ echo "Summary: $P passed, $W warnings, $F failed"
 
 if [ "$JSON" = 1 ]; then
   exec 1>&3
-  python3 - "$FINDINGS" "$HD" "$ROOT" "$P" "$W" "$F" << 'PY'
+  python3 -I - "$FINDINGS" "$HD" "$ROOT" "$P" "$W" "$F" << 'PY'
 import json, sys
 
 path, board, root, npass, nwarn, nfail = sys.argv[1:7]

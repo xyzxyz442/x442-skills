@@ -22,7 +22,7 @@ ROOT="$(git rev-parse --show-toplevel 2> /dev/null)" || exit 0
 LEDGER="$ROOT/.code-review-graph/cross-repo-state.json"
 [ -f "$LEDGER" ] || exit 0
 
-python3 - "$LEDGER" << 'PY' 2> /dev/null || true
+python3 -I - "$LEDGER" << 'PY' 2> /dev/null || true
 import json, os, sys
 
 try:
