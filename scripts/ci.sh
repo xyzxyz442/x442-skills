@@ -16,7 +16,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JOBS="standalone no-rm fixtures installer cli harness"
+JOBS="standalone no-rm python-isolated fixtures installer cli harness"
 
 # Every board the selftests create points at an unreachable remote. A cached credential helper
 # could turn a push that must fail into a prompt that hangs.
@@ -32,6 +32,8 @@ step() { # label dir command...
 job_standalone() { step "verify-standalone" . bash scripts/verify-standalone.sh; }
 
 job_no_rm() { step "verify-no-rm" . bash scripts/verify-no-rm.sh; }
+
+job_python_isolated() { step "verify-python-isolated" . bash scripts/verify-python-isolated.sh; }
 
 # The payload-version half compares a range. CI_BASE names its base: the workflow passes the
 # commit before the push; locally it defaults to the merge-base with origin/main, which is the

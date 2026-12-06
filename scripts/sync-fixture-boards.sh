@@ -53,7 +53,7 @@ sync_stamp() { # board-dir
   [ -f "$cfg" ] || return 0
   shipped="$(head -1 "$PAYLOAD_VERSION_FILE" 2> /dev/null)"
   [ -n "$shipped" ] || return 0
-  python3 - "$cfg" "$shipped" "$CHECK" "${cfg#"$ROOT"/}" << 'PYEOF' || changed=$((changed + 1))
+  python3 -I - "$cfg" "$shipped" "$CHECK" "${cfg#"$ROOT"/}" << 'PYEOF' || changed=$((changed + 1))
 import json, sys
 cfg, shipped, check, label = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 with open(cfg) as fh:
