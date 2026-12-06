@@ -339,6 +339,27 @@ section, since gate 2 would refuse the migration in that state and every `releas
 **Downstream forks extend with flat `x_*` keys**, which upstream validation ignores. Flat, not
 nested — every frontmatter reader here is a line-matcher.
 
+## Approvals
+
+A person's decision on a handoff's ask, signed with their SSH hardware key (ADR 0031). It is shown
+and never enforced: no release reads it.
+
+```bash
+./handoff approve ID --decision approve --note "TEXT" # under your lease
+./handoff verify-approval ID                          # exit 0 only when verified
+```
+
+`--decision` is one of `approve`, `approve-with-changes` or `reject`. `verify-approval` prints one
+line: the result, or the first cause that stopped it.
+
+- `approve` writes an `## Approval` section and signs it with the key git uses for SSH commit
+  signing (`gpg.format ssh`, `user.signingkey`). Your `handle` must be enrolled in `signers`.
+- `signers` sits at the board root, in `allowed_signers` format: one line per signer, principal =
+  tracker handle, `namespaces="handoff-approval"`, hardware key types only. It changes by review.
+- An approval verifies when the signature checks out for the named signer, the `## Context`,
+  `## Where`, `## Verify` and `## Decisions` sections are unchanged, and the signature carries the
+  key's user-presence flag. Anything else is shown as `(unverified)` with the cause.
+
 ## Fields
 
 | Field                                          | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

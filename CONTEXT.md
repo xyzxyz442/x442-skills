@@ -178,6 +178,20 @@ Distinguished from **Audience**, which names a repo, and from the **review gate*
 itself rather than who is asked.
 _Avoid_: owner, assignee (the projection, not the field), approver
 
+**Approval**:
+A person's decision on a handoff's ask — approve, approve with changes, or reject — signed with
+that person's hardware key. It is **verified** only when a **signer** made it with a touch and the
+ask has not changed since. It is shown, never enforced: closing a handoff does not consult it.
+Distinguished from the **review gate**, which checks evidence, and from **Reviewer**, which only
+says who is asked.
+_Avoid_: sign-off, approved-by (text a session can write is not an approval)
+
+**Signer**:
+A person enrolled on a board to make approvals: their tracker **handle** with their hardware key,
+listed in a committed file that changes only by review. Being a signer is not a role — any signer's
+approval counts, and nothing is refused to someone who is not one.
+_Avoid_: approver, authorizer
+
 ## Document
 
 **Type**:

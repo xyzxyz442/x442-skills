@@ -196,6 +196,39 @@ if [ -n "$BOARD_CFG" ]; then
 else
   warn board.config.present "no board config (handoff.json, or the legacy config.json / config) — re-run setup-handoff"
 fi
+# The signers file (ADR 0031): who may make an approval that verifies. Optional — without it every
+# approval is shown as unverified, which is what an approval was before signing existed, so absence
+# is reported and not warned. A line that can never verify is warned: a software key (presence
+# cannot be read from its signature) or a key not restricted to the approval namespace.
+if [ ! -f "$HD/signers" ]; then
+  ok board.signers.absent "no signers file — approvals on this board are all unverified"
+else
+  while IFS="$(printf '\t')" read -r n kt opts; do
+    case "$kt" in
+      sk-ssh-ed25519@openssh.com | sk-ecdsa-sha2-nistp256@openssh.com) ;;
+      *) warn board.signers.keytype "signers line $n uses $kt, not a hardware key — its approvals can never verify" ;;
+    esac
+    # Exactly this namespace: a list such as "git,handoff-approval" lets the key sign for git too.
+    case "$opts" in
+      *'namespaces="handoff-approval"'*) ;;
+      *) warn board.signers.namespace "signers line $n is not restricted to namespaces=\"handoff-approval\"" ;;
+    esac
+  done << EOF
+$(awk '
+  /^[[:space:]]*(#|$)/ { next }
+  {
+    kt = ""; opts = ""
+    for (i = 2; i <= NF; i++) {
+      if ($i ~ /^(ssh-|ecdsa-|sk-)/) { kt = $i; break }
+      opts = opts " " $i
+    }
+    # A tab is IFS whitespace, so an empty field would collapse and shift opts into kt.
+    if (kt == "") kt = "(none)"
+    printf "%d\t%s\t%s\n", NR, kt, opts
+  }
+' "$HD/signers")
+EOF
+fi
 if [ -f "$HD/templates/handoff-doc-template.md" ]; then
   ok board.template.doc "templates/handoff-doc-template.md present"
 elif [ -f "$HD/handoff-doc-template.md" ]; then
