@@ -129,7 +129,7 @@ handoff_lease_expiry() { # board-dir owner-file fallback-expires default-ttl-hou
 # all read through here.
 handoff_config_board() {
   command -v python3 > /dev/null 2>&1 || return 0
-  python3 -c 'import json, sys
+  python3 -I -c 'import json, sys
 for path in sys.argv[1:]:
     try:
         d = json.load(open(path))
@@ -168,7 +168,7 @@ handoff_config_load() {
     _handoff_config_legacy_nopython "$board"
     return $?
   fi
-  python3 - "$board" "$repo" << 'PY'
+  python3 -I - "$board" "$repo" << 'PY'
 import json, os, shlex, sys
 
 board, repo = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
@@ -389,7 +389,7 @@ handoff_legacy_locations() {
     printf '0'
     return 0
   }
-  python3 - "$board" "$mode" "$(handoff_legacy_location_files)" << 'PY'
+  python3 -I - "$board" "$mode" "$(handoff_legacy_location_files)" << 'PY'
 import json, os, sys
 
 board, mode = sys.argv[1], sys.argv[2]

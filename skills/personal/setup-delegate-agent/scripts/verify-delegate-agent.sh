@@ -97,7 +97,7 @@ check_payload_version() { # installed-version skill-name   (caller reads the sta
   fi
 }
 
-is_json() { python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
+is_json() { python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
 
 echo "verify-delegate-agent: $REPO"
 section "## 1. payload"
@@ -227,7 +227,7 @@ fi
 if [ -x "${BIN}/consent-gate.sh" ]; then
   probe() {
     printf '%s' "$1" | bash "${BIN}/consent-gate.sh" --tool claude 2> /dev/null \
-      | python3 -c 'import json,sys
+      | python3 -I -c 'import json,sys
 try: d=json.load(sys.stdin)
 except Exception: print("allow"); raise SystemExit
 print(d.get("hookSpecificOutput",{}).get("permissionDecision","allow"))' 2> /dev/null || echo allow
@@ -296,7 +296,7 @@ print(d.get("hookSpecificOutput",{}).get("permissionDecision","allow"))' 2> /dev
   else
     dprobe() {
       printf '%s' "$1" | env -i PATH="$SAN" bash "${BIN}/consent-gate.sh" --tool claude 2> /dev/null \
-        | python3 -c 'import json,sys
+        | python3 -I -c 'import json,sys
 raw=sys.stdin.read().strip()
 if not raw: print("allow"); raise SystemExit
 try: d=json.loads(raw)
@@ -406,7 +406,7 @@ if [ -n "$RESOLVED" ]; then
   fi
 fi
 if git -C "$REPO" ls-files --error-unmatch .agents/delegate.json > /dev/null 2>&1; then
-  python3 -c "import json,sys; d=json.load(open('${REPO}/.agents/delegate.json')); sys.exit(0 if 'agents' not in d else 1)" 2> /dev/null \
+  python3 -I -c "import json,sys; d=json.load(open('${REPO}/.agents/delegate.json')); sys.exit(0 if 'agents' not in d else 1)" 2> /dev/null \
     && ok manifest.narrows_only "committed .agents/delegate.json narrows only" \
     || bad manifest.narrows_only "committed .agents/delegate.json defines agents — a committed manifest must only narrow"
 fi
@@ -420,7 +420,7 @@ echo "Summary: $P passed, $W warnings, $F failed"
 
 if [ "$JSON" = 1 ]; then
   exec 1>&3
-  python3 - "$FINDINGS" "$REPO" "$P" "$W" "$F" << 'PY'
+  python3 -I - "$FINDINGS" "$REPO" "$P" "$W" "$F" << 'PY'
 import json, sys
 
 path, root, npass, nwarn, nfail = sys.argv[1:6]

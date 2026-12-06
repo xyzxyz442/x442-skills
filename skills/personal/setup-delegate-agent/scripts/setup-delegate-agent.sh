@@ -92,7 +92,7 @@ install_file "${SKILL}/scripts/payload.version" "${BIN}/.version"
 chmod +x "${BIN}/delegate-agent" "${BIN}/delegate-run" "${BIN}/consent-gate.sh" "${BIN}"/adapters/*.sh
 install_file "${ASSETS}/delegate-to-agent.md" "${REPO}/.claude/agents/delegate-to-agent.md"
 
-python3 - "$REPO/AGENTS.md" "$ASSETS/agents-delegate.md" "$RESOLVED" "${SKILL}/scripts/manifest" << 'PY'
+python3 -I - "$REPO/AGENTS.md" "$ASSETS/agents-delegate.md" "$RESOLVED" "${SKILL}/scripts/manifest" << 'PY'
 import json, pathlib, sys
 
 # The splice itself lives in manifest/splice.py so it can carry a --selftest: it used to

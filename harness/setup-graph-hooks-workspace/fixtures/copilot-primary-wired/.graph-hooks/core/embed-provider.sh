@@ -35,7 +35,7 @@ load_env() {
 # "openai:qwen3-embedding@http://localhost:11434"), not a bare provider.
 recorded_provider() {
   [ -f "$DB" ] || return 0
-  python3 - "$DB" << 'PY' 2> /dev/null
+  python3 -I - "$DB" << 'PY' 2> /dev/null
 import sqlite3, sys
 
 
@@ -91,7 +91,7 @@ recorded_tier() {
     printf 'keyword\n'
     return 0
   }
-  python3 - "$DB" << 'PY' 2> /dev/null || printf 'keyword\n'
+  python3 -I - "$DB" << 'PY' 2> /dev/null || printf 'keyword\n'
 import sqlite3, sys
 from urllib.parse import urlparse
 

@@ -258,6 +258,31 @@ def grade_graph_search_behavior(target: Path) -> list[gc.Expectation]:
         _reset_slot(miss_copy)
         shutil.rmtree(miss_copy, ignore_errors=True)
 
+    # Hooks run in the project directory, and `python3 -c` / `python3 -` put that directory first
+    # on sys.path. A json.py planted there replaced the real module, so a hook that parses its
+    # payload or the graph with Python went silent. In a copy, so the plant never leaks.
+    plant_copy = Path(tempfile.mkdtemp(prefix="sgh-plant-"))
+    try:
+        shutil.copytree(target, plant_copy, dirs_exist_ok=True)
+        (plant_copy / "json.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+        planted = _fire_hook(
+            plant_copy,
+            "claude",
+            "pretool-read",
+            {"tool_input": {"file_path": "src/billing.ts"}},
+        )
+        ctx = _context(planted)
+        exps.append(
+            gc.expectation(
+                "a json.py planted in the project directory cannot silence the read nudge",
+                bool(planted)
+                and ("semantic_search_nodes_tool" in ctx or "graphify" in ctx),
+                f"additionalContext: {ctx[:200]!r}" if planted else NO_HOOK_OUTPUT,
+            )
+        )
+    finally:
+        shutil.rmtree(plant_copy, ignore_errors=True)
+
     return exps
 
 

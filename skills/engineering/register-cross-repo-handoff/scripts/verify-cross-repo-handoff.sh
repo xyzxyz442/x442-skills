@@ -117,7 +117,7 @@ fi
 # — this is called from both the "not configured" short-circuit and the normal end of script, so it
 # is a function rather than inlined once.
 render_json() {
-  python3 - "$FINDINGS" "$SCOPE" "$FROM" "$PASS" "$WARN" "$FAIL" << 'PY'
+  python3 -I - "$FINDINGS" "$SCOPE" "$FROM" "$PASS" "$WARN" "$FAIL" << 'PY'
 import json, sys
 
 path, scope, from_, npass, nwarn, nfail = sys.argv[1:7]
@@ -209,7 +209,7 @@ RES_RC=$?
 section "1. manifest cascade"
 # parse errors are FAILs (a missing repo, bad JSON, bad alias)
 while IFS= read -r line; do [ -n "$line" ] && fail manifest.cascade.error "$line"; done < <(
-  python3 - "$RESOLVED" << 'PY'
+  python3 -I - "$RESOLVED" << 'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 for e in d.get("errors", []):
@@ -218,7 +218,7 @@ PY
 )
 [ "$RES_RC" = 0 ] && pass manifest.cascade.resolves "cascade resolves with no errors"
 while IFS= read -r line; do [ -n "$line" ] && warn manifest.cascade.warning "$line"; done < <(
-  python3 - "$RESOLVED" << 'PY'
+  python3 -I - "$RESOLVED" << 'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 for w in d.get("warnings", []):
@@ -257,7 +257,7 @@ while IFS=$'\t' read -r path groups layout; do
     [ -f "$sidx" ] || warn board.subindex "group $g has no sub-index yet ($sidx — created on first handoff command)"
   done
 done < <(
-  python3 - "$RESOLVED" << 'PY'
+  python3 -I - "$RESOLVED" << 'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 for b in d["boards"]:
@@ -286,7 +286,7 @@ while IFS=$'\t' read -r group board alias repo exists has_agents wire layout aud
   # flag; this check must too, or it tells the operator to "re-run the sync" — which would commit
   # exactly the paths the flag exists to keep out of that repo.
   local_wiring=0
-  python3 -c 'import json,sys
+  python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(1)
 raise SystemExit(0 if isinstance(d, dict) and d.get("localWiring") is True else 1)' "$repo/.agents/handoff.json" 2> /dev/null && local_wiring=1
@@ -324,7 +324,7 @@ raise SystemExit(0 if isinstance(d, dict) and d.get("localWiring") is True else 
   # basename, say, where the folder is not named after the alias -- sees none of its own work, and
   # every other check here still passes. Read from the member's own config, where merge-hooks.py
   # writes it.
-  got_repo="$(python3 -c 'import json,sys
+  got_repo="$(python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 r = d.get("repo") if isinstance(d, dict) else None
@@ -352,7 +352,7 @@ print(r if isinstance(r, str) else "")' "$repo/.agents/handoff.json" 2> /dev/nul
     fail member.config "$group/$alias config could not be read — $(cfg_reason "no readable board config, and no $repo/.agents/handoff.json") — re-run the sync"
   fi
 done < <(
-  python3 - "$RESOLVED" << 'PY'
+  python3 -I - "$RESOLVED" << 'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 for g in d["groups"]:
@@ -386,7 +386,7 @@ while IFS= read -r bpath; do
     esac
   done <<< "$(python3 "$REGISTRY" --resolved "$RESOLVED" --board "$bpath" --check 2>&1)"
 done < <(
-  python3 - "$RESOLVED" << 'PY'
+  python3 -I - "$RESOLVED" << 'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 for b in d["boards"]:
@@ -422,7 +422,7 @@ while IFS= read -r bpath; do
     warn substrate.remote "$bpath has NO REMOTE — versioned, but it still reaches exactly one machine. Declare one as \"boardRemote\" in the manifest, or: git -C $bpath remote add origin <url>"
   fi
 done < <(
-  python3 - "$RESOLVED" << 'BOARDS'
+  python3 -I - "$RESOLVED" << 'BOARDS'
 import json, sys
 d = json.load(open(sys.argv[1]))
 for b in d["boards"]:

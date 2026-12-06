@@ -58,7 +58,7 @@ req="$(cat)"
 
 # Request fields as shell-quoted assignments: parsed by python, quoted by shlex, so a title or body
 # can never become shell syntax.
-eval "$(printf '%s' "$req" | python3 -c 'import json, shlex, sys
+eval "$(printf '%s' "$req" | python3 -I -c 'import json, shlex, sys
 r = json.load(sys.stdin)
 print("repo=%s" % shlex.quote(str(r.get("repo", ""))))
 print("number=%s" % shlex.quote(str(r.get("number", ""))))
@@ -88,7 +88,7 @@ fi
 body_file() { # -> path of a temp file holding the request body
   local f
   f="$(mktemp)" || exit 1
-  printf '%s' "$req" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin).get("body", ""))' > "$f"
+  printf '%s' "$req" | python3 -I -c 'import json, sys; sys.stdout.write(json.load(sys.stdin).get("body", ""))' > "$f"
   printf '%s' "$f"
 }
 
@@ -196,7 +196,7 @@ case "$op" in
     # CLI this adapter can link at all -- there is no capability probe.
     gh issue list --repo "$repo" --state all --limit 1000 \
       --json number,state,title,body,labels,subIssues \
-      | python3 -c 'import json, sys
+      | python3 -I -c 'import json, sys
 want = sys.argv[1]
 out = [{"number": i["number"], "state": i["state"].lower(), "title": i["title"], "body": i["body"],
         "labels": [l["name"] for l in i.get("labels", [])],
@@ -226,7 +226,7 @@ json.dump([i for i in out if not want or want in i["labels"]], sys.stdout)' "$la
       quiet_gh "${aargs[@]}" "$url" > /dev/null 2>&1 \
         || echo "tracker-github: could not assign ${assignees[*]} on $url — is that a collaborator? The issue was still created." >&2
     fi
-    printf '%s' "$url" | python3 -c 'import json, re, sys
+    printf '%s' "$url" | python3 -I -c 'import json, re, sys
 u = sys.stdin.read().strip()
 m = re.search(r"/issues/([0-9]+)", u)
 if not m:
@@ -240,7 +240,7 @@ json.dump({"number": int(m.group(1)), "url": u}, sys.stdout)'
     if [ "$has_title" = 1 ] || [ "$has_body" = 1 ] || [ "$has_labels" = 1 ]; then
       ensure_labels ${labels[@]+"${labels[@]}"} || exit 1
       bf="$(body_file)"
-      current="$(gh issue view "$number" --repo "$repo" --json labels | python3 -c 'import json, sys
+      current="$(gh issue view "$number" --repo "$repo" --json labels | python3 -I -c 'import json, sys
 print("\n".join(l["name"] for l in json.load(sys.stdin).get("labels", [])))')"
       args=(issue edit "$number" --repo "$repo")
       [ "$has_title" = 1 ] && args+=(--title "$title")
@@ -271,11 +271,11 @@ print("\n".join(l["name"] for l in json.load(sys.stdin).get("labels", [])))')"
     printf '{}'
     ;;
   visibility)
-    quiet_gh repo view "$repo" --json visibility | python3 -c 'import json, sys
+    quiet_gh repo view "$repo" --json visibility | python3 -I -c 'import json, sys
 json.dump({"visibility": str(json.load(sys.stdin).get("visibility", "")).lower()}, sys.stdout)' || exit 1
     ;;
   comments)
-    gh issue view "$number" --repo "$repo" --json comments | python3 -c 'import json, sys
+    gh issue view "$number" --repo "$repo" --json comments | python3 -I -c 'import json, sys
 out = [{"author": (c.get("author") or {}).get("login", ""), "body": c.get("body", ""),
         "created_at": c.get("createdAt", "")} for c in json.load(sys.stdin).get("comments", [])]
 json.dump(out, sys.stdout)'

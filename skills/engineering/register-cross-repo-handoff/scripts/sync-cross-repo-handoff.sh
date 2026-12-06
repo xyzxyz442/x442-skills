@@ -77,7 +77,7 @@ python3 "$RESOLVE" --scope "$SCOPE" --from "$FROM" > "$RESOLVED"
 # ahead (a typo in one entry must not block it). Anything in `errors` means the manifest itself is
 # wrong — a bad layout, a board it would re-lay out — and a plan built on it would do the wrong thing,
 # so nothing is planned, not even under --dry-run. No JSON at all means resolve.py itself crashed.
-python3 - "$RESOLVED" << 'PY'
+python3 -I - "$RESOLVED" << 'PY'
 import json, sys
 try:
     d = json.load(open(sys.argv[1]))
@@ -95,7 +95,7 @@ case $? in
   *) die "resolve.py produced no resolution (see its output above); nothing was planned or written" ;;
 esac
 # surface warnings + shadow/tombstone reports
-python3 - "$RESOLVED" << 'PY'
+python3 -I - "$RESOLVED" << 'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 for w in d.get("warnings", []):
@@ -110,7 +110,7 @@ PY
 # BOARD<TAB>path<TAB>groups_csv<TAB>layout<TAB>remote
 # MEMBER<TAB>group<TAB>board<TAB>board_groups_csv<TAB>layout<TAB>alias<TAB>audience<TAB>repo<TAB>exists<TAB>has_agents<TAB>wire
 PLAN="$(
-  python3 - "$RESOLVED" << 'PY'
+  python3 -I - "$RESOLVED" << 'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 boards = {b["path"]: b for b in d["boards"]}
@@ -218,7 +218,7 @@ while IFS=$'\t' read -r kind group board bgroups layout alias audience repo exis
       --group "$group" --groups "$bgroups" --layout "$layout" --repo-id "$audience"
   fi
   # the path this repo uses to reach the board (matches setup-handoff's own HDPATH)
-  board_rel="$(python3 -c 'import os,sys;print(os.path.relpath(sys.argv[1],sys.argv[2]))' "$board" "$repo")"
+  board_rel="$(python3 -I -c 'import os,sys;print(os.path.relpath(sys.argv[1],sys.argv[2]))' "$board" "$repo")"
   if [ "$DRYRUN" = 1 ]; then
     python3 "$RENDER" --file "$repo/AGENTS.md" --template "$tmpl" \
       --group "$group" --self "$alias" --board-rel "$board_rel" --dry-run < "$RESOLVED"
@@ -236,7 +236,7 @@ LEDGER="$SCOPE/.agents/handoff.json"
 LEGACY_LEDGER="$SCOPE/.agents/cross-repo-handoff-state.json"
 if [ "$DRYRUN" != 1 ]; then
   mkdir -p "$SCOPE/.agents"
-  python3 - "$RESOLVED" "$LEDGER" "$LEGACY_LEDGER" << 'PY'
+  python3 -I - "$RESOLVED" "$LEDGER" "$LEGACY_LEDGER" << 'PY'
 import json, os, sys
 d = json.load(open(sys.argv[1]))
 dest, legacy = sys.argv[2], sys.argv[3]

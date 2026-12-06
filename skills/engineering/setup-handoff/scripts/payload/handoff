@@ -55,7 +55,7 @@ _board_from_repo_config() { # repo-dir -> prints "config-file<TAB>board path", o
   for f in "$repo/.agents/handoff.local.json" "$repo/.agents/handoff.json" "$repo/.agents/handoff.config.json"; do
     [ -f "$f" ] || continue
     if command -v python3 > /dev/null 2>&1; then
-      v="$(python3 -c 'import json,sys
+      v="$(python3 -I -c 'import json,sys
 try:
     d = json.load(open(sys.argv[1]))
 except Exception:
@@ -950,7 +950,7 @@ require_writable() { # path id
 board_schema() {
   local v=""
   if [ -f "$DIR/handoff.json" ] && command -v python3 > /dev/null 2>&1; then
-    v="$(python3 -c 'import json,sys
+    v="$(python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 v = d.get("schema")
@@ -1701,7 +1701,9 @@ if rewrote or flagged:
         clauses.append("flagged " + ", ".join(flagged))
     sys.stderr.write("handoff: machine references — " + "; ".join(clauses) + " (ADR 0020)\n")
 PY
-  python3 "$py"
+  # -I: the script's own directory is the temp directory, which comes first on sys.path. On Linux
+  # that is /tmp, which every user can write, so a planted re.py would replace the real module.
+  python3 -I "$py"
   local rc=$?
   rm -f "$py"
   return $rc
@@ -2753,7 +2755,7 @@ board_repo_entry() { # audience -> "reason|abs-path|attested-root"
 }
 
 _board_repo_entry_py() { # audience legacy-files -> "reason|abs-path|attested-root"
-  python3 - "$DIR/handoff.json" "$DIR" "$1" "$GROUP" "$2" << 'PY'
+  python3 -I - "$DIR/handoff.json" "$DIR" "$1" "$GROUP" "$2" << 'PY'
 import json, os, subprocess, sys
 
 reg, board, aud, group = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
@@ -3861,7 +3863,7 @@ board_owner_key() { # board-dir -> "host/owner" of its configured origin, or not
 # a parent and receive its work unannounced.
 board_config_value() { # board-dir key -> a string value, or one list item per line
   [ -f "$1/handoff.json" ] && command -v python3 > /dev/null 2>&1 || return 0
-  python3 -c 'import json,sys
+  python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 v = d.get(sys.argv[2]) if isinstance(d, dict) else None
@@ -3892,7 +3894,7 @@ board_accepts_child() { # parent-board-dir child-host/owner/repo -> 0 when the p
 # guess here would read some unrelated repository as though it spoke for another board.
 board_mapped_path() { # host/owner/repo -> the developer's mapped path for that board, or nothing
   [ -n "${BOARDS_MAP:-}" ] && command -v python3 > /dev/null 2>&1 || return 0
-  python3 -c 'import json, sys
+  python3 -I -c 'import json, sys
 try:
     d = json.loads(sys.argv[1])
 except Exception:
@@ -4027,7 +4029,7 @@ board_visibility() { # board-dir -> public|private|unknown, printed on stdout
   }
   path="$(repo_path_of "$origin")"
   vis="$(printf '{"repo": "%s"}' "$path" | bash "$adapter" visibility 2> /dev/null \
-    | python3 -c 'import json, sys
+    | python3 -I -c 'import json, sys
 try: print(str(json.load(sys.stdin).get("visibility", "")).lower())
 except Exception: print("")' 2> /dev/null)"
   case "$vis" in
@@ -4083,7 +4085,7 @@ host_account_guard() { # -> 0, or dies
   adapter="$(board_generic_adapter)" || adapter=""
   active=""
   if [ -n "$adapter" ]; then
-    active="$(printf '{}' | bash "$adapter" whoami 2> /dev/null | python3 -c 'import json, sys
+    active="$(printf '{}' | bash "$adapter" whoami 2> /dev/null | python3 -I -c 'import json, sys
 try:
     v = json.load(sys.stdin).get("login", "")
     print(v if isinstance(v, str) else "")
@@ -4357,7 +4359,7 @@ tracker_mode() { # -> trackers | legacy | none
     printf 'none'
     return 0
   }
-  python3 -c 'import json,sys
+  python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: print("none"); raise SystemExit(0)
 d = d if isinstance(d, dict) else {}
@@ -4406,7 +4408,7 @@ PY
 # opt-in (ADR 0013).
 tracker_entry() { # alias -> that home's tracker as a JSON object, or nothing
   [ -f "$DIR/handoff.json" ] && command -v python3 > /dev/null 2>&1 || return 0
-  python3 -c "$RULE_PY"'
+  python3 -I -c "$RULE_PY"'
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 d = d if isinstance(d, dict) else {}
@@ -4433,7 +4435,7 @@ print(json.dumps(entry))' "$DIR/handoff.json" "$1" "$TOPOLOGY" 2> /dev/null
 
 registered_aliases() { # -> the repository aliases this board's registry lists, one per line
   [ -f "$DIR/handoff.json" ] && command -v python3 > /dev/null 2>&1 || return 0
-  python3 -c 'import json,sys
+  python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 g = d.get("_generated") if isinstance(d, dict) else None
@@ -4444,7 +4446,7 @@ for r in (g or {}).get("repos") or []:
 # Whether a board can hold a document homed at <alias>. Only a cross-repository board names its
 # repositories, so only one can refuse; a single-repository board holds whatever it is given.
 board_registers() { # board-dir alias -> 0 when yes
-  python3 -c 'import json,sys
+  python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1] + "/handoff.json"))
 except Exception: raise SystemExit(0)
 if not isinstance(d, dict) or d.get("topology") != "cross-repo": raise SystemExit(0)
@@ -4466,7 +4468,7 @@ home_alias_for() { # value [section] -> the alias, the value unchanged (no regis
     printf '%s\n' "$1"
     return 0
   fi
-  python3 -c 'import json,sys
+  python3 -I -c 'import json,sys
 v, sec = sys.argv[2], sys.argv[3]
 try: d = json.load(open(sys.argv[1]))
 except Exception: d = None
@@ -4486,7 +4488,7 @@ tracker_setting() { # key -> CUR_TRACKER's tracker's <key> as a string, or nothi
   local e
   e="$(tracker_entry "$CUR_TRACKER")"
   [ -n "$e" ] || return 0
-  printf '%s' "$e" | python3 -c 'import json,sys
+  printf '%s' "$e" | python3 -I -c 'import json,sys
 v = json.load(sys.stdin).get(sys.argv[1])
 print(v if isinstance(v, str) else "")' "$1"
 }
@@ -4498,7 +4500,7 @@ tracker_aliases() { # -> one alias per line, a single empty line (legacy), or no
   case "$(tracker_mode)" in
     legacy) printf '\n' ;;
     trackers)
-      python3 -c "$RULE_PY"'
+      python3 -I -c "$RULE_PY"'
 d = json.load(open(sys.argv[1]))
 declared = d.get("trackers") or {}
 aliases = set(a for a, e in declared.items() if isinstance(e, dict) and e.get("kind") == "issues")
@@ -4512,7 +4514,7 @@ for a in sorted(aliases): print(a)' "$DIR/handoff.json" 2> /dev/null
 
 tracker_aliases_all() { # -> every alias this board declares a tracker for, sprint tools included
   [ "$(tracker_mode)" = trackers ] || return 0
-  python3 -c "$RULE_PY"'
+  python3 -I -c "$RULE_PY"'
 d = json.load(open(sys.argv[1]))
 declared = d.get("trackers") or {}
 aliases = set(a for a, e in declared.items() if isinstance(e, dict))
@@ -4530,7 +4532,7 @@ trackers_trust_check() { # -> 0, or dies naming the owners
   # ADR 0020 — a rule-derived entry is a tracker like any other, so it belongs in this trust check
   # exactly as a declared one does: a member whose origin sits under a different owner refuses the
   # run, naming both.
-  owners="$(python3 -c "$RULE_PY"'
+  owners="$(python3 -I -c "$RULE_PY"'
 d = json.load(open(sys.argv[1]))
 keys = set()
 def add(repo, system):
@@ -4560,7 +4562,7 @@ print(" ".join(sorted(keys)))' "$DIR/handoff.json" 2> /dev/null)"
 tracker_rules_reject_public() { # -> 0, or dies naming the group(s)
   [ -f "$DIR/handoff.json" ] && command -v python3 > /dev/null 2>&1 || return 0
   local groups
-  groups="$(python3 -c 'import json,sys
+  groups="$(python3 -I -c 'import json,sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(0)
 rules = d.get("trackerRules") if isinstance(d, dict) else None
@@ -4588,7 +4590,7 @@ board_identity() { # -> 12 lowercase hex digits; dies on a shallow clone
     die "this board is a shallow clone, so it has no stable identity — and one tracker is written by one board (ADR 0017). Check it out with full history (git fetch --unshallow, or fetch-depth: 0 in CI) and run this again. Nothing was sent."
   fi
   if [ -n "$top" ] && [ -n "$root" ]; then
-    rel="$(python3 -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])))' "$DIR" "$top")"
+    rel="$(python3 -I -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])))' "$DIR" "$top")"
     printf '%s:%s' "$root" "$rel"
   else
     printf 'path:%s' "$(cd "$DIR" && pwd -P)"
@@ -4600,7 +4602,7 @@ board_identity() { # -> 12 lowercase hex digits; dies on a shallow clone
 # there. An adopted row keeps its old body in the tracker and carries _legacy, which mirror_plan
 # treats as never `same`, so the next update rewrites the marker in the issue itself.
 mirror_claim_tracker() { # existing-json -> normalized json; exit 4 with foreign ids on stderr
-  python3 - "$1" "$BOARD_ID" << 'PY'
+  python3 -I - "$1" "$BOARD_ID" << 'PY'
 import json, re, sys
 existing = json.loads(sys.argv[1] or "[]")
 bid = sys.argv[2]
@@ -4680,7 +4682,7 @@ tracker_is_public() { # repo -> 0 when the audience may be the public
   local adapter vis
   adapter="$(tracker_adapter)" || exit 3
   vis="$(printf '{"repo": "%s"}' "$1" | bash "$adapter" visibility 2> /dev/null \
-    | python3 -c 'import json, sys
+    | python3 -I -c 'import json, sys
 try: print(str(json.load(sys.stdin).get("visibility", "")).lower())
 except Exception: print("")' 2> /dev/null)"
   case "$vis" in private | internal) return 1 ;; *) return 0 ;; esac
@@ -4692,7 +4694,7 @@ board_allows_public() { # -> 0 when CUR_TRACKER's tracker sets allowPublic: true
   local e
   e="$(tracker_entry "$CUR_TRACKER")"
   [ -n "$e" ] || return 1
-  printf '%s' "$e" | python3 -c 'import json,sys
+  printf '%s' "$e" | python3 -I -c 'import json,sys
 raise SystemExit(0 if json.load(sys.stdin).get("allowPublic") is True else 1)'
 }
 
@@ -4809,9 +4811,9 @@ export_bundle_to_issue() { # id doc outdir branch do_claim force-secret
 ---
 **This is a bundle.** Each unit below has its own issue; claim, answer and return each one there. Nothing is reported against this issue."
     title="$(meta "$f" title)"
-    reply="$(tracker_call create "$(python3 -c 'import json, sys
+    reply="$(tracker_call create "$(python3 -I -c 'import json, sys
 print(json.dumps({"repo": sys.argv[1], "title": sys.argv[2], "body": sys.argv[3], "labels": ["handoff-delegation"]}))' "$repo" "$title" "$body")")" || exit 3
-    parent_num="$(printf '%s' "$reply" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("number", ""))')"
+    parent_num="$(printf '%s' "$reply" | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("number", ""))')"
     [ -n "$parent_num" ] || die "the tracker did not return an issue number for the bundle — check $repo before retrying."
     set_field "$f" external_ref "${ref_style}${parent_num}"
     set_field "$f" delegated_to "issue #$parent_num"
@@ -4850,9 +4852,9 @@ print(json.dumps({"repo": sys.argv[1], "title": sys.argv[2], "body": sys.argv[3]
     [ -f "$kbrief" ] || die "the brief for child $kid was not written — issues already opened for this bundle are kept; re-run to resume."
     body="$(cat "$kbrief")
 $(issue_result_footer)"
-    reply="$(tracker_call create "$(python3 -c 'import json, sys
+    reply="$(tracker_call create "$(python3 -I -c 'import json, sys
 print(json.dumps({"repo": sys.argv[1], "title": sys.argv[2], "body": sys.argv[3], "labels": ["handoff-delegation"]}))' "$repo" "$(meta "$kf" title)" "$body")")" || exit 3
-    kn="$(printf '%s' "$reply" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("number", ""))')"
+    kn="$(printf '%s' "$reply" | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("number", ""))')"
     [ -n "$kn" ] || die "the tracker did not return an issue number for child $kid — issues already opened for this bundle are kept; re-run to resume."
     set_field "$kf" external_ref "${ref_style}${kn}"
     set_field "$kf" delegated_to "issue #$kn"
@@ -4868,7 +4870,7 @@ print(json.dumps({"repo": sys.argv[1], "title": sys.argv[2], "body": sys.argv[3]
   # is simply never asked again; the cover's Units list is the portable form.
   if [ -n "$child_nums" ]; then
     local lreq
-    lreq="$(python3 -c 'import json, sys
+    lreq="$(python3 -I -c 'import json, sys
 kids = [int(n) for n in sys.argv[3].split()]
 print(json.dumps({"repo": sys.argv[1], "number": int(sys.argv[2]), "children": kids,
                   "owned": sorted(set(kids) | {int(sys.argv[2])})}))' "$repo" "$parent_num" "$child_nums")"
@@ -4924,9 +4926,9 @@ export_to_issue() { # id doc outdir branch do_claim force-secret
   body="$(cat "$brief")
 $(issue_result_footer)"
   title="$(meta "$f" title)"
-  reply="$(tracker_call create "$(python3 -c 'import json, sys
+  reply="$(tracker_call create "$(python3 -I -c 'import json, sys
 print(json.dumps({"repo": sys.argv[1], "title": sys.argv[2], "body": sys.argv[3], "labels": ["handoff-delegation"]}))' "$repo" "$title" "$body")")" || exit 3
-  number="$(printf '%s' "$reply" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("number", ""))')"
+  number="$(printf '%s' "$reply" | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("number", ""))')"
   [ -n "$number" ] || die "the tracker did not return an issue number — check $repo before retrying."
   set_field "$f" external_ref "${ref_style}${number}"
   set_field "$f" delegated_to "issue #$number"
@@ -4961,7 +4963,7 @@ import_result_from_issue() { # id [--force-repo] [--force-secret REASON]
   [ -f "$brief" ] || die "the brief $brief is missing, so there is nothing to splice the result into."
 
   comments="$(tracker_call comments "{\"repo\": \"$repo\", \"number\": $number}")" || exit 3
-  picked="$(printf '%s' "$comments" | python3 -c 'import json, re, shlex, sys
+  picked="$(printf '%s' "$comments" | python3 -I -c 'import json, re, shlex, sys
 found = None
 for c in json.load(sys.stdin):
     body = c.get("body", "")
@@ -5139,7 +5141,7 @@ drift_live_pass() { # -> this tracker's rows
   ownrefs="$(mktemp)" || return 1
   # The survey's progress lines are the mirror's narration, not this command's output.
   mirror_survey "$desired" "$gone" "$ownrefs" "$public" > /dev/null
-  mirror_plan "$existing" "$desired" "$gone" | python3 -c 'import json, sys
+  mirror_plan "$existing" "$desired" "$gone" | python3 -I -c 'import json, sys
 for line in sys.stdin:
     parts = line.rstrip("\n").split("\t")
     if len(parts) == 4 and parts[0] == "drift":
@@ -5216,7 +5218,7 @@ mirror_pass() { # dry(0|1) drift-rows-file -> 0, or 1 when a document was refuse
   nummap="$(mktemp)" || die "mktemp failed"
   created="$(mktemp)" || die "mktemp failed"
   drift="$(mktemp)" || die "mktemp failed"
-  printf '%s' "$existing" | python3 -c 'import json, re, sys
+  printf '%s' "$existing" | python3 -I -c 'import json, re, sys
 for i in sorted(json.load(sys.stdin), key=lambda i: i["number"]):
     m = re.search(r"<!-- handoff:(.*?) -->", i.get("body", ""))
     if m:
@@ -5229,7 +5231,7 @@ for i in sorted(json.load(sys.stdin), key=lambda i: i["number"]):
     if [ "$action" = drift ]; then
       # Reported in both modes and acted on in neither — a dry run and a real run see the same
       # divergence, and neither sends the issue anything (ADR 0014).
-      IFS=$'\t' read -r dstatus dstate <<< "$(printf '%s' "$payload" | python3 -c 'import json, sys
+      IFS=$'\t' read -r dstatus dstate <<< "$(printf '%s' "$payload" | python3 -I -c 'import json, sys
 d = json.load(sys.stdin)
 print("%s\t%s" % (d.get("status", "open"), d.get("state", "closed")))')"
       printf 'drift %s (#%s) — %s on the tracker, %s on the board\n' "${marker##*/}" "$number" "$dstate" "$dstatus"
@@ -5243,7 +5245,7 @@ print("%s\t%s" % (d.get("status", "open"), d.get("state", "closed")))')"
     case "$action" in
       create)
         reply="$(tracker_call create "$payload")" || exit 3
-        number="$(printf '%s' "$reply" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("number", ""))')"
+        number="$(printf '%s' "$reply" | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("number", ""))')"
         printf '%s\n' "$marker" >> "$created"
         printf '%s\t%s\n' "$marker" "$number" >> "$nummap"
         ;;
@@ -5262,7 +5264,7 @@ print("%s\t%s" % (d.get("status", "open"), d.get("state", "closed")))')"
       continue
     fi
     reply="$(tracker_call update "$lreq")" || exit 3
-    skipped="$(printf '%s' "$reply" | python3 -c 'import json, sys
+    skipped="$(printf '%s' "$reply" | python3 -I -c 'import json, sys
 try: print(json.load(sys.stdin).get("skipped") or "")
 except Exception: print("")')"
     printf 'link %s (#%s)\n' "${lmarker##*/}" "$lnum"
@@ -5301,7 +5303,7 @@ mirror_preflight() { # aliases -> 0, or dies
     # Refuse the WHOLE run, before any create, update or close — and list what is already out
     # there, because closing an issue hides nothing and a person has to decide what to do with it.
     existing="$(tracker_call list "{\"repo\": \"$repo\"}")" || exit 3
-    already="$(printf '%s' "$existing" | python3 -c 'import json, re, sys
+    already="$(printf '%s' "$existing" | python3 -I -c 'import json, re, sys
 rows = ["#%d (%s) %s" % (i["number"], i.get("state", ""), i.get("title", ""))
         for i in json.load(sys.stdin) if re.search(r"<!-- handoff:.*? -->", i.get("body", ""))]
 print(chr(10).join("         " + r for r in rows))')"
@@ -5429,7 +5431,7 @@ mirror_render() { # doc-path public(0|1) projection(summary|full) -> JSON line
     aud_alias="$(home_alias_for "$aud" "${GROUP:-}")"
     [ -n "$aud_alias" ] || aud_alias="$(home_alias_for "$aud")"
   fi
-  python3 - "$f" "${GROUP:-}" "$kids" "$(doc_type "$f")" "$(doc_env "$f")" "$public" "$BOARD_ID" "$projection" "$aud_alias" << 'PY'
+  python3 -I - "$f" "${GROUP:-}" "$kids" "$(doc_type "$f")" "$(doc_env "$f")" "$public" "$BOARD_ID" "$projection" "$aud_alias" << 'PY'
 import hashlib, json, re, sys
 
 path, group, kids, dtype, env, public, bid, projection, aud_alias = sys.argv[1:10]
@@ -5559,7 +5561,7 @@ PY
 # --dry-run). An issue is matched ONLY by its hidden marker — the delegation issues and anything a
 # person filed carry none, so the mirror cannot touch them.
 mirror_plan() { # existing-json desired-file gone-file
-  python3 - "$1" "$2" "$3" "$(tracker_setting repo)" "${GROUP:-}" "$BOARD_ID" << 'PY'
+  python3 -I - "$1" "$2" "$3" "$(tracker_setting repo)" "${GROUP:-}" "$BOARD_ID" << 'PY'
 import json, re, sys
 
 existing = json.loads(sys.argv[1] or "[]")
@@ -5654,7 +5656,7 @@ PY
 # can be linked, one without it cannot, so there is no capability probe. A parent CREATED in this
 # run has no row to read, so its links are sent once regardless.
 mirror_links() { # existing-json desired-file nummap-file created-file ownrefs-file drift-file
-  python3 - "$1" "$2" "$3" "$4" "$5" "$(tracker_setting repo)" "$6" << 'PYLINKS'
+  python3 -I - "$1" "$2" "$3" "$4" "$5" "$(tracker_setting repo)" "$6" << 'PYLINKS'
 import json, re, sys
 
 existing = json.loads(sys.argv[1] or "[]")
@@ -6978,7 +6980,7 @@ cmd_migrate() {
 # beside it survives.
 board_write_schema() { # n
   command -v python3 > /dev/null 2>&1 || return 0
-  python3 - "$DIR/handoff.json" "$1" << 'PY'
+  python3 -I - "$DIR/handoff.json" "$1" << 'PY'
 import json, os, sys
 path, n = sys.argv[1], int(sys.argv[2])
 try:
