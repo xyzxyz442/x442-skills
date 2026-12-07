@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Handoff hooks — makes the claim/release protocol self-enforcing.
 # Wired into each tool's hook config by setup-handoff (see the skill).
-# Usage: hooks.sh --kind sessionstart|pretool-edit|posttool-edit|stop [--tool claude|gemini|copilot] [--repo <name>] [--project-dir <path>]
+# Usage: hooks.sh --kind sessionstart|pretool-edit|pretool-shell|posttool-edit|stop [--tool claude|gemini|copilot] [--repo <name>] [--project-dir <path>]
 #
 # Every kind reads the hook's JSON payload on stdin. Identity is the payload's
 # session_id, which `handoff claim` records verbatim into .locks/<id>/owner as
@@ -67,6 +67,40 @@ while [ $# -gt 0 ]; do
     *) shift ;;
   esac
 done
+
+# pretool-shell is advice, not a gate (ADR 0031): it asks the person before a shell command runs
+# `handoff approve`, and says nothing otherwise. It never denies, and any failure means no answer.
+# It runs before the board setup below because it fires on every shell command and needs no board.
+# Gemini has no "ask" decision, so it is never wired there and answers nothing if wired by hand.
+if [ "$KIND" = pretool-shell ]; then
+  case "$TOOL" in claude | copilot) ;; *) exit 0 ;; esac
+  command -v python3 > /dev/null 2>&1 || exit 0
+  # The payload goes in as argv: a `python3 -` program would take stdin, where the payload arrives.
+  python3 -I -c '
+import json, re, sys
+tool, raw = sys.argv[1], sys.argv[2]
+try:
+    d = json.loads(raw)
+    ti = d.get("tool_input")
+    if ti is None:
+        ti = d.get("toolArgs")
+    if isinstance(ti, str):
+        ti = json.loads(ti)
+    cmd = ti.get("command") if isinstance(ti, dict) else None
+except Exception:
+    sys.exit(0)
+if not isinstance(cmd, str) or not re.search(
+    r"(?:^|[\s/;&|(`\x27\"])handoff(?:-cli)?\s+approve(?=$|[\s;&|)`\x27\"])", cmd
+):
+    sys.exit(0)
+reason = ("This command runs `handoff approve`. An approval records that a person reviewed this "
+          "handoff. Approve it yourself, and touch the key only if you meant to.")
+event = "preToolUse" if tool == "copilot" else "PreToolUse"
+print(json.dumps({"hookSpecificOutput": {"hookEventName": event,
+    "permissionDecision": "ask", "permissionDecisionReason": reason}}))
+' "$TOOL" "$(cat)" 2> /dev/null
+  exit 0
+fi
 
 # Configuration comes from config.sh — see the precedence note there. Identity used to be
 # DECLARED in the hook command as a HANDOFF_REPO= prefix; it is now DISCOVERED from the consuming
