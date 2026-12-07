@@ -90,7 +90,7 @@ try:
 except Exception:
     sys.exit(0)
 if not isinstance(cmd, str) or not re.search(
-    r"(?:^|[\s/;&|(`\x27\"])handoff(?:-cli)?\s+approve(?=$|[\s;&|)`\x27\"])", cmd
+    r"(?:^|[\s/;&|(`\x27\"])handoff(?:-cli)?[\x27\"]?\s+[\x27\"]?approve(?=$|[\s;&|)`\x27\"])", cmd
 ):
     sys.exit(0)
 reason = ("This command runs `handoff approve`. An approval records that a person reviewed this "
