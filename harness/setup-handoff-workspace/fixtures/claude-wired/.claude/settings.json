@@ -26,6 +26,15 @@
         "hooks": [
           {
             "type": "command",
+            "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; [ -f \"$R/.agents/handoff/scripts/hooks.sh\" ] || exit 0; bash \"$R/.agents/handoff/scripts/hooks.sh\" --kind pretool-shell --tool claude --project-dir \"$R\""
+          }
+        ],
+        "matcher": "Bash"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; [ -f \"$R/.agents/handoff/scripts/hooks.sh\" ] || exit 0; bash \"$R/.agents/handoff/scripts/hooks.sh\" --kind pretool-edit --tool claude --project-dir \"$R\""
           }
         ],
