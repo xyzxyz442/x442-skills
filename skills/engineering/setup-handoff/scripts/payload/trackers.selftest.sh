@@ -55,7 +55,9 @@ mkboard() { # [owner] -> path to a repo whose board is at .agents/handoff
   git -C "$r" config user.email "test@example.com"
   git -C "$r" config user.name "test"
   git -C "$r" remote add origin "git@github.com:$owner/board.git"
-  printf 'x\n' > "$r/README.md"
+  # The path makes each root commit unique. A board's identity hashes its root commit, and two
+  # boards made in the same second with the same content would otherwise share it.
+  printf '%s\n' "$r" > "$r/README.md"
   git -C "$r" add -A
   git -C "$r" commit -qm "initial commit"
   mkdir -p "$r/.agents/handoff/scripts" "$r/.agents/handoff/templates" "$r/.agents/handoff/archive"
