@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.25.0](https://github.com/xyzxyz442/x442-skills/compare/v0.24.0...v0.25.0) (2026-12-07)
+
+### 🚀 Features
+
+- **feature:** add handoff approve to sign an approval ([fd041be](https://github.com/xyzxyz442/x442-skills/commit/fd041be724253aa654188edcfdd78ca509fc5e87))
+- **feature:** add handoff verify-approval with a presence check ([4f6a7cb](https://github.com/xyzxyz442/x442-skills/commit/4f6a7cb58168450c85a290ccef57258d20e423bf))
+- **feature:** ask before an agent session runs handoff approve ([c6fc58b](https://github.com/xyzxyz442/x442-skills/commit/c6fc58b31f997306e835bd8c1178e6c38a209c81))
+- **feature:** check the signers file and document approvals ([72aba12](https://github.com/xyzxyz442/x442-skills/commit/72aba1203af83067066d0d45ba4907001d6850c6))
+- **feature:** show approval status in list and the session banner ([446b43d](https://github.com/xyzxyz442/x442-skills/commit/446b43d76c98cc0535292de939e501daef625b24))
+- **feature:** wire the approve advice hook for claude and copilot ([4140f88](https://github.com/xyzxyz442/x442-skills/commit/4140f8897cbc26c1b849efaa16012bad3c318fd6))
+
+### 🐞 Bug Fixes
+
+- **bug:** ask on a quoted handoff approve command ([82b954f](https://github.com/xyzxyz442/x442-skills/commit/82b954f30fbd899e9a8e311496a772da2424c2d0))
+- **bug:** carry older unpushed board commits onto the remote's tip ([88288da](https://github.com/xyzxyz442/x442-skills/commit/88288daf499c7057372720e16958b64b22f1d872))
+- **bug:** close four approval holes found in branch review ([cde5f20](https://github.com/xyzxyz442/x442-skills/commit/cde5f20d42f0594bd78b4caefa025eb0e270a8ce))
+- **bug:** close the review findings on signed approvals ([1a86725](https://github.com/xyzxyz442/x442-skills/commit/1a86725ae759a55b7b2fdc8df8b1ac97d6812157))
+- **bug:** restore the setup-handoff prefix on the payload stamp ([1d5a30b](https://github.com/xyzxyz442/x442-skills/commit/1d5a30bb6b8f348f362e33f638d0ab7480167991))
+- **bug:** run shipped python3 one-liners in isolated mode ([e3871ae](https://github.com/xyzxyz442/x442-skills/commit/e3871ae55054d0eb00bc640fc185da7ff8bc4cda))
+- **bug:** stop handoff hooks failing when the shared board is not cloned ([fce3ad3](https://github.com/xyzxyz442/x442-skills/commit/fce3ad309deafa01ad6e3027f2ba96c0530e1ba4))
+
+### 📚 Documentation
+
+- **docs:** accept adr 0031 for signed approvals on the handoff board ([a529971](https://github.com/xyzxyz442/x442-skills/commit/a529971086e5732f27c3c569f1368f95fab4c14c))
+- **docs:** add the implementation plan for signed approvals ([d1a4d56](https://github.com/xyzxyz442/x442-skills/commit/d1a4d566de3c4dda615700f840f4972e930b88ae))
+- **docs:** design the approval advice hook ([7107b93](https://github.com/xyzxyz442/x442-skills/commit/7107b93f0a7c7c09aa73a96db9ac75ae333a2955))
+- **docs:** document the approve advice hook ([9228ff7](https://github.com/xyzxyz442/x442-skills/commit/9228ff785f50d6e4b8d58c5fe9c2b5a51e62946e))
+- **docs:** drop machine paths and a team name from two plans ([0b1415c](https://github.com/xyzxyz442/x442-skills/commit/0b1415c61b4b69fc7a7cb5acfdb58b03059c7845))
+- **docs:** plan the approval advice hook ([7c3ea9a](https://github.com/xyzxyz442/x442-skills/commit/7c3ea9aa7d6aecfa1ec1778ae1048306486da07a))
+- **docs:** point changelog commit links at the rewritten history ([f9102f9](https://github.com/xyzxyz442/x442-skills/commit/f9102f91ecc35ebfa5eec98558613640f968d3c2))
+- **docs:** use neutral paths in a plan and a resolver comment ([15472da](https://github.com/xyzxyz442/x442-skills/commit/15472dac4cf56e043b75348bb32da0fee36fc6fa))
+
+### 🧪 Tests
+
+- **test:** add security-key approval fixtures and presence cases ([cee3577](https://github.com/xyzxyz442/x442-skills/commit/cee3577309505830b24082d74034b62e13f20c80))
+
+### 🔁 CI/CD
+
+- **ci:** refuse python3 one-liners that run without -I ([d3285a3](https://github.com/xyzxyz442/x442-skills/commit/d3285a3699acd19fb61af2c214aef0b793f8716e))
+
 ## [0.24.0](https://github.com/xyzxyz442/x442-skills/compare/v0.23.1...v0.24.0) (2026-12-03)
 
 ### 🚀 Features
