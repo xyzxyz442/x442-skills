@@ -292,6 +292,10 @@ def replace_managed(groups: list, ours: list) -> list:
 # The soft list also carries pretool-shell, the approve advice (ADR 0031): it only ever asks, so
 # every wired claude and copilot config gets it. Gemini has no "ask" decision, so it gets none.
 EDIT_MATCHER = "Edit|Write|MultiEdit"
+# Copilot tests a camelCase event's matcher against the whole runtime tool name, case-sensitively,
+# so the Claude names never fire there. Its file tools are edit and create, apply_patch for the models
+# that patch, and str_replace_editor (the runtime names the hooks reference maps to Edit and Write).
+COPILOT_EDIT_MATCHER = "edit|create|apply_patch|str_replace_editor"
 
 SCHEMAS = {
     "claude": {
@@ -317,11 +321,11 @@ SCHEMAS = {
     "copilot": {
         "soft": [
             ("sessionStart", "sessionstart", None),
-            ("postToolUse", "posttool-edit", EDIT_MATCHER),
+            ("postToolUse", "posttool-edit", COPILOT_EDIT_MATCHER),
             ("preToolUse", "pretool-shell", "bash"),
         ],
         "hard": [
-            ("preToolUse", "pretool-edit", EDIT_MATCHER),
+            ("preToolUse", "pretool-edit", COPILOT_EDIT_MATCHER),
             ("agentStop", "stop", None),
         ],
     },
@@ -625,6 +629,20 @@ def _selftest() -> int:
         k == "pretool-shell" for _e, k, _m in events_for("gemini", True)
     ), "gemini must never get the shell advice"
 
+    # Copilot's camelCase tool events match the whole runtime tool name, case-sensitively. Its file
+    # tools are edit, create, apply_patch (models that patch) and str_replace_editor. The Claude
+    # names (Edit|Write|MultiEdit) never fire there.
+    cop = {(e, k): m for e, k, m in events_for("copilot", True)}
+    assert (
+        cop[("preToolUse", "pretool-edit")]
+        == "edit|create|apply_patch|str_replace_editor"
+    ), cop
+    assert (
+        cop[("postToolUse", "posttool-edit")]
+        == "edit|create|apply_patch|str_replace_editor"
+    ), cop
+    assert ("PreToolUse", "pretool-edit", EDIT_MATCHER) in events_for("claude", True)
+
     # Primary claude now holds two managed PreToolUse groups. Both survive, and a re-run is a
     # fixed point -- including the first re-run on a config that still has only the edit gate.
     import tempfile
@@ -664,6 +682,42 @@ def _selftest() -> int:
         )
         wire(old, ".agents/handoff", "claude", True)
         assert pre_matchers(old) == ["Bash", EDIT_MATCHER], pre_matchers(old)
+
+        # A copilot config wired before the fix carries the Claude names; a re-run rewrites them.
+        cop_old = Path(td) / "copilot.json"
+        cop_old.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "hooks": {
+                        "preToolUse": [
+                            group(
+                                ".agents/handoff",
+                                "copilot",
+                                "pretool-edit",
+                                EDIT_MATCHER,
+                            )
+                        ],
+                        "postToolUse": [
+                            group(
+                                ".agents/handoff",
+                                "copilot",
+                                "posttool-edit",
+                                EDIT_MATCHER,
+                            )
+                        ],
+                    },
+                }
+            )
+        )
+        wire(cop_old, ".agents/handoff", "copilot", True)
+        hk = load(cop_old)["hooks"]
+        got = sorted(
+            g.get("matcher", "") for g in hk["preToolUse"] if group_is_managed(g)
+        )
+        assert got == ["bash", "edit|create|apply_patch|str_replace_editor"], got
+        got = [g.get("matcher", "") for g in hk["postToolUse"] if group_is_managed(g)]
+        assert got == ["edit|create|apply_patch|str_replace_editor"], got
 
     print("merge-hooks selftest OK")
     return 0

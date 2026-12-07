@@ -261,6 +261,8 @@ chk "a longer word after handoff does not ask" "" "$(adv claude "$(bash_cmd 'han
 chk "an edit payload does not ask (VS Code ignores matchers)" "" "$(adv claude '{"tool_name":"Edit","tool_input":{"file_path":"a.md"}}')"
 chk_contains "copilot toolArgs as an object asks" "$(adv copilot '{"toolName":"bash","toolArgs":{"command":"handoff approve x"}}')" '"hookEventName": "preToolUse"'
 chk_contains "copilot toolArgs as a JSON string asks" "$(adv copilot '{"toolName":"bash","toolArgs":"{\"command\":\"handoff approve x\"}"}')" "$ASKS"
+chk "copilot's ask carries the documented top-level decision" "ask" \
+  "$(adv copilot '{"toolName":"bash","toolArgs":{"command":"handoff approve x"}}' | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("permissionDecision", ""))' 2> /dev/null)"
 chk "gemini is never asked" "" "$(adv gemini "$(bash_cmd 'handoff approve x')")"
 chk "a garbage payload prints nothing" "" "$(adv claude 'not json')"
 chk "a garbage payload exits 0" "0" "$(
