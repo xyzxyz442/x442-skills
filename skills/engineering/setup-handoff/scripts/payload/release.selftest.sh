@@ -229,6 +229,66 @@ chk "an edit renews the holder's lease in the doc's own section" "yes" \
 chk "a lease in that section held by another session is not touched" "$XS_OTHER_EXP" \
   "$(sed -n 's/^expires=//p' "$XS/beta/.locks/b-other-handoff/owner")"
 
+printf '\nthe edit gate reads a Copilot payload (toolName edit/create, toolArgs.path)\n'
+# Copilot's camelCase events name the tool edit or create and pass the file as toolArgs.path, at
+# times with toolArgs as a JSON string. The gate read only file_path/filePath, so a Copilot edit of
+# a doc someone else held was allowed.
+cp_payload() { # session tool path [str] -> a Copilot tool-event payload
+  if [ "${4:-}" = str ]; then
+    printf '{"sessionId":"%s","toolName":"%s","toolArgs":"{\\"path\\":\\"%s\\"}"}' "$1" "$2" "$3"
+  else
+    printf '{"sessionId":"%s","toolName":"%s","toolArgs":{"path":"%s"}}' "$1" "$2" "$3"
+  fi
+}
+cp_gate() { # session tool path [str] -> "allow", or the deny payload; the hook runs as section alpha
+  local out
+  out="$(cp_payload "$@" | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind pretool-edit --tool copilot 2> /dev/null)"
+  case "$out" in *'"deny"'*) printf '%s' "$out" ;; *) echo allow ;; esac
+}
+cp_lease_until() { # lock dir, epoch -> rewrite the lease's expiry
+  grep -v '^expires=' "$1/owner" > "$1/owner.t"
+  printf 'expires=%s\n' "$2" >> "$1/owner.t"
+  mv "$1/owner.t" "$1/owner"
+}
+XS_C="$XS/beta/b-other-handoff.md" # held by xs-other
+cp_lease_until "$XS/beta/.locks/b-other-handoff" "$(($(now) + 7200))"
+chk_contains "a copilot edit of a doc another session holds is refused" \
+  "$(cp_gate xs-sess edit "$XS_C")" "CLAIMED by"
+chk_contains "so is a copilot create" "$(cp_gate xs-sess create "$XS_C")" "CLAIMED by"
+chk_contains "and an edit whose toolArgs is a JSON string" "$(cp_gate xs-sess edit "$XS_C" str)" "CLAIMED by"
+chk "the holder's copilot edit is allowed" "allow" "$(cp_gate xs-other edit "$XS_C")"
+chk "a copilot view of the doc is allowed" "allow" "$(cp_gate xs-sess view "$XS_C")"
+chk "the copilot deny carries the documented top-level decision" "deny" \
+  "$(cp_gate xs-sess edit "$XS_C" | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("permissionDecision", ""))' 2> /dev/null)"
+cp_lease_until "$XS/beta/.locks/b-other-handoff" "$(($(now) + 60))"
+cp_payload xs-other edit "$XS_C" \
+  | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind posttool-edit --tool copilot > /dev/null 2>&1
+chk "a copilot edit renews its holder's lease" "yes" \
+  "$([ "$(sed -n 's/^expires=//p' "$XS/beta/.locks/b-other-handoff/owner")" -gt "$(($(now) + 3600))" ] && echo yes || echo no)"
+# A model that edits with apply_patch sends raw patch text. It names each target on an
+# `*** Update File:` line (or Add File, Delete File, Move to), relative to the session's cwd, and one
+# patch can touch several files. A real Copilot run (--model auto) edited an unheld doc this way.
+cp_patch() { # session toolArgs-json [kind] -> "allow", or the deny payload
+  local out
+  out="$(printf '{"sessionId":"%s","cwd":"%s","toolName":"apply_patch","toolArgs":%s}' "$1" "$XS" "$2" \
+    | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind "${3:-pretool-edit}" --tool copilot 2> /dev/null)"
+  case "$out" in *'"deny"'*) printf '%s' "$out" ;; *) echo allow ;; esac
+}
+CP_P_ONE='"*** Begin Patch\n*** Update File: beta/b-other-handoff.md\n@@\n+x\n*** End Patch\n"'
+CP_P_TWO='"*** Begin Patch\n*** Update File: notes.md\n@@\n+x\n*** Update File: beta/b-other-handoff.md\n@@\n+x\n*** End Patch\n"'
+CP_P_DEL='"*** Begin Patch\n*** Delete File: beta/b-other-handoff.md\n*** End Patch\n"'
+CP_P_FREE='"*** Begin Patch\n*** Add File: notes.md\n+x\n*** End Patch\n"'
+chk_contains "an apply_patch of a doc another session holds is refused" "$(cp_patch xs-sess "$CP_P_ONE")" "CLAIMED by"
+chk_contains "so is a patch whose second file is that doc" "$(cp_patch xs-sess "$CP_P_TWO")" "CLAIMED by"
+chk_contains "so is a patch that deletes it" "$(cp_patch xs-sess "$CP_P_DEL")" "CLAIMED by"
+chk_contains "so is a patch sent as an object's input" "$(cp_patch xs-sess "{\"input\":$CP_P_ONE}")" "CLAIMED by"
+chk "the holder's apply_patch is allowed" "allow" "$(cp_patch xs-other "$CP_P_ONE")"
+chk "a patch that touches no board doc is allowed" "allow" "$(cp_patch xs-sess "$CP_P_FREE")"
+cp_lease_until "$XS/beta/.locks/b-other-handoff" "$(($(now) + 60))"
+cp_patch xs-other "$CP_P_TWO" posttool-edit > /dev/null
+chk "the holder's apply_patch renews its lease" "yes" \
+  "$([ "$(sed -n 's/^expires=//p' "$XS/beta/.locks/b-other-handoff/owner")" -gt "$(($(now) + 3600))" ] && echo yes || echo no)"
+
 printf '\na bundle closes itself when its last child closes verified (ADR 0029)\n'
 # A bundle holds no work of its own, so "every child done and verified" is its whole definition of
 # done. Closing it was a separate manual step nothing prompted, and a 5/5 bundle sat open for days.

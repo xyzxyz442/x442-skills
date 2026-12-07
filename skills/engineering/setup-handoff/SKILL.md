@@ -109,6 +109,15 @@ wired Claude and Copilot
 - **In VS Code chat the edit gate sees every tool call**, because VS Code ignores matchers. It
   lets reads and terminal commands through, refuses an edit of a board doc you have not claimed,
   and keeps gating any tool it does not recognize.
+- **Copilot's own file matches Copilot's own tool names.** In `.github/hooks/handoff.json` the edit
+  hooks match `edit|create|apply_patch|str_replace_editor`. Copilot tests a camelCase event's
+  matcher against the whole runtime tool name, case-sensitively, so the Claude names
+  (`Edit|Write|MultiEdit`) never fire there. Which edit tool runs depends on the model: some models
+  edit with `apply_patch`, whose input is patch text that can name several files. The gate reads
+  every file the edit names (`toolArgs.path`, or each `*** Update File:`, `Add File`, `Delete File`
+  and `Move to` line of a patch, relative to the session's `cwd`) and refuses the edit if any one
+  of them is a doc you do not hold. It writes its decision as top-level `permissionDecision`, the
+  form the hooks reference documents.
 - **The verifier fails `vscode.copilot_off_uncovered`** when `.github/hooks/handoff.json` is switched off in VS Code but
   the committed Claude-format file does not cover it. That combination silently removes these hooks
   for every teammate in VS Code chat.

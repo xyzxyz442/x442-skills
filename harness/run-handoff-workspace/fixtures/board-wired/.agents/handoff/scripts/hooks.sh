@@ -96,8 +96,11 @@ if not isinstance(cmd, str) or not re.search(
 reason = ("This command runs `handoff approve`. An approval records that a person reviewed this "
           "handoff. Approve it yourself, and touch the key only if you meant to.")
 event = "preToolUse" if tool == "copilot" else "PreToolUse"
-print(json.dumps({"hookSpecificOutput": {"hookEventName": event,
-    "permissionDecision": "ask", "permissionDecisionReason": reason}}))
+out = {"hookSpecificOutput": {"hookEventName": event,
+    "permissionDecision": "ask", "permissionDecisionReason": reason}}
+if tool == "copilot":  # the hooks reference documents top-level fields
+    out = {"permissionDecision": "ask", "permissionDecisionReason": reason, **out}
+print(json.dumps(out))
 ' "$TOOL" "$(cat)" 2> /dev/null
   exit 0
 fi
@@ -358,9 +361,9 @@ lock_live() { [ -d "$LOCKS/$1" ] && [ "$(date +%s)" -lt "$(lock_expires "$1")" ]
 is_archived() { [ -f "$(arch_file "$1")" ]; }
 
 # --- payload field extraction: python3 first (repo standard), sed fallback ------------
-py_field() { # $1 = session|path|source|tool|parses
+py_field() { # $1 = session|path|paths|source|tool|parses
   printf '%s' "$PAYLOAD" | python3 -I -c '
-import json, sys
+import json, os, re, sys
 try:
     d = json.load(sys.stdin)
 except Exception:
@@ -376,8 +379,40 @@ elif w == "source":
     print(d.get("source") or "")
 else:
     ti = d.get("tool_input") or d.get("toolArgs") or {}
+    if isinstance(ti, str):  # Copilot can send toolArgs as a JSON string, or as raw patch text
+        try:
+            ti = json.loads(ti)
+        except Exception:
+            pass
     tr = d.get("tool_response") or {}
-    print(ti.get("file_path") or ti.get("filePath") or tr.get("filePath") or "")
+    if not isinstance(tr, dict):
+        tr = {}
+    found, texts = [], []
+    if isinstance(ti, dict):
+        # The Copilot edit and create tools name the file `path`.
+        for k in ("file_path", "filePath", "path"):
+            v = ti.get(k)
+            if isinstance(v, str) and v:
+                found.append(v)
+                break
+        texts = [v for v in ti.values() if isinstance(v, str)]
+    elif isinstance(ti, str):
+        texts = [ti]
+    # apply_patch names every target on a line of its own, relative to the session cwd.
+    for t in texts:
+        if "*** Begin Patch" in t:
+            found += re.findall(r"(?m)^\*\*\* (?:Add File|Delete File|Update File|Move to): (.+?)[ \t]*$", t)
+    v = tr.get("filePath")
+    if not found and isinstance(v, str) and v:
+        found.append(v)
+    cwd = d.get("cwd") if isinstance(d.get("cwd"), str) else ""
+    out = []
+    for p in found:
+        if cwd and not os.path.isabs(p):
+            p = os.path.join(cwd, p)
+        if p not in out:
+            out.append(p)
+    print("\n".join(out) if w == "paths" else (out[0] if out else ""))
 ' "$1" 2> /dev/null
 }
 sed_field() { # $1 = session|path|source|tool  (best-effort, no python3)
@@ -385,7 +420,7 @@ sed_field() { # $1 = session|path|source|tool  (best-effort, no python3)
     tool) printf '%s' "$PAYLOAD" | sed -n 's/.*"tool_\{0,1\}[nN]ame"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
     source) printf '%s' "$PAYLOAD" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
     session) printf '%s' "$PAYLOAD" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
-    path) printf '%s' "$PAYLOAD" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
+    path | paths) printf '%s' "$PAYLOAD" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
   esac
 }
 # VS Code chat runs Claude-format hooks with matchers IGNORED (ADR 0024), so the edit gate sees every
@@ -423,7 +458,9 @@ if mode == "deny":
     if tool == "gemini":
         o = {"decision": "deny", "reason": s}
     elif tool == "copilot":
-        o = {"hookSpecificOutput": {"hookEventName": "preToolUse",
+        # The hooks reference documents top-level fields; the wrapper is kept for older runtimes.
+        o = {"permissionDecision": "deny", "permissionDecisionReason": s,
+             "hookSpecificOutput": {"hookEventName": "preToolUse",
              "permissionDecision": "deny", "permissionDecisionReason": s}}
     else:
         o = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
@@ -644,6 +681,47 @@ held_context() { # session -> the re-injected working set for every live lease i
   printf 'Context compacted — the handoffs you hold, restored (read the rest with %s/handoff show <id>):\n\n%s' "$hd" "$out"
 }
 
+# The edit gate for one file: returns when the edit may go ahead, and denies (and exits) when not.
+# Reads $session. Sets LOCKS to the section the doc lives in.
+gate_path() { # $1 = path
+  local path="$1" id cpath ddir claim_env
+  id="$(doc_id_of "$path")" || return 0
+
+  [ "$id" = "INDEX" ] && deny "INDEX.md is generated — never hand-edit it. Change the handoff doc's frontmatter, then run: ${hd}/handoff index"
+  [ "$id" = "TRACKER-DRIFT" ] && deny "TRACKER-DRIFT.md is generated by \`handoff mirror\` — never hand-edit it. Drift clears when the board and the tracker agree: close the handoff with evidence (\`${hd}/handoff release <id> --status done --verified-by \"…\"\`), or reopen the issue in the tracker. The next mirror run rewrites the file."
+
+  # Read the doc by its canonical path (the id alone can't be turned back into a path on a grouped
+  # board — the stem may carry a group prefix, or the file may sit in a group subdir).
+  cpath="$(cd "$(dirname "$path")" 2> /dev/null && pwd)/$(basename "$path")"
+  # Standalone/reference docs are gate-exempt: they carry no lease and are freely editable.
+  # An absent type means coordination (gated), so legacy docs behave exactly as before. Only an
+  # existing doc can be standalone — a brand-new (not-yet-written) doc stays gated. Orchestrators
+  # are exempt for the same reason: they carry no lease, only an index of the children that do.
+  if [ -f "$cpath" ]; then
+    case "$(meta "$cpath" type)" in standalone | orchestrator) return 0 ;; esac
+  fi
+
+  # The lease lives in the section the DOC sits in: a subfolder board keeps one .locks per section,
+  # and a doc's path names its section. The session's own section is only the default for a path
+  # that names none. Flat and prefix boards keep every lock in $DIR/.locks, so nothing changes there.
+  ddir="$(doc_section_dir "$path")"
+  LOCKS="$ddir/.locks"
+  claim_env=""
+  [ "$ddir" != "$DIR" ] && [ "$ddir" != "$(sec_dir)" ] && claim_env="HANDOFF_GROUP=$(basename "$ddir") "
+
+  if lock_live "$id"; then
+    # A legacy lease with no recorded session can't be matched; allow rather than
+    # lock out the rightful holder. New leases always carry session=, so the gate is exact.
+    [ -z "$(lock_session "$id")" ] && return 0
+    [ "$(lock_session "$id")" = "$session" ] && return 0
+    deny "'$id' is CLAIMED by $(lock_owner "$id"). Do not work on it and do not edit its doc — pick another handoff, or tell the user who holds it."
+  fi
+  if [ -d "$LOCKS/$id" ]; then
+    deny "'$id' has a STALE lease from $(lock_owner "$id"). Take it over first: ${claim_env}${hd}/handoff claim $id \"note\" — the takeover gets logged."
+  fi
+  deny "You do not hold the lease on '$id'. Claim it before editing: ${claim_env}${hd}/handoff claim $id \"what you're doing\" — then re-try this edit."
+}
+
 case "$KIND" in
 
   sessionstart)
@@ -834,8 +912,8 @@ Re-run setup-handoff to update it, or fix config.json if it exists but is malfor
     # session banner already told the user the gate is off (see CLI_OK above).
     [ "$CLI_OK" = "1" ] || exit 0
     read_only_tool "$(field tool)" && exit 0
-    path="$(field path)"
-    if [ -z "$path" ]; then
+    paths="$(field paths)"
+    if [ -z "$paths" ]; then
       # A payload python3 parsed but that names no file is not a file edit -- a terminal call
       # reaching this gate under VS Code, say, whose command may well name the board (ADR 0024).
       if command -v python3 > /dev/null 2>&1 && [ "$(py_field parses)" = 1 ]; then
@@ -850,55 +928,34 @@ Re-run setup-handoff to update it, or fix config.json if it exists but is malfor
         *) exit 0 ;;
       esac
     fi
-    id="$(doc_id_of "$path")" || exit 0
-
-    [ "$id" = "INDEX" ] && deny "INDEX.md is generated — never hand-edit it. Change the handoff doc's frontmatter, then run: ${hd}/handoff index"
-    [ "$id" = "TRACKER-DRIFT" ] && deny "TRACKER-DRIFT.md is generated by \`handoff mirror\` — never hand-edit it. Drift clears when the board and the tracker agree: close the handoff with evidence (\`${hd}/handoff release <id> --status done --verified-by \"…\"\`), or reopen the issue in the tracker. The next mirror run rewrites the file."
-
-    # Read the doc by its canonical path (the id alone can't be turned back into a path on a grouped
-    # board — the stem may carry a group prefix, or the file may sit in a group subdir).
-    cpath="$(cd "$(dirname "$path")" 2> /dev/null && pwd)/$(basename "$path")"
-    # Standalone/reference docs are gate-exempt: they carry no lease and are freely editable.
-    # An absent type means coordination (gated), so legacy docs behave exactly as before. Only an
-    # existing doc can be standalone — a brand-new (not-yet-written) doc stays gated. Orchestrators
-    # are exempt for the same reason: they carry no lease, only an index of the children that do.
-    if [ -f "$cpath" ]; then
-      case "$(meta "$cpath" type)" in standalone | orchestrator) exit 0 ;; esac
-    fi
-
-    # The lease lives in the section the DOC sits in: a subfolder board keeps one .locks per section,
-    # and a doc's path names its section. The session's own section is only the default for a path
-    # that names none. Flat and prefix boards keep every lock in $DIR/.locks, so nothing changes there.
-    ddir="$(doc_section_dir "$path")"
-    LOCKS="$ddir/.locks"
-    claim_env=""
-    [ "$ddir" != "$DIR" ] && [ "$ddir" != "$(sec_dir)" ] && claim_env="HANDOFF_GROUP=$(basename "$ddir") "
-
     session="$(field session)"
-    if lock_live "$id"; then
-      # A legacy lease with no recorded session can't be matched; allow rather than
-      # lock out the rightful holder. New leases always carry session=, so the gate is exact.
-      [ -z "$(lock_session "$id")" ] && exit 0
-      [ "$(lock_session "$id")" = "$session" ] && exit 0
-      deny "'$id' is CLAIMED by $(lock_owner "$id"). Do not work on it and do not edit its doc — pick another handoff, or tell the user who holds it."
-    fi
-    if [ -d "$LOCKS/$id" ]; then
-      deny "'$id' has a STALE lease from $(lock_owner "$id"). Take it over first: ${claim_env}${hd}/handoff claim $id \"note\" — the takeover gets logged."
-    fi
-    deny "You do not hold the lease on '$id'. Claim it before editing: ${claim_env}${hd}/handoff claim $id \"what you're doing\" — then re-try this edit."
+    # One edit can name several files (an apply_patch); every one of them must pass.
+    while IFS= read -r path; do
+      [ -n "$path" ] && gate_path "$path"
+    done << EOF
+$paths
+EOF
     ;;
 
   posttool-edit)
     session="$(field session)"
     touch_my_leases "$session"               # active work keeps its lease alive
     read_only_tool "$(field tool)" && exit 0 # a read changed no doc (matchers ignored, ADR 0024)
-    path="$(field path)"
-    [ -n "$path" ] || exit 0
-    doc_id_of "$path" > /dev/null || exit 0
-    # A doc claimed in another section keeps its lease in that section's .locks (the rule the
-    # pretool-edit gate reads by), which the touch above never reaches.
-    ddir="$(doc_section_dir "$path")"
-    [ "$ddir/.locks" != "$LOCKS" ] && LOCKS="$ddir/.locks" && touch_my_leases "$session"
+    paths="$(field paths)"
+    [ -n "$paths" ] || exit 0
+    hit=""
+    while IFS= read -r path; do
+      [ -n "$path" ] || continue
+      doc_id_of "$path" > /dev/null || continue
+      hit=1
+      # A doc claimed in another section keeps its lease in that section's .locks (the rule the
+      # pretool-edit gate reads by), which the touch above never reaches.
+      ddir="$(doc_section_dir "$path")"
+      [ "$ddir/.locks" != "$LOCKS" ] && LOCKS="$ddir/.locks" && touch_my_leases "$session"
+    done << EOF
+$paths
+EOF
+    [ -n "$hit" ] || exit 0
     "$DIR/handoff" index > /dev/null 2>&1 || true # index can never drift from the docs
     ;;
 
