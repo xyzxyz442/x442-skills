@@ -45,7 +45,7 @@ hooks are per-tool, and the user chooses which one tool gets **hard** enforcemen
    reportable with `./handoff --which`, and repointing a repo at another board needs no committed
    edit — export `HANDOFF_BOARD_PATH`.
 2. **One enforcement core (`hooks.sh`).** A single dispatcher runs every hook kind
-   (`sessionstart` / `pretool-edit` / `posttool-edit` / `stop`). It parses each tool's payload
+   (`sessionstart` / `pretool-edit` / `pretool-shell` / `posttool-edit` / `stop`). It parses each tool's payload
    with **python3** (this repo standardises on python3, not `jq`) and emits that tool's native
    deny/context shape. Ownership is settled by an **atomic `mkdir` lock**; the gate matches the
    payload's `session_id` against the `session=` the lease records — that equality is the whole
@@ -54,6 +54,9 @@ hooks are per-tool, and the user chooses which one tool gets **hard** enforcemen
    config, **merging** (it strips only handoff-managed groups, never other keys). Only the
    **primary** tool gets the `pretool-edit` **deny** gate + `stop` nag (hard enforcement);
    the rest get `sessionstart` board-injection + `posttool-edit` index-regen (advisory).
+   Every wired Claude Code and Copilot config, primary or not, also gets `pretool-shell`: it asks
+   the person before a shell command runs `handoff approve`, and never denies
+   ([ADR 0031](../../../docs/adr/0031-an-approval-is-signed-by-a-hardware-key-and-gates-nothing.md)).
 
 ### Per-tool support
 
@@ -68,6 +71,12 @@ their documented hook references but are wired best-effort; for those, the AGENT
 is the behavioral guarantee. Sources: [Claude Code hooks](https://code.claude.com/docs/en/hooks.md),
 [Gemini CLI hooks](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md),
 [Copilot hooks](https://docs.github.com/en/copilot/reference/hooks-reference).
+
+**The approve advice (`pretool-shell`) is wired on Claude Code and Copilot only.** It answers
+"ask" on the `PreToolUse` / `preToolUse` shell tool (`Bash` / `bash`). Gemini CLI's `BeforeTool`
+has no "ask" decision, only allow or deny, so Gemini gets no shell hook; there the key touch is the
+only prompt. Where nobody can answer a prompt (`claude -p` with no permission host, the Copilot
+cloud agent, Copilot autopilot), the tool turns "ask" into a deny, and the agent reads the reason.
 
 **Context after compaction is restored on Claude Code only** (ADR 0012). Claude Code re-runs
 `SessionStart` with `source: "compact"` after compacting, and `sessionstart` then re-injects, for
