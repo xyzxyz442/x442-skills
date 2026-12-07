@@ -237,3 +237,37 @@ printf 'import sys\nprint("sk 1")\nsys.exit(0)\n' > "$HP/base64.py"
 chk_contains "a module planted in the working directory cannot fake a touch" \
   "$(hb "$HP" verify-approval fixture-notouch)" "approval unverified — no user presence"
 unset HANDOFF_HANDLE
+
+printf '\nthe approve advice hook asks before an agent signs\n'
+# ADR 0031: the touch is the control, the hook is only a prompt. It answers "ask" on a shell command
+# that runs `handoff approve`, and nothing at all otherwise: it never denies, and Gemini has no ask.
+adv() { # tool payload -> what pretool-shell prints
+  printf '%s' "$2" | bash "$SRC/hooks.sh" --kind pretool-shell --tool "$1" 2> /dev/null
+}
+bash_cmd() { python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$1"; }
+ASKS='"permissionDecision": "ask"'
+chk_contains "an env-prefixed approve asks" "$(adv claude "$(bash_cmd 'HANDOFF_GROUP=x442 ../.agents/handoff/handoff approve my-doc --decision approve')")" "$ASKS"
+chk_contains "the claude answer is a PreToolUse decision" "$(adv claude "$(bash_cmd 'handoff approve x')")" '"hookEventName": "PreToolUse"'
+chk_contains "the reason names the command" "$(adv claude "$(bash_cmd 'handoff approve x')")" 'runs `handoff approve`'
+chk_contains "a relative path asks" "$(adv claude "$(bash_cmd './.agents/handoff/handoff approve x')")" "$ASKS"
+chk_contains "a bash -c string asks" "$(adv claude "$(bash_cmd "bash -c 'cd /w && handoff approve x'")")" "$ASKS"
+chk_contains "the vendored CLI asks" "$(adv claude "$(bash_cmd '.agents/handoff/scripts/handoff-cli approve x')")" "$ASKS"
+chk_contains "a quoted CLI path asks" "$(adv claude "$(bash_cmd '"$R/.agents/handoff/handoff" approve x')")" "$ASKS"
+chk_contains "a quoted CLI name asks" "$(adv claude "$(bash_cmd "'handoff' approve x")")" "$ASKS"
+chk_contains "a quoted subcommand asks" "$(adv claude "$(bash_cmd 'handoff "approve" x')")" "$ASKS"
+chk "verify-approval does not ask" "" "$(adv claude "$(bash_cmd 'handoff verify-approval x')")"
+chk "list does not ask" "" "$(adv claude "$(bash_cmd 'handoff list')")"
+chk "a longer word after handoff does not ask" "" "$(adv claude "$(bash_cmd 'handoff approved-list')")"
+chk "an edit payload does not ask (VS Code ignores matchers)" "" "$(adv claude '{"tool_name":"Edit","tool_input":{"file_path":"a.md"}}')"
+chk_contains "copilot toolArgs as an object asks" "$(adv copilot '{"toolName":"bash","toolArgs":{"command":"handoff approve x"}}')" '"hookEventName": "preToolUse"'
+chk_contains "copilot toolArgs as a JSON string asks" "$(adv copilot '{"toolName":"bash","toolArgs":"{\"command\":\"handoff approve x\"}"}')" "$ASKS"
+chk "gemini is never asked" "" "$(adv gemini "$(bash_cmd 'handoff approve x')")"
+chk "a garbage payload prints nothing" "" "$(adv claude 'not json')"
+chk "a garbage payload exits 0" "0" "$(
+  printf 'not json' | bash "$SRC/hooks.sh" --kind pretool-shell --tool claude > /dev/null 2>&1
+  echo $?
+)"
+ADV_PLANT="$(mktemp -d)"
+printf 'raise SystemExit(0)\n' > "$ADV_PLANT/json.py"
+chk_contains "a json.py planted in the working directory cannot silence the advice" \
+  "$(cd "$ADV_PLANT" && adv claude "$(bash_cmd 'handoff approve x')")" "$ASKS"
