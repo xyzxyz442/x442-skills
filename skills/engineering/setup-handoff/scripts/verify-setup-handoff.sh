@@ -696,6 +696,10 @@ if [ -f "$HK" ]; then
   # pretool on an ordinary repo file must ALLOW (empty) — never block non-handoff files.
   out=$(printf '{"session_id":"verify","tool_input":{"file_path":"%s/src/app.js"}}' "$ROOT" | bash "$HK" --kind pretool-edit --tool claude 2> /dev/null)
   [ -z "$out" ] && ok hook.pretool.allow_ordinary "pretool-edit allows ordinary (non-handoff) files" || bad hook.pretool.allow_ordinary "pretool-edit wrongly acted on an ordinary file"
+
+  # pretool-shell on `handoff approve` must ASK (ADR 0031). It is advice, so a miss warns, not fails.
+  out=$(printf '{"session_id":"verify","tool_name":"Bash","tool_input":{"command":"handoff approve verify-probe"}}' | bash "$HK" --kind pretool-shell --tool claude 2> /dev/null)
+  if is_json_str "$out" && printf '%s' "$out" | grep -qE '"permissionDecision": *"ask"'; then ok hook.pretool.shell_ask "pretool-shell asks before handoff approve"; else warn hook.pretool.shell_ask "pretool-shell did not ask before handoff approve — re-run setup-handoff"; fi
 else
   bad hook.present "hooks.sh missing — cannot fire"
 fi

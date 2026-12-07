@@ -80,7 +80,8 @@ keeps no roles (ADR 0011), and `reviewer` stays a pointer (ADR 0016).
 - **Any listed signer counts.** The doc does not name who must approve it. Whether the signer is the
   right person is a judgment for whoever reads the approval, the same as for `reviewer`.
 - **The agent hook is advice.** A cooperative `PreToolUse` rule asks before an agent session runs
-  `handoff approve`. The touch is the control, and the hook is only a prompt.
+  `handoff approve` on Claude Code and Copilot; Gemini CLI has no ask decision, so there the touch
+  is the only prompt. The touch is the control, and the hook is only a prompt.
 - **No schema bump.** The doc gains an optional section and no frontmatter field. Migration has
   nothing to do.
 

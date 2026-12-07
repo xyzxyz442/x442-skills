@@ -289,6 +289,8 @@ def replace_managed(groups: list, ours: list) -> list:
 
 # Which events each tool wires, and whether a matcher/deny applies.
 # (event_name, kind, matcher_or_None). Primary adds the PreToolUse deny + Stop nag.
+# The soft list also carries pretool-shell, the approve advice (ADR 0031): it only ever asks, so
+# every wired claude and copilot config gets it. Gemini has no "ask" decision, so it gets none.
 EDIT_MATCHER = "Edit|Write|MultiEdit"
 
 SCHEMAS = {
@@ -296,6 +298,7 @@ SCHEMAS = {
         "soft": [
             ("SessionStart", "sessionstart", None),
             ("PostToolUse", "posttool-edit", EDIT_MATCHER),
+            ("PreToolUse", "pretool-shell", "Bash"),
         ],
         "hard": [("PreToolUse", "pretool-edit", EDIT_MATCHER), ("Stop", "stop", None)],
     },
@@ -315,6 +318,7 @@ SCHEMAS = {
         "soft": [
             ("sessionStart", "sessionstart", None),
             ("postToolUse", "posttool-edit", EDIT_MATCHER),
+            ("preToolUse", "pretool-shell", "bash"),
         ],
         "hard": [
             ("preToolUse", "pretool-edit", EDIT_MATCHER),
@@ -604,6 +608,62 @@ def _selftest() -> int:
                     assert (
                         needle in out["additionalContext"]
                     ), f"{label}: banner lacks {needle}"
+
+    # The approve advice (ADR 0031) is soft: every wired claude and copilot config gets it, primary
+    # or not. Gemini has no "ask" decision, so it never does.
+    shell_claude = ("PreToolUse", "pretool-shell", "Bash")
+    assert shell_claude in events_for(
+        "claude", False
+    ), "advisory claude lacks the shell advice"
+    assert shell_claude in events_for(
+        "claude", True
+    ), "primary claude lacks the shell advice"
+    assert ("preToolUse", "pretool-shell", "bash") in events_for(
+        "copilot", False
+    ), "copilot lacks the shell advice"
+    assert not any(
+        k == "pretool-shell" for _e, k, _m in events_for("gemini", True)
+    ), "gemini must never get the shell advice"
+
+    # Primary claude now holds two managed PreToolUse groups. Both survive, and a re-run is a
+    # fixed point -- including the first re-run on a config that still has only the edit gate.
+    import tempfile
+
+    def pre_matchers(p: Path) -> list:
+        return sorted(
+            g.get("matcher", "")
+            for g in load(p)["hooks"]["PreToolUse"]
+            if group_is_managed(g)
+        )
+
+    with tempfile.TemporaryDirectory() as td:
+        cfg = Path(td) / "settings.json"
+        wire(cfg, ".agents/handoff", "claude", True)
+        assert pre_matchers(cfg) == ["Bash", EDIT_MATCHER], pre_matchers(cfg)
+        first = cfg.read_bytes()
+        wire(cfg, ".agents/handoff", "claude", True)
+        assert pre_matchers(cfg) == ["Bash", EDIT_MATCHER], pre_matchers(cfg)
+        assert cfg.read_bytes() == first, "a re-run must change nothing"
+
+        old = Path(td) / "old.json"
+        old.write_text(
+            json.dumps(
+                {
+                    "hooks": {
+                        "PreToolUse": [
+                            group(
+                                ".agents/handoff",
+                                "claude",
+                                "pretool-edit",
+                                EDIT_MATCHER,
+                            )
+                        ]
+                    }
+                }
+            )
+        )
+        wire(old, ".agents/handoff", "claude", True)
+        assert pre_matchers(old) == ["Bash", EDIT_MATCHER], pre_matchers(old)
 
     print("merge-hooks selftest OK")
     return 0
