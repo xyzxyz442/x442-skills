@@ -296,6 +296,9 @@ EDIT_MATCHER = "Edit|Write|MultiEdit"
 # so the Claude names never fire there. Its file tools are edit and create, apply_patch for the models
 # that patch, and str_replace_editor (the runtime names the hooks reference maps to Edit and Write).
 COPILOT_EDIT_MATCHER = "edit|create|apply_patch|str_replace_editor"
+# Gemini tests a matcher as an unanchored, case-sensitive regex against its own tool names, and its
+# file tools are write_file and replace, so the Claude names never fire there either.
+GEMINI_EDIT_MATCHER = "write_file|replace"
 
 SCHEMAS = {
     "claude": {
@@ -310,10 +313,10 @@ SCHEMAS = {
     "gemini": {
         "soft": [
             ("SessionStart", "sessionstart", None),
-            ("AfterTool", "posttool-edit", EDIT_MATCHER),
+            ("AfterTool", "posttool-edit", GEMINI_EDIT_MATCHER),
         ],
         "hard": [
-            ("BeforeTool", "pretool-edit", EDIT_MATCHER),
+            ("BeforeTool", "pretool-edit", GEMINI_EDIT_MATCHER),
             ("AfterAgent", "stop", None),
         ],
     },
@@ -643,6 +646,12 @@ def _selftest() -> int:
     ), cop
     assert ("PreToolUse", "pretool-edit", EDIT_MATCHER) in events_for("claude", True)
 
+    # Gemini tests a tool matcher as an unanchored, case-sensitive regex against its own tool names.
+    # Its file tools are write_file and replace, so the Claude names never fire there either.
+    gem = {(e, k): m for e, k, m in events_for("gemini", True)}
+    assert gem[("BeforeTool", "pretool-edit")] == "write_file|replace", gem
+    assert gem[("AfterTool", "posttool-edit")] == "write_file|replace", gem
+
     # Primary claude now holds two managed PreToolUse groups. Both survive, and a re-run is a
     # fixed point -- including the first re-run on a config that still has only the edit gate.
     import tempfile
@@ -718,6 +727,38 @@ def _selftest() -> int:
         assert got == ["bash", "edit|create|apply_patch|str_replace_editor"], got
         got = [g.get("matcher", "") for g in hk["postToolUse"] if group_is_managed(g)]
         assert got == ["edit|create|apply_patch|str_replace_editor"], got
+
+        # A gemini config wired before the fix carries the Claude names; a re-run rewrites them.
+        gem_old = Path(td) / "gemini.json"
+        gem_old.write_text(
+            json.dumps(
+                {
+                    "hooks": {
+                        "BeforeTool": [
+                            group(
+                                ".agents/handoff",
+                                "gemini",
+                                "pretool-edit",
+                                EDIT_MATCHER,
+                            )
+                        ],
+                        "AfterTool": [
+                            group(
+                                ".agents/handoff",
+                                "gemini",
+                                "posttool-edit",
+                                EDIT_MATCHER,
+                            )
+                        ],
+                    }
+                }
+            )
+        )
+        wire(gem_old, ".agents/handoff", "gemini", True)
+        hk = load(gem_old)["hooks"]
+        for ev in ("BeforeTool", "AfterTool"):
+            got = [g.get("matcher", "") for g in hk[ev] if group_is_managed(g)]
+            assert got == ["write_file|replace"], (ev, got)
 
     print("merge-hooks selftest OK")
     return 0

@@ -118,6 +118,10 @@ wired Claude and Copilot
   and `Move to` line of a patch, relative to the session's `cwd`) and refuses the edit if any one
   of them is a doc you do not hold. It writes its decision as top-level `permissionDecision`, the
   form the hooks reference documents.
+- **Gemini's file matches Gemini's own tool names too.** In `.gemini/settings.json` the edit hooks
+  match `write_file|replace`. Gemini tests a matcher as a case-sensitive regular expression against
+  its own tool names, so the Claude names never fire there. The gate reads `tool_input.file_path`,
+  relative to the session's `cwd`, and refuses with a top-level `decision`.
 - **The verifier fails `vscode.copilot_off_uncovered`** when `.github/hooks/handoff.json` is switched off in VS Code but
   the committed Claude-format file does not cover it. That combination silently removes these hooks
   for every teammate in VS Code chat.
