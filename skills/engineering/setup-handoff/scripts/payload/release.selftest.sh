@@ -289,6 +289,21 @@ cp_patch xs-other "$CP_P_TWO" posttool-edit > /dev/null
 chk "the holder's apply_patch renews its lease" "yes" \
   "$([ "$(sed -n 's/^expires=//p' "$XS/beta/.locks/b-other-handoff/owner")" -gt "$(($(now) + 3600))" ] && echo yes || echo no)"
 
+printf '\nthe edit gate reads a Gemini payload (tool_name replace/write_file, tool_input.file_path)\n'
+# Gemini names its file tools replace and write_file and sends cwd, and a model can give file_path
+# relative to it. The gate itself already read file_path; the matcher never let Gemini reach it.
+gm_gate() { # session tool path -> "allow", or the deny payload; the hook runs as section alpha
+  local out
+  out="$(printf '{"session_id":"%s","cwd":"%s","tool_name":"%s","tool_input":{"file_path":"%s"}}' "$1" "$XS" "$2" "$3" \
+    | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind pretool-edit --tool gemini 2> /dev/null)"
+  case "$out" in *'"deny"'*) printf '%s' "$out" ;; *) echo allow ;; esac
+}
+chk_contains "a gemini replace of a doc another session holds is refused" \
+  "$(gm_gate xs-sess replace beta/b-other-handoff.md)" "CLAIMED by"
+chk "the gemini deny is the top-level decision Gemini reads" "deny" \
+  "$(gm_gate xs-sess write_file "$XS/beta/b-other-handoff.md" | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
+chk "the holder's gemini replace is allowed" "allow" "$(gm_gate xs-other replace beta/b-other-handoff.md)"
+
 printf '\na bundle closes itself when its last child closes verified (ADR 0029)\n'
 # A bundle holds no work of its own, so "every child done and verified" is its whole definition of
 # done. Closing it was a separate manual step nothing prompted, and a 5/5 bundle sat open for days.
