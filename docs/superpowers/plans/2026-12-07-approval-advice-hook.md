@@ -28,8 +28,7 @@ never gemini.
   what it changes.
 - Commits: `type(scope): subject`, scope from the allowed list, trailer
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never `--no-verify`.
-- Work in `/Users/xyzxyz442/Work/Projects/x442-skills-approval-advice-hook` (branch
-  `feature/approval-advice-hook`). `node_modules` is a real install, never a symlink.
+- Work in a separate worktree on branch `feature/approval-advice-hook`. `node_modules` is a real install, never a symlink.
 
 ## Review Focus
 
@@ -245,8 +244,8 @@ Expected: prettier clean; `[PASS] standalone rule`.
 
 - [ ] **Step 1:** Run `pnpm run ci > SCRATCH/ci.log 2>&1; tail -30 SCRATCH/ci.log`.
       Expected: every job passes.
-- [ ] **Step 2:** Run `DOCKER_HOST=unix:///Users/xyzxyz442/.kiri/run/docker.sock pnpm run ci:linux > SCRATCH/cil.log 2>&1; tail -30 SCRATCH/cil.log`
-      (start kiri first if it is stopped). Expected: every job passes. A bare exit 137 is the
+- [ ] **Step 2:** Run `pnpm run ci:linux > SCRATCH/cil.log 2>&1; tail -30 SCRATCH/cil.log`
+      (set `DOCKER_HOST` to the local Docker socket, and start the runtime first if it is stopped). Expected: every job passes. A bare exit 137 is the
       runtime: re-run that job alone.
 - [ ] **Step 3:** Checkpoint the `approval-advice-hook` handoff with both results. Do not merge
       or push; the owner decides.

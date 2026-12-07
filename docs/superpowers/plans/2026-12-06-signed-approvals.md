@@ -229,4 +229,4 @@ This task needs the owner. A FIDO2 signature cannot be made without an authentic
 ## Out of scope (follow-up handoffs)
 
 - **The agent advice hook** (ADR 0031, "The agent hook is advice"). `hooks.sh` has no Bash `PreToolUse` kind today. It handles only `sessionstart`, `pretool-edit`, `posttool-edit` and `stop`. Adding one touches `merge-hooks.py` for three tools, the verifier, legacy-ownership detection and every fixture board. File it as its own handoff after this branch merges.
-- **The cronus-skills port**, as a separate PR after x442-skills main, per the handoff.
+- **The team-suite port**, as a separate PR after x442-skills main, per the handoff.
