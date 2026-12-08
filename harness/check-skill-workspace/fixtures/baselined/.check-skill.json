@@ -1,0 +1,10 @@
+{
+  "prefix": "acme-",
+  "include": ["skills/**/*.md", "docs/**/*.md"],
+  "exclude": [],
+  "baseline": {
+    "docs/guide.md": {
+      "W1": 1
+    }
+  }
+}

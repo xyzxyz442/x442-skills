@@ -8,15 +8,16 @@ read-only `verify-*.sh` checkers each skill already ships.
 This document is the **contract**; [harness/](../harness/README.md) is the implementation.
 
 - **All porting-checklist steps are done.** `harness/lib/` (three self-tested modules), the
-  `.gitignore` entries, `harness/README.md`, and **twelve** workspaces covering every shipped
+  `.gitignore` entries, `harness/README.md`, and **thirteen** workspaces covering every shipped
   skill: the project-setup and graph suites (`initial-project-workspace/`,
   `setup-project-tooling-workspace/`, `setup-graph-hooks-workspace/`,
   `register-cross-repo-graph-workspace/`, `repair-graph-hooks-workspace/`), the handoff suite
   (`setup-handoff-workspace/`, `run-handoff-workspace/`, `delegate-handoff-workspace/`,
   `repair-handoff-workspace/`, `register-cross-repo-handoff-workspace/`),
   `setup-delegate-agent-workspace/` (which also grades `register-delegate-agents` and
-  `run-delegate-agent`), and `release-announcement-workspace/`, the first workspace for a
-  productivity skill and the first text-output grader (step 9 below). A **thirteenth**
+  `run-delegate-agent`), `check-skill-workspace/` (one fixture per planted rule, graded through
+  the read-only verifier), and `release-announcement-workspace/`, the first workspace for a
+  productivity skill and the first text-output grader (step 9 below). A **fourteenth**
   workspace, `agents-md-blocks-workspace/`, is the first that names an INVARIANT rather than
   a skill — see [Cross-skill workspaces](#cross-skill-workspaces). Every grader has been
   exercised against its fixtures — post-state fixtures score 1.00, the unwired pre-states and
