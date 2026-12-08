@@ -328,12 +328,10 @@ chk "an antigravity edit under an unknown path key that names the board is refus
   "$(ag_gate xs-sess edit_file "$XS_C" FilePath | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
 # Here the board is $XS itself, which ag_gate sends as cwd, and the fail-safe matches the board
 # path anywhere in the payload. A real cwd is the repo root, which never contains the board path.
-chk "an antigravity edit under an unknown path key elsewhere is allowed" "allow" \
-  "$(case "$(printf '{"conversationId":"xs-sess","cwd":"/elsewhere","hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"FilePath":"/elsewhere/src/app.py"}}}' \
-    | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind pretool-edit --tool antigravity 2> /dev/null)" in
-    *'"deny"'*) echo deny ;;
-    *) echo allow ;;
-  esac)"
+AG_OUT="$(printf '{"conversationId":"xs-sess","cwd":"/elsewhere","hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"FilePath":"/elsewhere/src/app.py"}}}' \
+  | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind pretool-edit --tool antigravity 2> /dev/null)"
+case "$AG_OUT" in *'"deny"'*) AG_OUT=deny ;; *) AG_OUT=allow ;; esac
+chk "an antigravity edit under an unknown path key elsewhere is allowed" "allow" "$AG_OUT"
 cp_lease_until "$XS/beta/.locks/b-other-handoff" "$(($(now) + 60))"
 printf '{"conversationId":"xs-other","cwd":"%s","toolCall":{"name":"write_file","args":{"Path":"%s"}}}' "$XS" "$XS_C" \
   | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind posttool-edit --tool antigravity > /dev/null 2>&1
