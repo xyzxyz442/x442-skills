@@ -1,0 +1,748 @@
+#!/usr/bin/env python3
+"""check-skill.py - a no-LLM lint for agent skills and docs, with a two-way baseline ratchet.
+
+Run it as `python3 -I check-skill.py [--root DIR] [--staged | --range A..B | --all]
+[--update-baseline] [--all-findings] [--json]`. Standard library only, Python 3.9 or later.
+
+Exit codes: 0 pass, 1 a (file, rule) count differs from the baseline, 2 a usage or config error.
+The check never writes in any mode except `--update-baseline`, and that writes only the `baseline`
+key of `.check-skill.json`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Tuple
+
+CONFIG_NAME = ".check-skill.json"
+DESCRIPTION_HARD_CAP = 1536
+BODY_LINE_MAX = 500
+
+DEFAULT_CONFIG: Dict[str, object] = {
+    "prefix": "",
+    "description_max": 600,
+    "include": [
+        "skills/**/*.md",
+        "docs/**/*.md",
+        "AGENTS.md",
+        "CONTEXT.md",
+        "README.md",
+    ],
+    "exclude": ["**/assets/**", "**/fixtures/**"],
+    "baseline": {},
+}
+
+Finding = Tuple[int, str]  # (1-based line number, message)
+
+
+class UsageError(Exception):
+    """A usage or configuration error: the caller prints it and exits 2."""
+
+
+# --------------------------------------------------------------------------------------------
+# The repo view: one reader for the working tree, the index, or a commit.
+# --------------------------------------------------------------------------------------------
+
+
+def run_git(root: str, args: List[str]) -> Optional[bytes]:
+    """Run git in ROOT and return stdout, or None when git exits non-zero."""
+    proc = subprocess.run(
+        ["git", "-C", root] + args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def decode(data: bytes) -> str:
+    text = data.decode("utf-8", errors="replace")
+    if text.startswith("﻿"):
+        text = text[1:]
+    return text
+
+
+class RepoView:
+    """Reads a path's content in the active mode.
+
+    Mode `all` reads the working tree, `staged` the index (`git show :path`), and `range` the
+    commit B (`git show B:path`).
+    """
+
+    def __init__(self, root: str, mode: str, rev: Optional[str] = None) -> None:
+        self.root = root
+        self.mode = mode
+        self.rev = rev
+
+    def read(self, path: str) -> Optional[str]:
+        """The text of PATH in this view, or None when it is absent."""
+        if self.mode == "all":
+            full = os.path.join(self.root, path)
+            if not os.path.isfile(full):
+                return None
+            with open(full, "rb") as handle:
+                return decode(handle.read())
+        spec = (":" if self.mode == "staged" else "%s:" % self.rev) + path
+        data = run_git(self.root, ["show", spec])
+        if data is None:
+            return None
+        return decode(data)
+
+    def exists(self, path: str) -> bool:
+        """True when PATH is a file, or a folder holding a file, in this view."""
+        path = path.rstrip("/")
+        if self.mode == "all":
+            return os.path.exists(os.path.join(self.root, path))
+        if self.mode == "staged":
+            data = run_git(self.root, ["ls-files", "-z", "--", path])
+        else:
+            data = run_git(
+                self.root,
+                ["ls-tree", "-r", "--name-only", "-z", self.rev or "", "--", path],
+            )
+        return bool(data)
+
+
+# --------------------------------------------------------------------------------------------
+# Frontmatter
+# --------------------------------------------------------------------------------------------
+
+KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):(.*)$")
+BLOCK_INDICATOR_RE = re.compile(r"^[>|][+-]?[0-9]?[+-]?$")
+
+
+@dataclass
+class FmEntry:
+    key: str
+    key_line: int  # 1-based
+    values: List[Tuple[int, str]] = field(
+        default_factory=list
+    )  # (1-based line, value text)
+
+
+def split_frontmatter(lines: List[str]) -> Tuple[Optional[List[FmEntry]], int]:
+    """Return (entries, fm_end). entries is None when the file has no frontmatter.
+
+    The frontmatter is the text between a first-line `---` and the next `---`. fm_end is the line
+    index after the closing `---`, so lines[fm_end:] is the body.
+    """
+    if not lines or lines[0].rstrip() != "---":
+        return None, 0
+    close = None
+    for index in range(1, len(lines)):
+        if lines[index].rstrip() == "---":
+            close = index
+            break
+    if close is None:
+        return None, 0
+    entries: List[FmEntry] = []
+    current: Optional[FmEntry] = None
+    for index in range(1, close):
+        line = lines[index]
+        match = KEY_RE.match(line)
+        if match:
+            current = FmEntry(key=match.group(1), key_line=index + 1)
+            entries.append(current)
+            rest = match.group(2).strip()
+            if rest and not BLOCK_INDICATOR_RE.match(rest):
+                current.values.append((index + 1, rest))
+        elif current is not None and line.strip() and not line.lstrip().startswith("#"):
+            current.values.append((index + 1, line.strip()))
+    return entries, close + 1
+
+
+def entries_to_dict(entries: List[FmEntry]) -> Dict[str, str]:
+    return {entry.key: " ".join(text for _, text in entry.values) for entry in entries}
+
+
+# --------------------------------------------------------------------------------------------
+# File context and rules
+# --------------------------------------------------------------------------------------------
+
+
+@dataclass
+class FileCtx:
+    path: str
+    text: str
+    lines: List[str]
+    frontmatter: Optional[Dict[str, str]]
+    fm_end: int
+    is_skill: bool
+    config: dict
+    repo: RepoView
+    fm_entries: Optional[List[FmEntry]] = (
+        None  # the keyed frontmatter lines, for line numbers
+    )
+
+
+def make_ctx(path: str, text: str, config: dict, repo: RepoView) -> FileCtx:
+    lines = text.splitlines()
+    entries, fm_end = split_frontmatter(lines)
+    return FileCtx(
+        path=path,
+        text=text,
+        lines=lines,
+        frontmatter=entries_to_dict(entries) if entries is not None else None,
+        fm_end=fm_end,
+        is_skill=os.path.basename(path) == "SKILL.md",
+        config=config,
+        repo=repo,
+        fm_entries=entries,
+    )
+
+
+def find_entry(ctx: FileCtx, key: str) -> Optional[FmEntry]:
+    for entry in ctx.fm_entries or []:
+        if entry.key == key:
+            return entry
+    return None
+
+
+def unquote(value: str) -> str:
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        return value[1:-1]
+    return value
+
+
+def rule_f1(ctx: FileCtx) -> List[Finding]:
+    """The skill's `name` is the configured prefix plus the folder name."""
+    if not ctx.is_skill:
+        return []
+    if ctx.frontmatter is None:
+        return [(1, "SKILL.md has no frontmatter")]
+    folder = os.path.basename(os.path.dirname(ctx.path))
+    expected = str(ctx.config.get("prefix", "")) + folder
+    entry = find_entry(ctx, "name")
+    if entry is None:
+        return [(1, 'frontmatter has no "name"; expected "%s"' % expected)]
+    actual = unquote(ctx.frontmatter.get("name", ""))
+    if actual != expected:
+        return [(entry.key_line, 'name "%s" should be "%s"' % (actual, expected))]
+    return []
+
+
+def rule_f2(ctx: FileCtx) -> List[Finding]:
+    """No `:` in any frontmatter value."""
+    if not ctx.is_skill or not ctx.fm_entries:
+        return []
+    found: List[Finding] = []
+    for entry in ctx.fm_entries:
+        for line_no, text in entry.values:
+            if ":" in text:
+                found.append((line_no, 'colon in the value of "%s"' % entry.key))
+                break
+    return found
+
+
+def description_limit(config: dict) -> int:
+    try:
+        limit = int(config.get("description_max", 600))
+    except (TypeError, ValueError):
+        limit = 600
+    return min(limit, DESCRIPTION_HARD_CAP)
+
+
+def rule_f3(ctx: FileCtx) -> List[Finding]:
+    """The joined description is at most `description_max` chars, and never above 1,536."""
+    if not ctx.is_skill or ctx.frontmatter is None:
+        return []
+    entry = find_entry(ctx, "description")
+    if entry is None:
+        return []
+    length = len(ctx.frontmatter.get("description", ""))
+    limit = description_limit(ctx.config)
+    if length > limit:
+        return [(entry.key_line, "description is %d chars, over %d" % (length, limit))]
+    return []
+
+
+def rule_f4(ctx: FileCtx) -> List[Finding]:
+    """The SKILL.md body is at most 500 lines."""
+    if not ctx.is_skill:
+        return []
+    body = len(ctx.lines) - ctx.fm_end
+    if body > BODY_LINE_MAX:
+        return [
+            (
+                ctx.fm_end + BODY_LINE_MAX + 1,
+                "body is %d lines, over %d" % (body, BODY_LINE_MAX),
+            )
+        ]
+    return []
+
+
+# A registry keyed by rule ID. Later tasks add E1, L1, L2, L3, S1, W1 and W2 here.
+RULES: Dict[str, Callable[[FileCtx], List[Finding]]] = {
+    "F1": rule_f1,
+    "F2": rule_f2,
+    "F3": rule_f3,
+    "F4": rule_f4,
+}
+
+
+def run_rules(ctx: FileCtx) -> Dict[str, List[Finding]]:
+    results: Dict[str, List[Finding]] = {}
+    for rule_id, rule in RULES.items():
+        found = sorted(rule(ctx))
+        if found:
+            results[rule_id] = found
+    return results
+
+
+# --------------------------------------------------------------------------------------------
+# Config and file selection
+# --------------------------------------------------------------------------------------------
+
+
+def glob_to_regex(glob: str) -> "re.Pattern[str]":
+    """Translate a POSIX glob. `**/` matches zero or more folders, `*` stays inside one folder."""
+    out = []
+    index = 0
+    while index < len(glob):
+        char = glob[index]
+        if glob.startswith("**/", index):
+            out.append("(?:.*/)?")
+            index += 3
+        elif glob.startswith("**", index):
+            out.append(".*")
+            index += 2
+        elif char == "*":
+            out.append("[^/]*")
+            index += 1
+        elif char == "?":
+            out.append("[^/]")
+            index += 1
+        elif char == "[":
+            end = glob.find("]", index + 2)
+            if end == -1:
+                out.append(re.escape(char))
+                index += 1
+            else:
+                body = glob[index + 1 : end]
+                if body.startswith("!"):
+                    body = "^" + body[1:]
+                out.append("[" + body.replace("\\", "\\\\") + "]")
+                index = end + 1
+        else:
+            out.append(re.escape(char))
+            index += 1
+    return re.compile("^" + "".join(out) + "$")
+
+
+def in_scope(path: str, config: dict) -> bool:
+    """A path is in scope when it matches an include glob and no exclude entry still holds it out.
+
+    Exclude entries apply in order. An entry that starts with `!` takes matching paths back in.
+    """
+    if not any(glob_to_regex(g).match(path) for g in config.get("include", [])):
+        return False
+    included = True
+    for entry in config.get("exclude", []):
+        if entry.startswith("!"):
+            if glob_to_regex(entry[1:]).match(path):
+                included = True
+        elif glob_to_regex(entry).match(path):
+            included = False
+    return included
+
+
+def parse_config(text: str) -> dict:
+    try:
+        data = json.loads(text)
+    except ValueError as err:
+        raise UsageError("%s is not valid JSON: %s" % (CONFIG_NAME, err))
+    if not isinstance(data, dict):
+        raise UsageError("%s must hold a JSON object" % CONFIG_NAME)
+    config = dict(DEFAULT_CONFIG)
+    config.update(data)
+    for key in ("include", "exclude"):
+        value = config[key]
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) for item in value
+        ):
+            raise UsageError('%s: "%s" must be a list of globs' % (CONFIG_NAME, key))
+    if not isinstance(config["prefix"], str):
+        raise UsageError('%s: "prefix" must be a string' % CONFIG_NAME)
+    baseline = config["baseline"]
+    if not isinstance(baseline, dict):
+        raise UsageError('%s: "baseline" must be an object' % CONFIG_NAME)
+    for path, rules in baseline.items():
+        if not isinstance(rules, dict) or not all(
+            isinstance(count, int) and not isinstance(count, bool)
+            for count in rules.values()
+        ):
+            raise UsageError(
+                '%s: baseline for "%s" must map rule IDs to counts'
+                % (CONFIG_NAME, path)
+            )
+    return config
+
+
+@dataclass
+class Item:
+    """One path to compare with the baseline."""
+
+    path: str
+    base_path: str  # where the baseline entry is looked up; the old path of a rename
+    check: bool  # False for a deleted path: zero findings
+
+
+def split_z(data: Optional[bytes]) -> List[str]:
+    if not data:
+        return []
+    return [
+        part.decode("utf-8", errors="replace") for part in data.split(b"\0") if part
+    ]
+
+
+def all_paths(root: str) -> List[str]:
+    tracked = split_z(run_git(root, ["ls-files", "-z"]))
+    untracked = split_z(
+        run_git(root, ["ls-files", "-z", "--others", "--exclude-standard"])
+    )
+    seen = set()
+    ordered: List[str] = []
+    for path in tracked + untracked:
+        if path not in seen:
+            seen.add(path)
+            ordered.append(path)
+    return ordered
+
+
+def diff_entries(root: str, args: List[str]) -> List[Tuple[str, str, Optional[str]]]:
+    """Parse `git diff --name-status -M -z` into (status letter, path, old path or None)."""
+    data = run_git(root, ["diff", "--name-status", "-M", "-z"] + args)
+    if data is None:
+        raise UsageError("git diff failed in %s" % root)
+    parts = split_z(data)
+    entries: List[Tuple[str, str, Optional[str]]] = []
+    index = 0
+    while index < len(parts):
+        status = parts[index]
+        letter = status[:1]
+        if letter in ("R", "C"):
+            entries.append((letter, parts[index + 2], parts[index + 1]))
+            index += 3
+        else:
+            entries.append((letter, parts[index + 1], None))
+            index += 2
+    return entries
+
+
+def build_items(
+    root: str, mode: str, rev_range: Optional[Tuple[str, str]], config: dict
+) -> List[Item]:
+    items: List[Item] = []
+    if mode == "all":
+        seen = set()
+        for path in all_paths(root):
+            if in_scope(path, config) and os.path.isfile(os.path.join(root, path)):
+                items.append(Item(path, path, True))
+                seen.add(path)
+        # A baseline entry for a file that is gone, or no longer in scope, counts zero findings.
+        for path in sorted(config["baseline"]):
+            if path not in seen:
+                items.append(Item(path, path, False))
+        return items
+    if mode == "staged":
+        entries = diff_entries(root, ["--cached"])
+    else:
+        assert rev_range is not None
+        entries = diff_entries(root, [rev_range[0], rev_range[1]])
+    for letter, path, old in entries:
+        if letter == "D":
+            items.append(Item(path, path, False))
+        elif letter == "R" and old is not None:
+            if in_scope(path, config):
+                items.append(Item(path, old, True))
+            else:
+                items.append(Item(old, old, False))
+        elif in_scope(path, config):
+            items.append(Item(path, path, True))
+    return items
+
+
+# --------------------------------------------------------------------------------------------
+# Comparing with the baseline
+# --------------------------------------------------------------------------------------------
+
+
+@dataclass
+class RuleResult:
+    count: int
+    baseline: int
+    status: str  # ok | rose | fell
+    findings: List[Finding]
+
+
+@dataclass
+class FileResult:
+    path: str
+    rules: Dict[str, RuleResult]
+    checked: bool
+
+    @property
+    def failing(self) -> bool:
+        return any(r.status != "ok" for r in self.rules.values())
+
+
+def rule_order(rule_id: str) -> Tuple[int, str]:
+    ids = list(RULES)
+    return (ids.index(rule_id), rule_id) if rule_id in ids else (len(ids), rule_id)
+
+
+def evaluate(items: List[Item], view: RepoView, config: dict) -> List[FileResult]:
+    results: List[FileResult] = []
+    baseline = config["baseline"]
+    for item in items:
+        found: Dict[str, List[Finding]] = {}
+        if item.check:
+            text = view.read(item.path)
+            if text is not None:
+                found = run_rules(make_ctx(item.path, text, config, view))
+        base = baseline.get(item.base_path, {})
+        rules: Dict[str, RuleResult] = {}
+        for rule_id in sorted(set(found) | set(base), key=rule_order):
+            count = len(found.get(rule_id, []))
+            allowed = int(base.get(rule_id, 0))
+            if count > allowed:
+                status = "rose"
+            elif count < allowed:
+                status = "fell"
+            else:
+                status = "ok"
+            rules[rule_id] = RuleResult(count, allowed, status, found.get(rule_id, []))
+        results.append(FileResult(item.path, rules, item.check))
+    results.sort(key=lambda r: r.path)
+    return results
+
+
+# --------------------------------------------------------------------------------------------
+# Output
+# --------------------------------------------------------------------------------------------
+
+
+def print_text(results: List[FileResult], all_findings: bool) -> None:
+    failing_files = 0
+    for result in results:
+        if result.failing:
+            failing_files += 1
+        for rule_id, rr in result.rules.items():
+            failing = rr.status != "ok"
+            if failing or (all_findings and rr.findings):
+                for line_no, message in rr.findings:
+                    print("%s:%d %s %s" % (result.path, line_no, rule_id, message))
+            if failing:
+                print(
+                    "%s %s count %d, baseline %d — %s"
+                    % (result.path, rule_id, rr.count, rr.baseline, rr.status)
+                )
+                if rr.status == "fell":
+                    print(
+                        "  lower the baseline — run --update-baseline and stage %s"
+                        % CONFIG_NAME
+                    )
+    print("check-skill: %d files, %d failing" % (len(results), failing_files))
+
+
+def print_json(results: List[FileResult]) -> None:
+    files: Dict[str, dict] = {}
+    for result in results:
+        if not result.rules:
+            continue
+        files[result.path] = {
+            rule_id: {
+                "count": rr.count,
+                "baseline": rr.baseline,
+                "status": rr.status,
+                "findings": [{"line": ln, "message": msg} for ln, msg in rr.findings],
+            }
+            for rule_id, rr in result.rules.items()
+        }
+    failing = any(r.failing for r in results)
+    print(
+        json.dumps(
+            {"result": "fail" if failing else "pass", "files": files},
+            indent=2,
+            sort_keys=True,
+        )
+    )
+
+
+# --------------------------------------------------------------------------------------------
+# --update-baseline
+# --------------------------------------------------------------------------------------------
+
+
+def update_baseline(
+    root: str,
+    mode: str,
+    items: List[Item],
+    results: List[FileResult],
+    view_config: dict,
+) -> int:
+    """Rewrite only the `baseline` key of the working-tree config and return the entry count."""
+    config_path = os.path.join(root, CONFIG_NAME)
+    document: Dict[str, object]
+    if os.path.isfile(config_path):
+        with open(config_path, "rb") as handle:
+            try:
+                document = json.loads(decode(handle.read()))
+            except ValueError as err:
+                raise UsageError("%s is not valid JSON: %s" % (CONFIG_NAME, err))
+        if not isinstance(document, dict):
+            raise UsageError("%s must hold a JSON object" % CONFIG_NAME)
+    else:
+        document = {k: v for k, v in DEFAULT_CONFIG.items() if k != "baseline"}
+    existing = document.get("baseline", {})
+    if not isinstance(existing, dict):
+        existing = {}
+    counts = {
+        r.path: {rid: rr.count for rid, rr in r.rules.items() if rr.count > 0}
+        for r in results
+    }
+    if mode == "all":
+        new_baseline: Dict[str, Dict[str, int]] = {}
+    else:
+        new_baseline = {k: v for k, v in existing.items() if isinstance(v, dict)}
+        for item in items:
+            new_baseline.pop(item.base_path, None)
+            new_baseline.pop(item.path, None)
+    for path, rules in counts.items():
+        if rules:
+            new_baseline[path] = rules
+    document["baseline"] = {
+        p: dict(sorted(new_baseline[p].items())) for p in sorted(new_baseline)
+    }
+    with open(config_path, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    return len(new_baseline)
+
+
+# --------------------------------------------------------------------------------------------
+# Command line
+# --------------------------------------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="check-skill.py",
+        description="A no-LLM lint for agent skills and docs, with a two-way baseline ratchet.",
+    )
+    parser.add_argument(
+        "--root", help="repo root (default: git rev-parse --show-toplevel)"
+    )
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--staged",
+        action="store_true",
+        help="check the staged version of the staged files",
+    )
+    modes.add_argument(
+        "--range",
+        dest="rev_range",
+        metavar="A..B",
+        help="check the files the range changed, at B",
+    )
+    modes.add_argument(
+        "--all", action="store_true", help="check every included file (default)"
+    )
+    parser.add_argument(
+        "--update-baseline",
+        action="store_true",
+        help="rewrite the baseline key of %s" % CONFIG_NAME,
+    )
+    parser.add_argument(
+        "--all-findings",
+        action="store_true",
+        help="also print findings of passing files",
+    )
+    parser.add_argument("--json", action="store_true", help="print the result as JSON")
+    return parser
+
+
+def resolve_root(arg: Optional[str]) -> str:
+    if arg:
+        if not os.path.isdir(arg):
+            raise UsageError("--root %s is not a folder" % arg)
+        return os.path.abspath(arg)
+    proc = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if proc.returncode != 0:
+        raise UsageError("not inside a git repo; pass --root")
+    return decode(proc.stdout).strip()
+
+
+def parse_range(spec: str) -> Tuple[str, str]:
+    parts = spec.split("..")
+    if len(parts) != 2 or not parts[0] or not parts[1] or "." in parts[1][:1]:
+        raise UsageError("--range expects A..B, got %s" % spec)
+    return parts[0], parts[1]
+
+
+def run(args: argparse.Namespace) -> int:
+    root = resolve_root(args.root)
+    rev_range: Optional[Tuple[str, str]] = None
+    if args.staged:
+        mode = "staged"
+    elif args.rev_range:
+        mode = "range"
+        rev_range = parse_range(args.rev_range)
+    else:
+        mode = "all"
+    if args.update_baseline and mode == "range":
+        raise UsageError(
+            "--update-baseline does not work with --range; use --all or --staged"
+        )
+    view = RepoView(root, mode, rev_range[1] if rev_range else None)
+
+    config_text = view.read(CONFIG_NAME)
+    if config_text is None:
+        if not args.update_baseline:
+            raise UsageError(
+                "no %s — run: python3 -I check-skill.py --all --update-baseline"
+                % CONFIG_NAME
+            )
+        config = parse_config(json.dumps(DEFAULT_CONFIG))
+    else:
+        config = parse_config(config_text)
+
+    items = build_items(root, mode, rev_range, config)
+    results = evaluate(items, view, config)
+
+    if args.update_baseline:
+        total = update_baseline(root, mode, items, results, config)
+        print("check-skill: wrote %s, %d files with findings" % (CONFIG_NAME, total))
+        return 0
+
+    if args.json:
+        print_json(results)
+    else:
+        print_text(results, args.all_findings)
+    return 1 if any(r.failing for r in results) else 0
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure:
+            reconfigure(encoding="utf-8")
+    try:
+        return run(build_parser().parse_args(argv))
+    except UsageError as err:
+        print("check-skill: %s" % err, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
