@@ -264,6 +264,14 @@ for t in $TOOLS_LIST; do
   esac
 done
 
+# Gemini CLI is legacy (ADR 0032): consumer Gemini CLI no longer serves requests. Its wiring is kept
+# for the tiers that still run it, but whoever maintains it is told to switch, once per run.
+case " $TOOLS_LIST " in *" gemini "*) GEMINI_SEEN=yes ;; *) GEMINI_SEEN=no ;; esac
+[ -d .gemini ] && GEMINI_SEEN=yes
+if [ "$GEMINI_SEEN" = yes ]; then
+  echo "! Gemini CLI is legacy — consumer Gemini CLI no longer serves requests. Switch to Antigravity: re-run with --tools antigravity in place of gemini." >&2
+fi
+
 # ---- VS Code chat hook source (ADR 0024) -----------------------------------------------
 # VS Code chat runs the committed Claude-format hooks when this repo wires Claude, and stops
 # reading graph.json there only while those cover it: Claude wired, and Copilot not the primary

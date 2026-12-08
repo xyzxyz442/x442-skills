@@ -1210,6 +1210,12 @@ for t in ${TOOL_ARR[@]+"${TOOL_ARR[@]}"}; do
   [ -n "$t" ] || continue
   if [ "$t" = "$PRIMARY" ]; then render_and_merge "$t" 1; else render_and_merge "$t" 0; fi
 done
+# Gemini CLI is legacy (ADR 0032): consumer Gemini CLI no longer serves requests. Its wiring is kept
+# for the tiers that still run it, but whoever maintains it is told to switch, once per run.
+GEMINI_SEEN=no
+for t in ${TOOL_ARR[@]+"${TOOL_ARR[@]}"}; do [ "$t" = gemini ] && GEMINI_SEEN=yes; done
+[ -d "$REPO/.gemini" ] && GEMINI_SEEN=yes
+[ "$GEMINI_SEEN" = yes ] && echo "! Gemini CLI is legacy — consumer Gemini CLI no longer serves requests. Switch to Antigravity: re-run with --tools antigravity in place of gemini." >&2
 
 # --- VS Code chat hook source (ADR 0024) -----------------------------------------------
 # VS Code chat runs the committed Claude-format hooks when claude is wired, and stops reading
