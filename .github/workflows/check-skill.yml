@@ -1,0 +1,30 @@
+name: check-skill
+
+# Every markdown file that tells an agent what to do is checked against the same rules: a
+# frontmatter that parses, links that resolve, one concept per sentence. The check compares
+# against the counts in .check-skill.json, so an old finding passes and a new one fails. The
+# pre-commit hook runs it on staged files; this catches it when the hook was bypassed or never
+# installed.
+
+# Main only: branch work is verified locally before the merge with `pnpm run ci` and
+# `pnpm run ci:linux`, which run these same steps through scripts/ci.sh. A manual run is
+# still possible from the Actions tab.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-skill:
+    name: skill and doc rules hold
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Run check-skill
+        run: scripts/ci.sh check-skill

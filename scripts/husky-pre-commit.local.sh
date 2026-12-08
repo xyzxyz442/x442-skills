@@ -20,6 +20,10 @@ scripts/verify-no-rm.sh --staged
 echo "husky: verify-python-isolated"
 scripts/verify-python-isolated.sh --staged
 
+echo "husky: check-skill --staged"
+python3 -I skills/engineering/check-skill/scripts/check-skill.py --staged \
+  || fail "check-skill found a change against the baseline (see above)."
+
 # A payload edit must move that skill's payload.version. Nothing else catches this: the fixture
 # check below compares fixtures against the payload, and no fixture carries the CLI, so a
 # CLI-only edit drifts nothing and passes every other gate. Staged set, because the bump has to
