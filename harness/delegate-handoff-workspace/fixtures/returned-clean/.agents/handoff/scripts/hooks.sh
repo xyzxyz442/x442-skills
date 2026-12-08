@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Handoff hooks — makes the claim/release protocol self-enforcing.
 # Wired into each tool's hook config by setup-handoff (see the skill).
-# Usage: hooks.sh --kind sessionstart|pretool-edit|pretool-shell|posttool-edit|stop [--tool claude|gemini|copilot] [--repo <name>] [--project-dir <path>]
+# Usage: hooks.sh --kind sessionstart|pretool-edit|pretool-shell|posttool-edit|stop [--tool claude|gemini|copilot|antigravity] [--repo <name>] [--project-dir <path>]
 #
 # Every kind reads the hook's JSON payload on stdin. Identity is the payload's
 # session_id, which `handoff claim` records verbatim into .locks/<id>/owner as
@@ -72,8 +72,9 @@ done
 # `handoff approve`, and says nothing otherwise. It never denies, and any failure means no answer.
 # It runs before the board setup below because it fires on every shell command and needs no board.
 # Gemini has no "ask" decision, so it is never wired there and answers nothing if wired by hand.
+# Antigravity has one: its run_command sends the command as toolCall.args.CommandLine.
 if [ "$KIND" = pretool-shell ]; then
-  case "$TOOL" in claude | copilot) ;; *) exit 0 ;; esac
+  case "$TOOL" in claude | copilot | antigravity) ;; *) exit 0 ;; esac
   command -v python3 > /dev/null 2>&1 || exit 0
   # The payload goes in as argv: a `python3 -` program would take stdin, where the payload arrives.
   python3 -I -c '
@@ -84,9 +85,11 @@ try:
     ti = d.get("tool_input")
     if ti is None:
         ti = d.get("toolArgs")
+    if ti is None and isinstance(d.get("toolCall"), dict):
+        ti = d["toolCall"].get("args")
     if isinstance(ti, str):
         ti = json.loads(ti)
-    cmd = ti.get("command") if isinstance(ti, dict) else None
+    cmd = (ti.get("command") or ti.get("CommandLine")) if isinstance(ti, dict) else None
 except Exception:
     sys.exit(0)
 if not isinstance(cmd, str) or not re.search(
@@ -100,6 +103,8 @@ out = {"hookSpecificOutput": {"hookEventName": event,
     "permissionDecision": "ask", "permissionDecisionReason": reason}}
 if tool == "copilot":  # the hooks reference documents top-level fields
     out = {"permissionDecision": "ask", "permissionDecisionReason": reason, **out}
+elif tool == "antigravity":  # agy reads a top-level decision and reason
+    out = {"decision": "ask", "reason": reason}
 print(json.dumps(out))
 ' "$TOOL" "$(cat)" 2> /dev/null
   exit 0
@@ -372,13 +377,15 @@ w = sys.argv[1]
 if w == "parses":
     print("1" if isinstance(d, dict) else "")
 elif w == "tool":
-    print(d.get("tool_name") or d.get("toolName") or "")
+    tc = d.get("toolCall") if isinstance(d.get("toolCall"), dict) else {}
+    print(d.get("tool_name") or d.get("toolName") or tc.get("name") or "")
 elif w == "session":
-    print(d.get("session_id") or d.get("sessionId") or "")
+    print(d.get("session_id") or d.get("sessionId") or d.get("conversationId") or "")
 elif w == "source":
     print(d.get("source") or "")
 else:
-    ti = d.get("tool_input") or d.get("toolArgs") or {}
+    tc = d.get("toolCall") if isinstance(d.get("toolCall"), dict) else {}
+    ti = d.get("tool_input") or d.get("toolArgs") or tc.get("args") or {}
     if isinstance(ti, str):  # Copilot can send toolArgs as a JSON string, or as raw patch text
         try:
             ti = json.loads(ti)
@@ -389,8 +396,9 @@ else:
         tr = {}
     found, texts = [], []
     if isinstance(ti, dict):
-        # The Copilot edit and create tools name the file `path`.
-        for k in ("file_path", "filePath", "path"):
+        # The Copilot edit and create tools name the file `path`. The Antigravity write_file and
+        # edit_file send Path, the IDE edit tools TargetFile, and view_file AbsolutePath.
+        for k in ("Path", "TargetFile", "AbsolutePath", "file_path", "filePath", "path"):
             v = ti.get(k)
             if isinstance(v, str) and v:
                 found.append(v)
@@ -419,7 +427,7 @@ sed_field() { # $1 = session|path|source|tool  (best-effort, no python3)
   case "$1" in
     tool) printf '%s' "$PAYLOAD" | sed -n 's/.*"tool_\{0,1\}[nN]ame"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
     source) printf '%s' "$PAYLOAD" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
-    session) printf '%s' "$PAYLOAD" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
+    session) printf '%s' "$PAYLOAD" | sed -n -e 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' -e 's/.*"conversationId"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
     path | paths) printf '%s' "$PAYLOAD" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
   esac
 }
@@ -455,7 +463,7 @@ _emit() { # $1 = mode (deny|context|stop)  $2 = payload string  ($TOOL from env)
 import json, sys
 tool, mode, s = sys.argv[1], sys.argv[2], sys.argv[3]
 if mode == "deny":
-    if tool == "gemini":
+    if tool in ("gemini", "antigravity"):
         o = {"decision": "deny", "reason": s}
     elif tool == "copilot":
         # The hooks reference documents top-level fields; the wrapper is kept for older runtimes.
@@ -466,8 +474,13 @@ if mode == "deny":
         o = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
              "permissionDecision": "deny", "permissionDecisionReason": s}}
 elif mode == "context":
-    ev = "sessionStart" if tool == "copilot" else "SessionStart"
-    o = {"hookSpecificOutput": {"hookEventName": ev, "additionalContext": s}}
+    if tool == "antigravity":
+        o = {"injectSteps": [{"systemMessage": {"systemMessage": s}}]}
+    else:
+        ev = "sessionStart" if tool == "copilot" else "SessionStart"
+        o = {"hookSpecificOutput": {"hookEventName": ev, "additionalContext": s}}
+elif tool == "antigravity":  # stop: "continue" re-enters the agent loop with the reason
+    o = {"decision": "continue", "reason": s}
 else:  # stop
     o = {"systemMessage": s}
 print(json.dumps(o))
@@ -969,6 +982,16 @@ EOF
     done
     [ -z "$held" ] && exit 0
     held="${held% }"
+    # Antigravity's stop nag continues the agent ONCE per conversation (owner's call, 2026-12-08):
+    # agy's own continuationActive, or a marker this hook leaves, lets every later stop through,
+    # so the nag cannot loop even when a release fails. The marker is never deleted here.
+    if [ "$TOOL" = antigravity ]; then
+      case "$PAYLOAD" in *'"continuationActive":true'* | *'"continuationActive": true'*) exit 0 ;; esac
+      case "$session" in "" | */* | *..*) exit 0 ;; esac
+      marker="${TMPDIR:-/tmp}/handoff-stop-nag-$session"
+      [ -e "$marker" ] && exit 0
+      : > "$marker" 2> /dev/null || exit 0
+    fi
     _emit stop "⚠️  You still hold handoff lease(s): ${held}
 Release so others are not blocked: ${hd}/handoff release <id> --status open|blocked|done"
     ;;

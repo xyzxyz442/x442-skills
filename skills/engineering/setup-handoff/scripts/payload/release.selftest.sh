@@ -304,6 +304,47 @@ chk "the gemini deny is the top-level decision Gemini reads" "deny" \
   "$(gm_gate xs-sess write_file "$XS/beta/b-other-handoff.md" | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
 chk "the holder's gemini replace is allowed" "allow" "$(gm_gate xs-other replace beta/b-other-handoff.md)"
 
+printf '\nthe hook speaks Antigravity (toolCall.name/args, conversationId, injectSteps)\n'
+# agy 1.4.7 (probe 2026-12-08): the tool rides in toolCall {name, args} with PascalCase argument
+# keys (Path for write_file, TargetFile for the IDE edit tools), the session is conversationId,
+# and cwd is the repo root. A deny is a top-level decision; session context rides in injectSteps.
+ag_gate() { # session tool path [argkey] -> "allow", or the deny payload; the hook runs as section alpha
+  local out
+  out="$(printf '{"conversationId":"%s","cwd":"%s","hookEventName":"PreToolUse","toolCall":{"name":"%s","args":{"%s":"%s"}}}' \
+    "$1" "$XS" "$2" "${4:-Path}" "$3" \
+    | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind pretool-edit --tool antigravity 2> /dev/null)"
+  case "$out" in *'"deny"'*) printf '%s' "$out" ;; *) echo allow ;; esac
+}
+chk_contains "an antigravity write_file of a doc another session holds is refused" \
+  "$(ag_gate xs-sess write_file beta/b-other-handoff.md)" "CLAIMED by"
+chk "the antigravity deny is the top-level decision agy reads" "deny" \
+  "$(ag_gate xs-sess write_file beta/b-other-handoff.md | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
+chk "the holder's antigravity write_file is allowed" "allow" "$(ag_gate xs-other write_file beta/b-other-handoff.md)"
+chk_contains "an IDE edit naming TargetFile is refused too" \
+  "$(ag_gate xs-sess replace_file_content "$XS_C" TargetFile)" "CLAIMED by"
+cp_lease_until "$XS/beta/.locks/b-other-handoff" "$(($(now) + 60))"
+printf '{"conversationId":"xs-other","cwd":"%s","toolCall":{"name":"write_file","args":{"Path":"%s"}}}' "$XS" "$XS_C" \
+  | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind posttool-edit --tool antigravity > /dev/null 2>&1
+chk "an antigravity edit renews its holder's lease" "yes" \
+  "$([ "$(sed -n 's/^expires=//p' "$XS/beta/.locks/b-other-handoff/owner")" -gt "$(($(now) + 3600))" ] && echo yes || echo no)"
+# The stop nag continues once (owner's call, 2026-12-08), then lets the agent stop: a marker per
+# conversationId, and agy's own continuationActive, each keep it from ever looping.
+AG_TMP="$XS/.ag-tmp"
+mkdir -p "$AG_TMP"
+ag_stop() { # conversationId [continuationActive] -> what the stop hook prints (section beta)
+  printf '{"conversationId":"%s","hookEventName":"Stop","continuationActive":%s}' "$1" "${2:-false}" \
+    | TMPDIR="$AG_TMP" HANDOFF_GROUP=beta bash "$XS/scripts/hooks.sh" --kind stop --tool antigravity 2> /dev/null
+}
+chk "a held lease is nagged only while agy is not already continuing" "" "$(ag_stop xs-other true)"
+chk "the first stop with a held lease continues the agent" "continue" \
+  "$(ag_stop xs-other | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
+chk "the second stop in that conversation is let through" "" "$(ag_stop xs-other)"
+chk "a session holding nothing is never nagged" "" "$(ag_stop xs-nobody)"
+chk "the session start banner rides in injectSteps" "yes" \
+  "$(printf '{"conversationId":"xs-sess","hookEventName":"SessionStart"}' \
+    | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind sessionstart --tool antigravity 2> /dev/null \
+    | python3 -I -c 'import json, sys; print("yes" if json.load(sys.stdin)["injectSteps"][0]["systemMessage"]["systemMessage"] else "no")' 2> /dev/null)"
+
 printf '\na bundle closes itself when its last child closes verified (ADR 0029)\n'
 # A bundle holds no work of its own, so "every child done and verified" is its whole definition of
 # done. Closing it was a separate manual step nothing prompted, and a 5/5 bundle sat open for days.
