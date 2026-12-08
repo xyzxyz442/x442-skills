@@ -16,7 +16,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JOBS="standalone no-rm python-isolated fixtures installer cli harness"
+JOBS="standalone no-rm python-isolated check-skill fixtures installer cli harness"
 
 # Every board the selftests create points at an unreachable remote. A cached credential helper
 # could turn a push that must fail into a prompt that hangs.
@@ -34,6 +34,8 @@ job_standalone() { step "verify-standalone" . bash scripts/verify-standalone.sh;
 job_no_rm() { step "verify-no-rm" . bash scripts/verify-no-rm.sh; }
 
 job_python_isolated() { step "verify-python-isolated" . bash scripts/verify-python-isolated.sh; }
+
+job_check_skill() { step "check-skill --all" . python3 -I skills/engineering/check-skill/scripts/check-skill.py --all; }
 
 # The payload-version half compares a range. CI_BASE names its base: the workflow passes the
 # commit before the push; locally it defaults to the merge-base with origin/main, which is the
@@ -61,6 +63,7 @@ job_installer() {
   step "husky.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash husky.selftest.sh || rc=1
   step "setup-embeddings.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash setup-embeddings.selftest.sh || rc=1
   step "verify-graph-hooks.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash verify-graph-hooks.selftest.sh || rc=1
+  step "check-skill.selftest.sh" skills/engineering/check-skill/scripts /bin/bash check-skill.selftest.sh || rc=1
   return $rc
 }
 

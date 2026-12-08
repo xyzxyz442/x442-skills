@@ -22,7 +22,7 @@ the handoff is the envelope.
 frontmatter, the repo's eval harness (`harness/lib/grade_common.py`), and the
 `handoff.selftest.sh` PASS/FAIL pattern.
 
-**Spec:** [docs/superpowers/specs/2026-08-21-handoff-plan-execution-integration-design.md](../specs/2026-08-21-handoff-plan-execution-integration-design.md)
+**Spec:** none. The design was never written as a separate spec; this plan's Goal and Architecture sections hold it.
 
 **Concept authority (steering):** [docs/adr/0001-handoff-plan-execution-integration.md](../../adr/0001-handoff-plan-execution-integration.md) —
 the ADR records the concept-level decisions (envelope/payload split, optional `plan:`
