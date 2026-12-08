@@ -4,8 +4,8 @@ description: >-
   Use immediately after initial-project on a new repo, or whenever the user mentions a code
   knowledge graph, graph hooks, code-review-graph, graphify, smart-grep, or blast-radius/impact
   analysis — anything about agents querying a graph instead of grepping/re-reading files. Wires
-  self-updating, tool-generic graph hooks (Claude Code, Gemini CLI, GitHub Copilot, plus a git
-  post-commit refresh) and a routing block in AGENTS.md, then verifies they fire. Idempotent and
+  self-updating, tool-generic graph hooks (Claude Code, GitHub Copilot, Antigravity, legacy Gemini
+  CLI, plus a git post-commit refresh) and a routing block in AGENTS.md, then verifies they fire. Idempotent and
   safe on any repo, with or without the tools installed.
 ---
 
@@ -76,12 +76,12 @@ one tool is named `--primary`, so N wired tools still produce exactly one refres
 
 ### Per-tool support
 
-| Tool           | Config file                | Pre-tool event         | Session event  | End-of-turn  | Deny shape                  |
-| -------------- | -------------------------- | ---------------------- | -------------- | ------------ | --------------------------- |
-| Claude Code    | `.claude/settings.json`    | `PreToolUse` (matcher) | `SessionStart` | `Stop`       | `permissionDecision:"deny"` |
-| Gemini CLI     | `.gemini/settings.json`    | `BeforeTool` (regex)   | `SessionStart` | `AfterAgent` | `decision:"deny"`           |
-| GitHub Copilot | `.github/hooks/graph.json` | `preToolUse`           | `sessionStart` | `agentStop`  | `permissionDecision:"deny"` |
-| Antigravity    | `.agents/hooks.json`       | `PreToolUse` (regex)   | `SessionStart` | `Stop`       | `decision:"deny"`           |
+| Tool                | Config file                | Pre-tool event         | Session event  | End-of-turn  | Deny shape                  |
+| ------------------- | -------------------------- | ---------------------- | -------------- | ------------ | --------------------------- |
+| Claude Code         | `.claude/settings.json`    | `PreToolUse` (matcher) | `SessionStart` | `Stop`       | `permissionDecision:"deny"` |
+| Gemini CLI (legacy) | `.gemini/settings.json`    | `BeforeTool` (regex)   | `SessionStart` | `AfterAgent` | `decision:"deny"`           |
+| GitHub Copilot      | `.github/hooks/graph.json` | `preToolUse`           | `sessionStart` | `agentStop`  | `permissionDecision:"deny"` |
+| Antigravity         | `.agents/hooks.json`       | `PreToolUse` (regex)   | `SessionStart` | `Stop`       | `decision:"deny"`           |
 
 Sources: [Claude Code hooks](https://code.claude.com/docs/en/hooks.md),
 [Gemini CLI hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md),
@@ -98,6 +98,12 @@ against `agy` 1.4.7 (its embedded hooks reference and a live run, 2026-12-08). A
 `.agents/hooks.json.example` left by an older install is stale: the verifier warns, and you can
 remove it. A top-level `"hooks"` key in that file is the Claude shape, which Antigravity reads as
 one hook named `hooks`; the verifier warns about it too.
+
+**Gemini CLI is legacy** ([ADR 0032](../../../docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md)).
+Consumer Gemini CLI no longer serves requests, and Antigravity replaces it. The Gemini wiring stays
+and still works for the tiers that run it, but the installer warns whenever a run wires gemini or
+finds a `.gemini/` folder, and the verifier reports `gemini.legacy` when gemini is wired. To switch,
+re-run with `--tools antigravity` in place of `gemini`; remove the Gemini wiring when you are ready.
 
 ### VS Code chat and the Copilot surfaces
 

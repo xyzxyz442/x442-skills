@@ -49,12 +49,12 @@ verifier and the JSON-safe Copilot merge.
 
 ## Supported tools
 
-| Tool           | Detect marker(s)                              | Entry file                        | Loads AGENTS.md via                                                                                |
-| -------------- | --------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Claude Code    | `.claude/`, `CLAUDE.md`                       | `CLAUDE.md`                       | [`@AGENTS.md` import](https://docs.claude.com/en/docs/claude-code/memory)                          |
-| Antigravity    | `ANTIGRAVITY.md`, `.antigravity/`             | `ANTIGRAVITY.md` (overrides only) | [reads `AGENTS.md` natively](https://antigravity.google/docs/home) (v1.20.3+) — no import line     |
-| Gemini CLI     | `GEMINI.md`, `.gemini/`                       | `GEMINI.md`                       | [`@AGENTS.md` import](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-md.md) |
-| GitHub Copilot | `.github/copilot-instructions.md`, `.github/` | `.github/copilot-instructions.md` | prose link to `../AGENTS.md` + `.vscode/settings.json` → `chat.agentFilesLocations`                |
+| Tool                | Detect marker(s)                              | Entry file                        | Loads AGENTS.md via                                                                                |
+| ------------------- | --------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Claude Code         | `.claude/`, `CLAUDE.md`                       | `CLAUDE.md`                       | [`@AGENTS.md` import](https://docs.claude.com/en/docs/claude-code/memory)                          |
+| Antigravity         | `ANTIGRAVITY.md`, `.antigravity/`             | `ANTIGRAVITY.md` (overrides only) | [reads `AGENTS.md` natively](https://antigravity.google/docs/home) (v1.20.3+) — no import line     |
+| Gemini CLI (legacy) | `GEMINI.md`, `.gemini/`                       | `GEMINI.md`                       | [`@AGENTS.md` import](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-md.md) |
+| GitHub Copilot      | `.github/copilot-instructions.md`, `.github/` | `.github/copilot-instructions.md` | prose link to `../AGENTS.md` + `.vscode/settings.json` → `chat.agentFilesLocations`                |
 
 ## Steps
 
