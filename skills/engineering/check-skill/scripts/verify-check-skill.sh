@@ -81,7 +81,7 @@ if [ -f .check-skill.json ]; then
   ok config.present ".check-skill.json present at repo root"
   HAVE_CONFIG=1
 else
-  bad config.present ".check-skill.json missing — run: python3 -I $CHECK --all --update-baseline"
+  bad config.present ".check-skill.json missing — create it with your prefix first, for example {\"prefix\": \"x442-\"}, then run: python3 -I $CHECK --all --update-baseline"
 fi
 
 section "2. The check"
