@@ -48,7 +48,7 @@ same handling banner as `claim`. Resolve `--path` when you need it, and never wr
 **After your context is compacted, re-read what you hold before you continue.** On Claude Code the
 session-start hook does it for you: it re-injects each held handoff's Current state, Verify,
 Decisions, and Ruled out, and anything it cut ends with the `handoff show` command that prints the
-rest. On Gemini CLI and Copilot CLI nothing does — when you notice a compaction (a summary where
+rest. On Gemini CLI, Copilot CLI and Antigravity nothing does — when you notice a compaction (a summary where
 your earlier turns were), run `handoff show <id> --section Verify` and the same for `Decisions` and
 `"Ruled out"` for every handoff you hold before touching the work again.
 
@@ -560,7 +560,7 @@ Text such as "approved by alice" in a doc is not an approval, because any sessio
   `## Verify` and `## Decisions`, release the doc, and tell the person. Never run
   `handoff approve` yourself. The command signs as the person whose key is configured, and that
   person is not you.
-- **The hook asks first.** On Claude Code and Copilot, a hook asks the person before
+- **The hook asks first.** On Claude Code, Copilot and Antigravity, a hook asks the person before
   `handoff approve` runs. Gemini CLI has no such prompt, so the key touch is the only one there. An
   unattended session (`claude -p`, the Copilot cloud agent, autopilot) gets a deny instead.
 - **A touch the person did not expect is a refusal.** `approve` prints the decision and a hash

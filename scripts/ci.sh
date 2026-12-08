@@ -61,6 +61,11 @@ job_installer() {
   step "husky.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash husky.selftest.sh || rc=1
   step "setup-embeddings.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash setup-embeddings.selftest.sh || rc=1
   step "verify-graph-hooks.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash verify-graph-hooks.selftest.sh || rc=1
+  step "render.py --selftest" skills/engineering/setup-graph-hooks/scripts/config python3 -I render.py --selftest || rc=1
+  step "merge.py --selftest" skills/engineering/setup-graph-hooks/scripts/config python3 -I merge.py --selftest || rc=1
+  step "emit.py --selftest" skills/engineering/setup-graph-hooks/scripts/graph-hooks/core python3 -I emit.py --selftest || rc=1
+  step "extract.py --selftest" skills/engineering/setup-graph-hooks/scripts/graph-hooks/core python3 -I extract.py --selftest || rc=1
+  step "merge-hooks.py --selftest" skills/engineering/setup-handoff/scripts python3 -I merge-hooks.py --selftest || rc=1
   return $rc
 }
 

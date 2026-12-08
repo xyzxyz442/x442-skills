@@ -10,6 +10,10 @@
 > Migration guide: <https://goo.gle/gemini-cli-migration>.
 > For new setups, prefer Antigravity.
 
+The hook skills (`setup-graph-hooks`, `setup-handoff`) treat Gemini CLI as legacy: they still wire
+it, warn when they do, and point to `--tools antigravity`
+([ADR 0032](docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md)).
+
 ## Gemini CLI–specific instructions
 
 <!-- Placeholder. Add behavior here that should ONLY apply when Gemini CLI is the runtime. -->

@@ -15,7 +15,7 @@ what it is. The env name is still honoured for one deprecation window so an olde
 setup-handoff.sh driving a newer merge-hooks.py keeps working; it warns once when it answers.
 
 Env (set by setup-handoff.sh):
-  HANDOFF_TOOL     claude | gemini | copilot
+  HANDOFF_TOOL     claude | gemini | copilot | antigravity
   HANDOFF_PRIMARY  "1" for the hard-enforcement primary, else "0"
   HANDOFF_HDPATH   DEPRECATED spelling of --board. Removal tracked in the deprecation registry.
 
@@ -112,6 +112,9 @@ def command(hdpath: str, tool: str, kind: str) -> str:
     else:
         hooks = f"{hdpath}/scripts/hooks.sh"
         root, tail = "", f"--kind {kind} --tool {tool}"
+        if tool == "antigravity":
+            # agy runs a hook with cwd <repo>/.agents (the folder holding hooks.json).
+            root = "cd .. || exit 0; "
     return f"{root}[ -f {hooks} ] || {missing_board(hdpath, tool, kind)}; bash {hooks} {tail}"
 
 
@@ -130,9 +133,14 @@ def missing_board(hdpath: str, tool: str, kind: str) -> str:
         "create the folder by hand: a new local board has no remote, so nobody else sees its leases."
     )
     event = "sessionStart" if tool == "copilot" else "SessionStart"
-    banner = json.dumps(
-        {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
-    )
+    if tool == "antigravity":
+        banner = json.dumps(
+            {"injectSteps": [{"systemMessage": {"systemMessage": text}}]}
+        )
+    else:
+        banner = json.dumps(
+            {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
+        )
     return f"{{ printf '%s\\n' '{banner}'; exit 0; }}"
 
 
@@ -244,19 +252,25 @@ def env_repo_config() -> dict:
     return cfg
 
 
-def collect_managed_commands(data: dict) -> list:
-    """Every command string from a handoff-managed hook group, across all wired events."""
-    hooks = data.get("hooks")
+def collect_managed_commands(data: dict, tool: str = "") -> list:
+    """Every command string from a handoff-managed hook group, across all wired events.
+
+    Antigravity keeps ours under the named entry "handoff", where a flat event holds bare
+    handlers rather than groups; every other tool keeps them under "hooks".
+    """
+    hooks = data.get(ANTIGRAVITY_ENTRY if tool == "antigravity" else "hooks")
     out = []
     if not isinstance(hooks, dict):
         return out
     for groups in hooks.values():
-        for g in groups or []:
+        if not isinstance(groups, list):
+            continue
+        for g in groups:
             if not isinstance(g, dict):
                 continue
-            for h in g.get("hooks", []) or []:
-                cmd = h.get("command", "")
-                if is_managed(cmd):
+            for h in g.get("hooks", [g] if "command" in g else []) or []:
+                cmd = h.get("command", "") if isinstance(h, dict) else ""
+                if isinstance(cmd, str) and is_managed(cmd):
                     out.append(cmd)
     return out
 
@@ -299,6 +313,15 @@ COPILOT_EDIT_MATCHER = "edit|create|apply_patch|str_replace_editor"
 # Gemini tests a matcher as an unanchored, case-sensitive regex against its own tool names, and its
 # file tools are write_file and replace, so the Claude names never fire there either.
 GEMINI_EDIT_MATCHER = "write_file|replace"
+# Antigravity tests a matcher as a regex on the tool name. Its CLI edits with write_file and
+# edit_file; its IDE agent with write_to_file, replace_file_content and multi_replace_file_content
+# (agy 1.4.7, probe 2026-12-08). The binary also carries create_file; an extra name only
+# over-matches, and a missed one leaves the gate open. It has an "ask" decision, so it gets the
+# approve advice.
+ANTIGRAVITY_EDIT_MATCHER = (
+    "write_file|edit_file|create_file|write_to_file|replace_file_content"
+    "|multi_replace_file_content"
+)
 
 SCHEMAS = {
     "claude": {
@@ -332,7 +355,23 @@ SCHEMAS = {
             ("agentStop", "stop", None),
         ],
     },
+    # Antigravity: named entry "handoff" in .agents/hooks.json; SessionStart and Stop are flat.
+    "antigravity": {
+        "soft": [
+            ("SessionStart", "sessionstart", None),
+            ("PostToolUse", "posttool-edit", ANTIGRAVITY_EDIT_MATCHER),
+            ("PreToolUse", "pretool-shell", "run_command"),
+        ],
+        "hard": [
+            ("PreToolUse", "pretool-edit", ANTIGRAVITY_EDIT_MATCHER),
+            ("Stop", "stop", None),
+        ],
+    },
 }
+
+# Antigravity's file holds NAMED hooks, and this one is ours. Its flat events take bare handlers.
+ANTIGRAVITY_ENTRY = "handoff"
+ANTIGRAVITY_FLAT = ("SessionStart", "Stop")
 
 
 def group(hdpath: str, tool: str, kind: str, matcher: str | None) -> dict:
@@ -364,7 +403,7 @@ def check(path: Path, hdpath: str, tool: str, primary: bool) -> int:
 
       0 current   2 drifted   3 not wired
     """
-    actual = sorted(collect_managed_commands(load(path)))
+    actual = sorted(collect_managed_commands(load(path), tool))
     if not actual:
         return 3
     wanted = sorted(
@@ -373,7 +412,24 @@ def check(path: Path, hdpath: str, tool: str, primary: bool) -> int:
     return 0 if actual == wanted else 2
 
 
+def wire_antigravity(path: Path, hdpath: str, primary: bool) -> None:
+    """Write the named "handoff" entry whole; every other top-level key is carried as data."""
+    data = load(path)
+    entry: dict = {}
+    for ev, kind, matcher in events_for("antigravity", primary):
+        if ev in ANTIGRAVITY_FLAT:
+            item = {"type": "command", "command": command(hdpath, "antigravity", kind)}
+        else:
+            item = group(hdpath, "antigravity", kind, matcher)
+        entry.setdefault(ev, []).append(item)
+    data[ANTIGRAVITY_ENTRY] = entry
+    dump(path, data)
+
+
 def wire(path: Path, hdpath: str, tool: str, primary: bool) -> None:
+    if tool == "antigravity":
+        wire_antigravity(path, hdpath, primary)
+        return
     data = load(path)
     hooks = data.get("hooks")
     if not isinstance(hooks, dict):
@@ -589,16 +645,18 @@ def _selftest() -> int:
         repo.mkdir()
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
-        for tool in ("claude", "gemini", "copilot"):
+        (repo / ".agents").mkdir()
+        for tool in ("claude", "gemini", "copilot", "antigravity"):
             for kind in ("sessionstart", "pretool-edit", "posttool-edit", "stop"):
                 label = f"{tool}/{kind}"
                 cmd = command("../.agents/handoff", tool, kind)
                 assert re.search(
                     r'/scripts/hooks\.sh"? --kind ', cmd
                 ), f"{label}: the path must stay right before --kind: {cmd}"
+                # Antigravity runs a hook with cwd <repo>/.agents (the folder of hooks.json).
                 r = subprocess.run(
-                    ["bash", "-c", cmd],
-                    cwd=repo,
+                    ["sh" if tool == "antigravity" else "bash", "-c", cmd],
+                    cwd=repo / ".agents" if tool == "antigravity" else repo,
                     env=env,
                     capture_output=True,
                     text=True,
@@ -607,6 +665,13 @@ def _selftest() -> int:
                 assert r.stderr == "", f"{label}: stderr must be empty: {r.stderr}"
                 if kind != "sessionstart":
                     assert r.stdout == "", f"{label}: must print nothing: {r.stdout}"
+                    continue
+                if tool == "antigravity":
+                    text = json.loads(r.stdout)["injectSteps"][0]["systemMessage"][
+                        "systemMessage"
+                    ]
+                    for needle in ("../.agents/handoff", "clone", "setup-handoff"):
+                        assert needle in text, f"{label}: banner lacks {needle}"
                     continue
                 out = json.loads(r.stdout)["hookSpecificOutput"]
                 event = "sessionStart" if tool == "copilot" else "SessionStart"
@@ -760,6 +825,61 @@ def _selftest() -> int:
             got = [g.get("matcher", "") for g in hk[ev] if group_is_managed(g)]
             assert got == ["write_file|replace"], (ev, got)
 
+    # Antigravity (agy 1.4.7, probe 2026-12-08): .agents/hooks.json is an object of NAMED hooks.
+    # This skill owns "handoff"; setup-graph-hooks owns "graph-hooks"; every other key is the
+    # user's. PreToolUse/PostToolUse are grouped by a regex on the tool name; SessionStart and
+    # Stop are flat handler lists. The edit tools are the CLI's write_file/edit_file and the IDE's
+    # write_to_file/replace_file_content/multi_replace_file_content.
+    ag_edit = (
+        "write_file|edit_file|create_file|write_to_file|replace_file_content"
+        "|multi_replace_file_content"
+    )
+    assert ANTIGRAVITY_EDIT_MATCHER == ag_edit
+    assert events_for("antigravity", True) == [
+        ("SessionStart", "sessionstart", None),
+        ("PostToolUse", "posttool-edit", ag_edit),
+        ("PreToolUse", "pretool-shell", "run_command"),
+        ("PreToolUse", "pretool-edit", ag_edit),
+        ("Stop", "stop", None),
+    ]
+    c = command(".agents/handoff", "antigravity", "stop")
+    assert c.startswith("cd .. || exit 0; "), c
+    assert c.endswith(
+        "bash .agents/handoff/scripts/hooks.sh --kind stop --tool antigravity"
+    ), c
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "hooks.json"
+        graph = {"Stop": []}
+        f.write_text(json.dumps({"graph-hooks": graph, "mine": {}}))
+        wire(f, ".agents/handoff", "antigravity", True)
+        data = json.loads(f.read_text())
+        assert data["graph-hooks"] == graph and data["mine"] == {}, data
+        h = data["handoff"]
+        assert "hooks" not in data, "never the Claude shape"
+        assert all(
+            "type" in x and "hooks" not in x for x in h["SessionStart"] + h["Stop"]
+        ), h
+        assert all(
+            "matcher" in g and g["hooks"] for g in h["PreToolUse"] + h["PostToolUse"]
+        ), h
+        assert check(f, ".agents/handoff", "antigravity", True) == 0
+        before = json.loads(f.read_text())
+        wire(f, ".agents/handoff", "antigravity", True)
+        assert json.loads(f.read_text()) == before, "a re-run is a fixed point"
+        wire(f, ".agents/handoff", "antigravity", False)
+        h = json.loads(f.read_text())["handoff"]
+        assert "Stop" not in h, "a bystander gets no stop nag"
+        assert "pretool-edit" not in json.dumps(h), "a bystander gets no edit gate"
+        assert "pretool-shell" in json.dumps(h), "but keeps the approve advice"
+        assert check(f, ".agents/handoff", "antigravity", False) == 0
+        d = json.loads(f.read_text())
+        d["handoff"]["SessionStart"][0]["command"] += " --hand-edit"
+        f.write_text(json.dumps(d))
+        assert check(f, ".agents/handoff", "antigravity", False) == 2
+        assert (
+            check(Path(tmp) / "none.json", ".agents/handoff", "antigravity", False) == 3
+        )
+
     print("merge-hooks selftest OK")
     return 0
 
@@ -833,7 +953,9 @@ def main(argv: list[str]) -> int:
     # still running its old working prefix, is what makes a later fix (or re-run once the
     # conflict is resolved by hand) safe.
     if repo_root is not None:
-        commands = collect_managed_commands(load(path))
+        commands = collect_managed_commands(
+            load(path), os.environ.get("HANDOFF_TOOL", "claude")
+        )
         migrated, refusals = migrate_prefix(commands)
         if refusals:
             for r in refusals:

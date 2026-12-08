@@ -219,7 +219,7 @@ fi
 echo
 echo "Layer 2 — per-tool hooks:"
 render() { python3 "$HERE/config/render.py" --tool "$1" --primary "$PRIMARY"; }
-merge() { python3 "$HERE/config/merge.py" --file "$1" > /dev/null; }
+merge() { python3 "$HERE/config/merge.py" --file "$@" > /dev/null; }
 
 for t in $TOOLS_LIST; do
   case "$t" in
@@ -252,15 +252,25 @@ for t in $TOOLS_LIST; do
       echo "  + .github/hooks/graph.json (copilot hooks)"
       ;;
     antigravity)
-      # RISK GATE: contract unverified -> write inert .example only, never activate.
+      # .agents/hooks.json holds NAMED hooks; ours is "graph-hooks". setup-handoff owns
+      # "handoff" in the same file, and every other key is the user's: --entry touches one key.
       mkdir -p .agents
-      render antigravity | python3 "$HERE/config/merge.py" --file .agents/hooks.json.example > /dev/null
-      echo "  ~ .agents/hooks.json.example written (INERT)"
-      echo "    TODO(antigravity-hooks): verify the .agents/hooks.json contract against a live"
-      echo "    Antigravity install, then rename .example -> .agents/hooks.json to activate."
+      render antigravity | merge .agents/hooks.json --entry graph-hooks
+      echo "  + .agents/hooks.json (antigravity hooks)"
+      if [ -f .agents/hooks.json.example ]; then
+        echo "  ~ .agents/hooks.json.example is stale (written by an older install, never read) — safe to remove"
+      fi
       ;;
   esac
 done
+
+# Gemini CLI is legacy (ADR 0032): consumer Gemini CLI no longer serves requests. Its wiring is kept
+# for the tiers that still run it, but whoever maintains it is told to switch, once per run.
+case " $TOOLS_LIST " in *" gemini "*) GEMINI_SEEN=yes ;; *) GEMINI_SEEN=no ;; esac
+[ -d .gemini ] && GEMINI_SEEN=yes
+if [ "$GEMINI_SEEN" = yes ]; then
+  echo "! Gemini CLI is legacy — consumer Gemini CLI no longer serves requests. Switch to Antigravity: re-run with --tools antigravity in place of gemini." >&2
+fi
 
 # ---- VS Code chat hook source (ADR 0024) -----------------------------------------------
 # VS Code chat runs the committed Claude-format hooks when this repo wires Claude, and stops
