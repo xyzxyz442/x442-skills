@@ -142,7 +142,7 @@ if [ ! -d "$HD" ]; then
   fi
 fi
 if [ ! -d "$HD" ]; then
-  for CF in .claude/settings.json .claude/settings.local.json .gemini/settings.json .github/hooks/handoff.json; do
+  for CF in .claude/settings.json .claude/settings.local.json .gemini/settings.json .github/hooks/handoff.json .agents/hooks.json; do
     [ -f "$ROOT/$CF" ] || continue
     # hooks.sh lives at <board>/scripts/hooks.sh; a board wired before the layout restructure has
     # it at <board>/hooks.sh. Narrow to OUR hook commands first (HOOK_CMD_RE), then pull the path
@@ -639,6 +639,13 @@ check_tool claude "$ROOT/.claude/settings.json"
 check_tool claude "$ROOT/.claude/settings.local.json"
 check_tool gemini "$ROOT/.gemini/settings.json"
 check_tool copilot "$ROOT/.github/hooks/handoff.json"
+check_tool antigravity "$ROOT/.agents/hooks.json"
+# agy reads a top-level "hooks" key (the Claude shape) as one hook named "hooks". Kept, never
+# rewritten: it is the user's key, and moving it is their call.
+if [ -f "$ROOT/.agents/hooks.json" ] \
+  && python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d, dict) and "hooks" in d else 1)' "$ROOT/.agents/hooks.json" 2> /dev/null; then
+  warn antigravity.claude_shape ".agents/hooks.json has a top-level \"hooks\" key — the Claude shape, which Antigravity reads as one hook named \"hooks\"; move its events into a named entry"
+fi
 [ -z "$WIRED" ] && bad tool.wired.any "no tool hooks wired (expected at least one)"
 # VS Code chat hook source (ADR 0024). Only the COMMITTED claude file counts: a --local-wiring
 # install is per-machine and cannot stand in for handoff.json for a teammate. "Covered" is literal:

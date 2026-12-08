@@ -6,7 +6,7 @@
 # AGENTS.md routing block, and (optionally) migrates a legacy .claude/handoff/ install.
 #
 # Usage:
-#   setup-handoff.sh <repo> --tools claude,gemini,copilot --primary claude \
+#   setup-handoff.sh <repo> --tools claude,copilot,antigravity --primary claude \
 #       [--topology single-repo|cross-repo] [--handoff-dir <path>] \
 #       [--group <section>] [--groups <csv>] [--layout subfolder|prefix] \
 #       [--repo-id <audience>] [--migrate <legacy-dir>] [--allow-verify-cmd] [--local-wiring]
@@ -21,7 +21,7 @@
 #   member of a board it does not own, and whose own rules forbid committing a path outside
 #   itself, the ordinary install is not a supported configuration -- it writes two tracked files
 #   that then have to be reverted by hand after every run, which is a step that gets skipped once
-#   and committed forever. gemini and copilot have no uncommitted config location, so they are
+#   and committed forever. gemini, copilot and antigravity have no uncommitted config location, so they are
 #   skipped with a notice rather than written to a file the flag promised not to touch.
 #
 #   --local-board <path> [--group G] records a board ONE developer keeps for this checkout in
@@ -1125,8 +1125,8 @@ render_and_merge() { # $1 = tool  $2 = is_primary(1|0)
       fi
       mkdir -p "$REPO/.claude"
       ;;
-    gemini | copilot)
-      # Neither tool has an uncommitted settings location. Writing their normal file would break
+    gemini | copilot | antigravity)
+      # None of these tools has an uncommitted settings location. Writing their normal file would break
       # the promise the flag makes, and silently writing it is worse than not wiring them -- the
       # operator asked for nothing committed and would get two committed files.
       if [ "$LOCAL_WIRING" = 1 ]; then
@@ -1141,6 +1141,12 @@ render_and_merge() { # $1 = tool  $2 = is_primary(1|0)
         copilot)
           cfg="$REPO/.github/hooks/handoff.json"
           mkdir -p "$REPO/.github/hooks"
+          ;;
+        antigravity)
+          # Named hooks: merge-hooks.py writes only the "handoff" entry; setup-graph-hooks owns
+          # "graph-hooks" in the same file, and every other key is the user's.
+          cfg="$REPO/.agents/hooks.json"
+          mkdir -p "$REPO/.agents"
           ;;
       esac
       ;;
