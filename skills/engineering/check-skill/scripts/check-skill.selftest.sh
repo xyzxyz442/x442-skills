@@ -259,10 +259,47 @@ g "$R" add -A
 g "$R" commit -q -m long
 mkdir -p "$R/skills/moved"
 g "$R" mv skills/demo skills/moved/demo
-chk "rename carries the baseline" 0 "$(rc "$R" --staged)"
-chk "rename: the new path is ok, the old path is not reported" "new=ok old=none" \
-  "new=$(jstat "$R" skills/moved/demo/SKILL.md F4 --staged) old=$(jstat "$R" skills/demo/SKILL.md F4 --staged)"
-chk "rename: --all without the baseline update fails (old entry fell)" 1 "$(rc "$R" --all)"
+msg="$(out "$R" --staged)"
+stale=no
+case "$msg" in
+  *'baseline names the old path skills/demo/SKILL.md — run --update-baseline and stage .check-skill.json'*) stale=yes ;;
+esac
+chk "rename with a stale baseline entry: --staged exits 1 and names the old path" "rc=1 line=yes" \
+  "rc=$(rc "$R" --staged) line=$stale"
+chk "rename: --json lists the stale rename" "fail skills/demo/SKILL.md skills/moved/demo/SKILL.md" "$(
+  python3 -I "$CHECK" --root "$R" --staged --json 2> /dev/null | python3 -I -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    s = d["stale_renames"][0]
+    print(d["result"], s["old"], s["new"])
+except Exception:
+    print("none")
+'
+)"
+chk "rename: the stale state shows no spurious rose on the new path" ok \
+  "$(jstat "$R" skills/moved/demo/SKILL.md F4 --staged)"
+chk "staged update-baseline after a rename exits 0" 0 "$(rc "$R" --staged --update-baseline)"
+shape="$(python3 -I -c '
+import json, sys
+print(list(json.load(open(sys.argv[1] + "/.check-skill.json"))["baseline"]))
+' "$R")"
+chk "update-baseline moves the entry to the new path" "['skills/moved/demo/SKILL.md']" "$shape"
+g "$R" add .check-skill.json
+chk "after the update is staged, --staged exits 0" 0 "$(rc "$R" --staged)"
+g "$R" commit -q -m move
+chk "after the rename commit, --all exits 0" 0 "$(rc "$R" --all)"
+
+R="$SCRATCH/range-rename"
+new_repo "$R"
+mk_skill "$R" demo x442-demo "Use when testing" 501
+write_config "$R" '{"skills/demo/SKILL.md": {"F4": 1}}'
+g "$R" add -A
+g "$R" commit -q -m long
+mkdir -p "$R/skills/moved"
+g "$R" mv skills/demo skills/moved/demo
+g "$R" commit -q -m move
+chk "range: a rename with a stale baseline entry exits 1" 1 "$(rc "$R" --range HEAD~1..HEAD)"
 
 R="$SCRATCH/staged-update"
 new_repo "$R"
