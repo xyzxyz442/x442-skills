@@ -82,6 +82,7 @@ Rules:
 | `engineering`  | `delegate-handoff`            | `beta`         | Judgment for handing a handoff to someone outside the board — is it brief-able, how to review what comes back, and whether a human will be watching (`--executed-by hitl\|afk`, which decides what evidence the closure owes). Drives `handoff export`/`handoff import --result`, including a bundle exported as a parent issue with one issue per child; import never sets `status`. Ships markdown only. Chains after `run-handoff`.                                                            |
 | `engineering`  | `repair-handoff`              | `beta`         | Smoke-test the handoff CLI, then re-check, validate, and repair the board wiring and board state (index drift, orphaned leases, doc frontmatter, section resolution, orphaned delegations). Chains after `setup-handoff`.                                                                                                                                                                                                                                                                         |
 | `engineering`  | `register-cross-repo-handoff` | `beta`         | Declare groups of peer repos in a per-workspace `.agents/handoff.json` cascade (opt-in user → workspace → subdir), then sync to scaffold a dedicated board owned by no repo and wire every member to its own sub-indexed section (subfolder or prefix layout). No seed. Chains after `setup-handoff`.                                                                                                                                                                                             |
+| `engineering`  | `check-skill`                 | `beta`         | Lint skills and docs with no LLM — frontmatter, links, emoji, destructive commands and sentence length — against a two-way baseline in `.check-skill.json`, wired into pre-commit and CI. Chains after `setup-project-tooling`.                                                                                                                                                                                                                                                                   |
 | `productivity` | `release-announcement`        | `beta`         | Turn a tagged version and its changelog into a user-facing announcement shaped for its channel (GitHub release, Slack, email), leading with user impact rather than the file diff. Can emit a second language.                                                                                                                                                                                                                                                                                    |
 | `personal`     | `register-delegate-agents`    | `experimental` | Manage the `.agents/delegate.json` cascade that decides which cheaper agents a repo may delegate to — declare agents in an uncommittable layer, narrow per repo, set the primary assistant. Chains before `setup-delegate-agent`.                                                                                                                                                                                                                                                                 |
 | `personal`     | `setup-delegate-agent`        | `experimental` | Install the dispatcher, per-vendor adapters, consent gate and credential scanning, and render an `AGENTS.md` routing block from the agents the cascade permits. Chains after `register-delegate-agents`, before `run-delegate-agent`.                                                                                                                                                                                                                                                             |
@@ -126,9 +127,47 @@ commit messages, and handoff docs; when a term is missing or wrong, fix the glos
 than inventing a local synonym. It is a glossary and nothing else — no schema listings, no
 implementation detail. Decisions live in [docs/adr/](docs/adr/).
 
-## Coding guidelines
+<!-- governance:begin initial-project 1 -->
 
-Follow the [Karpathy coding guidelines](skills/engineering/initial-project/assets/governance/karpathy-guidelines.md) for all work in this project.
+## Working rules
+
+### Coding — Karpathy guidelines
+
+Bias toward caution over speed. For trivial tasks, use judgment.
+
+1. **Think before coding.** State your assumptions. If several readings exist, present them. If something is unclear, stop and ask.
+2. **Simplicity first.** Write the minimum code that solves the problem. Add no feature, abstraction, or flexibility that nobody asked for.
+3. **Surgical changes.** Touch only what the request needs. Match the existing style. Remove only the orphans that your own change created.
+4. **Goal-driven execution.** Turn the task into a check that can fail. Make a short plan with one verify step for each item. Loop until the check passes.
+
+Full text and the success criteria: `.agents/governance/karpathy-guidelines.md`.
+
+### Writing — 80% ASD-STE100
+
+1. Use at most 25 words in a sentence, and at most 20 in an ordered-list step.
+2. Write one idea in each sentence.
+3. Use one term for one concept. Do not swap in a synonym.
+4. Use the active voice and simple tenses.
+5. Use plain words. Do not use phrasal verbs or idioms.
+6. Keep articles, connectors, and needed qualifiers.
+7. Leave code, identifiers, and quoted errors as they are.
+
+Full text: `.agents/governance/writing-rules.md`.
+
+### Principles — read on demand
+
+Each file sits under `.agents/governance/principles/`.
+
+| Principle                          | Read when                                          | File                                  |
+| ---------------------------------- | -------------------------------------------------- | ------------------------------------- |
+| `laziness-protocol`                | You refactor, size a diff, or want to add a layer. | `laziness-protocol.md`                |
+| `subtract-before-you-add`          | You plan an addition, a refactor, or a rewrite.    | `subtract-before-you-add.md`          |
+| `test-behavior-not-implementation` | You write, change, or keep a test.                 | `test-behavior-not-implementation.md` |
+| `prove-it-works`                   | You are about to say that a task is done.          | `prove-it-works.md`                   |
+
+Name a principle only if you read its file in this session, and say which decision it changed.
+
+<!-- governance:end -->
 
 ## Commit conventions
 
