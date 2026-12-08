@@ -332,6 +332,11 @@ AG_OUT="$(printf '{"conversationId":"xs-sess","cwd":"/elsewhere","hookEventName"
   | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind pretool-edit --tool antigravity 2> /dev/null)"
 case "$AG_OUT" in *'"deny"'*) AG_OUT=deny ;; *) AG_OUT=allow ;; esac
 chk "an antigravity edit under an unknown path key elsewhere is allowed" "allow" "$AG_OUT"
+# A repo-relative path has a quote, not a slash, before .agents (PR #12 review).
+AG_OUT="$(printf '{"conversationId":"xs-sess","cwd":"/elsewhere","hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"FilePath":".agents/handoff/b-other-handoff.md"}}}' \
+  | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind pretool-edit --tool antigravity 2> /dev/null)"
+case "$AG_OUT" in *'"deny"'*) AG_OUT=deny ;; *) AG_OUT=allow ;; esac
+chk "an antigravity edit under an unknown path key with a repo-relative board path is refused" "deny" "$AG_OUT"
 cp_lease_until "$XS/beta/.locks/b-other-handoff" "$(($(now) + 60))"
 printf '{"conversationId":"xs-other","cwd":"%s","toolCall":{"name":"write_file","args":{"Path":"%s"}}}' "$XS" "$XS_C" \
   | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind posttool-edit --tool antigravity > /dev/null 2>&1

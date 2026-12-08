@@ -938,8 +938,9 @@ Re-run setup-handoff to update it, or fix config.json if it exists but is malfor
       # the handoff dir — never block ordinary files over a broken parser.
       why="could not parse the hook payload — is python3 present?"
       [ "$TOOL" = antigravity ] && why="could not read a file path from this edit"
+      # A repo-relative path reads `".agents/handoff/...` in the payload: a quote, not a slash.
       case "$PAYLOAD" in
-        *"$DIR"* | */.agents/handoff/*)
+        *"$DIR"* | */.agents/handoff/* | *'".agents/handoff/'*)
           deny "Cannot verify handoff-lease ownership (${why}). Refusing this edit to fail safe. Fix the toolchain, or claim the handoff first."
           ;;
         *) exit 0 ;;
