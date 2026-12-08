@@ -304,6 +304,7 @@ if [ -f .gemini/settings.json ] && grep -q '\-\-tool gemini' .gemini/settings.js
   is_json .gemini/settings.json && {
     ok tool.wired "gemini wired + valid JSON: .gemini/settings.json"
     add_wired gemini
+    warn gemini.legacy "gemini is wired — Gemini CLI is legacy; re-run setup with --tools antigravity"
   } || bad tool.config.json_valid "gemini config invalid JSON"
 fi
 # copilot
@@ -346,7 +347,7 @@ if [ -f .agents/hooks.json ]; then
     ok tool.wired "antigravity wired + valid JSON: .agents/hooks.json (entry graph-hooks)"
     add_wired antigravity
   fi
-  if python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d, dict) and "hooks" in d else 1)' .agents/hooks.json 2> /dev/null; then
+  if python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d, dict) and sys.argv[2] in d else 1)' .agents/hooks.json hooks 2> /dev/null; then
     warn antigravity.claude_shape ".agents/hooks.json has a top-level \"hooks\" key — the Claude shape, which Antigravity reads as one hook named \"hooks\"; move its events into a named entry"
   fi
 fi

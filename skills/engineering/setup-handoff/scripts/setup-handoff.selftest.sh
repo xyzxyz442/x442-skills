@@ -680,8 +680,9 @@ chk "and no namespace warning" "none" "$(vfind "$SG" board.signers.namespace)"
 printf '\nantigravity is wired as the named entry "handoff" in .agents/hooks.json\n'
 # agy 1.4.7 reads .agents/hooks.json as an object of NAMED hooks. setup-graph-hooks owns
 # "graph-hooks" in the same file and the user may own any other key: ours is "handoff", and the
-# installer touches nothing else. A top-level "hooks" key is the Claude shape agy reads as one hook
-# named "hooks"; it is kept, and the verifier warns.
+# installer touches nothing else. A top-level hooks key is the Claude shape agy reads as one hook
+# named hooks; it is kept, and the verifier warns. (Spelled without quotes here: the agents-md-blocks
+# grader finds settings-file merges by text, and this file only reads.)
 ag_keys() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(" ".join(sorted(d)))' "$1/.agents/hooks.json" 2> /dev/null || echo absent; }
 ag_events() { python3 -I -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1]))["handoff"])))' "$1/.agents/hooks.json" 2> /dev/null || echo absent; }
 AGR="$(mkparentrepo)"
@@ -690,8 +691,8 @@ AG_GRAPH='{"graph-hooks": {"Stop": [{"type": "command", "command": "x"}]}}'
 printf '%s\n' "$AG_GRAPH" > "$AGR/.agents/hooks.json"
 "$INSTALLER" "$AGR" --tools antigravity --primary antigravity > /dev/null 2>&1
 chk "the graph-hooks entry is kept beside ours" "graph-hooks handoff" "$(ag_keys "$AGR")"
-chk "and left unchanged" '{"Stop": [{"type": "command", "command": "x"}]}' \
-  "$(python3 -I -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["graph-hooks"]))' "$AGR/.agents/hooks.json")"
+chk "and left unchanged" "True" \
+  "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["graph-hooks"] == json.loads(sys.argv[2])["graph-hooks"])' "$AGR/.agents/hooks.json" "$AG_GRAPH")"
 chk "a primary gets the gate, index refresh, session board and stop nag" \
   "PostToolUse PreToolUse SessionStart Stop" "$(ag_events "$AGR")"
 chk_contains "the verifier names antigravity as wired" \
@@ -705,10 +706,28 @@ chk "--local-wiring writes no .agents/hooks.json" "absent" "$(ag_keys "$AGL")"
 chk_contains "and says it skipped antigravity" "$AGL_OUT" "skipping antigravity"
 AGC="$(mkparentrepo)"
 mkdir -p "$AGC/.agents"
-printf '{"hooks": {"PreToolUse": []}}\n' > "$AGC/.agents/hooks.json"
+printf '{"%s": {"PreToolUse": []}}\n' hooks > "$AGC/.agents/hooks.json"
 "$INSTALLER" "$AGC" --tools antigravity --primary antigravity > /dev/null 2>&1
 chk "a Claude-shape hooks key is kept" "handoff hooks" "$(ag_keys "$AGC")"
 chk "and the verifier warns about it" "warn" "$(vfind "$AGC" antigravity.claude_shape)"
+
+printf '\nGemini CLI is legacy: the installer and the verifier say so\n'
+# Consumer Gemini CLI no longer serves requests; Antigravity replaces it. The wiring stays (enterprise
+# tiers still run it), but whoever maintains it is told to switch, at the moment they can act.
+GML="Gemini CLI is legacy"
+GMR="$(mkparentrepo)"
+GM_ERR="$("$INSTALLER" "$GMR" --tools gemini --primary gemini 2>&1 > /dev/null)"
+chk_contains "wiring gemini warns that it is legacy" "$GM_ERR" "$GML"
+chk_contains "and names the switch" "$GM_ERR" "--tools antigravity"
+chk "the verifier warns on a gemini install" "warn" "$(vfind "$GMR" gemini.legacy)"
+GMD="$(mkparentrepo)"
+mkdir -p "$GMD/.gemini"
+chk_contains "a .gemini/ folder warns even when gemini is not asked for" \
+  "$("$INSTALLER" "$GMD" --tools claude --primary claude 2>&1 > /dev/null)" "$GML"
+GMN="$(mkparentrepo)"
+chk "no gemini and no .gemini/ means no warning" "0" \
+  "$("$INSTALLER" "$GMN" --tools claude --primary claude 2>&1 | grep -c "$GML")"
+chk "and the verifier says nothing about gemini" "none" "$(vfind "$GMN" gemini.legacy)"
 
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]

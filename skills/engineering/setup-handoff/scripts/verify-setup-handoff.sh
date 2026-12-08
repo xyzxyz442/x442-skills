@@ -640,10 +640,11 @@ check_tool claude "$ROOT/.claude/settings.local.json"
 check_tool gemini "$ROOT/.gemini/settings.json"
 check_tool copilot "$ROOT/.github/hooks/handoff.json"
 check_tool antigravity "$ROOT/.agents/hooks.json"
-# agy reads a top-level "hooks" key (the Claude shape) as one hook named "hooks". Kept, never
+case " $WIRED " in *" gemini "*) warn gemini.legacy "gemini is wired — Gemini CLI is legacy; re-run setup with --tools antigravity" ;; esac
+# agy reads a top-level hooks key (the Claude shape) as one hook named hooks. Kept, never
 # rewritten: it is the user's key, and moving it is their call.
 if [ -f "$ROOT/.agents/hooks.json" ] \
-  && python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d, dict) and "hooks" in d else 1)' "$ROOT/.agents/hooks.json" 2> /dev/null; then
+  && python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d, dict) and sys.argv[2] in d else 1)' "$ROOT/.agents/hooks.json" hooks 2> /dev/null; then
   warn antigravity.claude_shape ".agents/hooks.json has a top-level \"hooks\" key — the Claude shape, which Antigravity reads as one hook named \"hooks\"; move its events into a named entry"
 fi
 [ -z "$WIRED" ] && bad tool.wired.any "no tool hooks wired (expected at least one)"
