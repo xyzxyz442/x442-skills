@@ -62,7 +62,7 @@ Run these in order from the target project root.
 
 1. **Ensure the shared guidelines in `AGENTS.md`.** If `AGENTS.md` is missing, create it with a
    top-level heading. Ensure it contains a `## Coding guidelines` section holding the text of
-   [references/karpathy-guidelines.md](references/karpathy-guidelines.md) (adjust heading levels
+   [assets/governance/karpathy-guidelines.md](assets/governance/karpathy-guidelines.md) (adjust heading levels
    to fit the document). Keep the source citation link intact. **Idempotency guard:** if a
    section already carries the Karpathy guidelines, leave it.
 2. **Ensure the commit conventions in `AGENTS.md`.** Ensure it contains a `## Commit conventions`

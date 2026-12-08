@@ -636,6 +636,14 @@ printf 'See [it](https://example.com/utilize) now.\n' | note "$R"
 chk "W2 does not check a link target" "rc=0" "rc=$(rc "$R")"
 printf 'Prior to that, a number of seamless, robust steps facilitate it and we commence, then leverage it.\n' | note "$R"
 chk "W2 the rest of the seed list is found" "W2=7" "W2=$(jcount "$R" "$NOTES" W2)"
+printf 'We are leveraging it, utilizing it and facilitating it.\n' | note "$R"
+chk "W2 an ing ending fails, with the e dropped" "W2=3" "W2=$(jcount "$R" "$NOTES" W2)"
+printf 'The cache serves as a proxy.\n' | note "$R"
+chk "W2 an unslop entry fails (serves as)" "rc=1 W2=rose" "rc=$(rc "$R") W2=$(jstat "$R" "$NOTES" W2)"
+msg="$(out "$R")"
+has=no
+case "$msg" in *'serves as → is'*) has=yes ;; esac
+chk "W2 the unslop message gives serves as → is" yes "$has"
 printf -- '- Utilize it.\n- Fine.\n' | note "$R"
 chk "W2 checks list items" rose "$(jstat "$R" "$NOTES" W2)"
 

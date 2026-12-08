@@ -80,7 +80,7 @@ fi
 
 is_json() { python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
 
-# A distinctive line from references/karpathy-guidelines.md. Its presence in a tool entry
+# A distinctive line from assets/governance/karpathy-guidelines.md. Its presence in a tool entry
 # file means the shared guidance was copied where it must never live.
 KARPATHY_PHRASE="Clean up only your own mess"
 
