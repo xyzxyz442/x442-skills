@@ -137,6 +137,16 @@ has=no
 [ -f "$R/.check-skill.json" ] && has=yes
 chk "update-baseline writes a first config" "rc=0 file=yes" "rc=$bc file=$has"
 
+# The order SKILL.md gives: write the config with the prefix, then write the first baseline.
+R="$SCRATCH/adopt-order"
+git init -q "$R"
+mk_skill "$R" demo x442-demo "Use when testing" 3
+printf '{"prefix": "x442-", "include": ["skills/**/*.md"]}\n' > "$R/.check-skill.json"
+bc="$(rc "$R" --all --update-baseline)"
+f1="$(python3 -I -c 'import json,sys; print(any("F1" in r for r in json.load(open(sys.argv[1]))["baseline"].values()))' "$R/.check-skill.json")"
+chk "prefix first, then --update-baseline: no F1 in the baseline and --all passes" \
+  "rc=0 f1=False all=0" "rc=$bc f1=$f1 all=$(rc "$R" --all)"
+
 echo "== frontmatter rules"
 
 R="$SCRATCH/f1"

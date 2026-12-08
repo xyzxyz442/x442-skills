@@ -1211,8 +1211,9 @@ def run(args: argparse.Namespace) -> int:
     if config_text is None:
         if not args.update_baseline:
             raise UsageError(
-                "no %s — run: python3 -I check-skill.py --all --update-baseline"
-                % CONFIG_NAME
+                "no %s — create it with your prefix first, for example "
+                '{"prefix": "x442-"}, then run: '
+                "python3 -I check-skill.py --all --update-baseline" % CONFIG_NAME
             )
         config = parse_config(json.dumps(DEFAULT_CONFIG))
     else:

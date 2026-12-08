@@ -167,8 +167,9 @@ Then stage `.check-skill.json` with the commit.
 - `--staged --update-baseline` updates only the entries of the staged files.
 - `--update-baseline` does not work with `--range`.
 - The command writes the `baseline` key sorted and drops entries with a count of 0.
-- With no `.check-skill.json`, `--update-baseline` writes a first config with the defaults. The
-  `prefix` is empty, so set it afterwards.
+- Write `.check-skill.json` with your `prefix` first, then run `--all --update-baseline`. With no
+  config, the command writes the defaults with an empty prefix. F1 then counts a false finding
+  for each skill, so set the prefix and write the baseline again.
 
 A rename of a file that has a baseline entry makes `--staged` fail. The message starts with
 `baseline names the old path OLD` and tells you to run `--update-baseline` and stage the config.
@@ -182,7 +183,7 @@ The failure stays until `--staged --update-baseline` moves the entry and you sta
 from that file stops the commit. The file must be executable.
 
 1. Run `/x442-setup-project-tooling` if the repo has no `scripts/husky.sh` yet.
-2. Write `.check-skill.json` with `--all --update-baseline`, then set `prefix`.
+2. Write `.check-skill.json` with `prefix` and any `include` or `exclude` globs, then run `--all --update-baseline`.
 3. Add the check to `scripts/husky-pre-commit.local.sh`, and commit both files.
 
 ```bash
