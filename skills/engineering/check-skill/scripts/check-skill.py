@@ -14,9 +14,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
+import urllib.parse
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -80,6 +82,8 @@ class RepoView:
         self.root = root
         self.mode = mode
         self.rev = rev
+        self._files: Optional[List[str]] = None
+        self.skill_names: Optional[set] = None  # filled by the L3 rule
 
     def read(self, path: str) -> Optional[str]:
         """The text of PATH in this view, or None when it is absent."""
@@ -94,6 +98,22 @@ class RepoView:
         if data is None:
             return None
         return decode(data)
+
+    def files(self) -> List[str]:
+        """Every file path in this view, in git order. Cached for the life of the view."""
+        if self._files is None:
+            if self.mode == "all":
+                self._files = all_paths(self.root)
+            elif self.mode == "staged":
+                self._files = split_z(run_git(self.root, ["ls-files", "-z"]))
+            else:
+                self._files = split_z(
+                    run_git(
+                        self.root,
+                        ["ls-tree", "-r", "--name-only", "-z", self.rev or ""],
+                    )
+                )
+        return self._files
 
     def exists(self, path: str) -> bool:
         """True when PATH is a file, or a folder holding a file, in this view."""
@@ -180,6 +200,7 @@ class FileCtx:
     fm_entries: Optional[List[FmEntry]] = (
         None  # the keyed frontmatter lines, for line numbers
     )
+    cache: Dict[str, object] = field(default_factory=dict)  # per-file memo for helpers
 
 
 def make_ctx(path: str, text: str, config: dict, repo: RepoView) -> FileCtx:
@@ -278,19 +299,309 @@ def rule_f4(ctx: FileCtx) -> List[Finding]:
     return []
 
 
-# A registry keyed by rule ID. Later tasks add E1, L1, L2, L3, S1, W1 and W2 here.
+# --------------------------------------------------------------------------------------------
+# Code blocks and inline code
+# --------------------------------------------------------------------------------------------
+
+FENCE_RE = re.compile(r"^(`{3,}|~{3,})(.*)$")
+INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+
+
+def code_spans(ctx: FileCtx) -> List[Tuple[int, int]]:
+    """The code blocks of the body as (first, last) 1-based inclusive line ranges.
+
+    A fence opens on a line whose stripped text starts with three or more backticks or tildes. It
+    closes on a later line that holds only the same character, at least as many times. An unclosed
+    fence runs to the end of the file. The fence lines belong to the range.
+    """
+    cached = ctx.cache.get("code_spans")
+    if cached is not None:
+        return cached  # type: ignore[return-value]
+    spans: List[Tuple[int, int]] = []
+    index = ctx.fm_end
+    total = len(ctx.lines)
+    while index < total:
+        stripped = ctx.lines[index].strip()
+        match = FENCE_RE.match(stripped)
+        # A backtick fence cannot hold a backtick in its info string: that is inline code.
+        if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+            char, size = match.group(1)[0], len(match.group(1))
+            end = total - 1
+            for later in range(index + 1, total):
+                close = ctx.lines[later].strip()
+                if len(close) >= size and close == char * len(close):
+                    end = later
+                    break
+            spans.append((index + 1, end + 1))
+            index = end + 1
+        else:
+            index += 1
+    ctx.cache["code_spans"] = spans
+    return spans
+
+
+def code_lines(ctx: FileCtx) -> set:
+    """The set of 1-based line numbers inside a code block."""
+    cached = ctx.cache.get("code_lines")
+    if cached is None:
+        cached = {n for first, last in code_spans(ctx) for n in range(first, last + 1)}
+        ctx.cache["code_lines"] = cached
+    return cached  # type: ignore[return-value]
+
+
+def strip_inline_code(line: str) -> str:
+    """LINE with every inline code span, backticks included, replaced by spaces of equal length."""
+    return INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), line)
+
+
+def prose_lines(ctx: FileCtx, start: int = 0) -> List[Tuple[int, str]]:
+    """(1-based line, text with inline code blanked) for each line from START outside code blocks."""
+    inside = code_lines(ctx)
+    return [
+        (index + 1, strip_inline_code(ctx.lines[index]))
+        for index in range(start, len(ctx.lines))
+        if (index + 1) not in inside
+    ]
+
+
+# --------------------------------------------------------------------------------------------
+# E1, L1, L2, L3, S1
+# --------------------------------------------------------------------------------------------
+
+EMOJI_RE = re.compile("[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff\ufe0f]")
+
+
+def rule_e1(ctx: FileCtx) -> List[Finding]:
+    """No emoji outside inline code and code blocks."""
+    found: List[Finding] = []
+    for line_no, text in prose_lines(ctx):
+        chars = EMOJI_RE.findall(text)
+        if chars:
+            codes = sorted({"U+%04X" % ord(c) for c in chars})
+            found.append((line_no, "emoji %s in prose" % " ".join(codes)))
+    return found
+
+
+LINK_RE = re.compile(r"\[[^\]]*\]\((<[^>]*>|[^)\s]*)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)")
+SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+HEADING_RE = re.compile(r"^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$")
+ANCHOR_TAG_RE = re.compile(
+    r"<a\s[^>]*?\b(?:name|id)\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE
+)
+MD_LINK_TEXT_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
+def split_target(raw: str) -> Optional[Tuple[str, str]]:
+    """(path, fragment) of a link target, or None for a target the rules skip."""
+    target = raw.strip()
+    if target.startswith("<") and target.endswith(">"):
+        target = target[1:-1].strip()
+    if not target or SCHEME_RE.match(target) or target.startswith("//"):
+        return None
+    path, _, fragment = target.partition("#")
+    path = path.split("?", 1)[0]
+    return urllib.parse.unquote(path), urllib.parse.unquote(fragment)
+
+
+def links(ctx: FileCtx) -> List[Tuple[int, str, str]]:
+    """(line, path, fragment) for each inline link outside code that the rules check."""
+    cached = ctx.cache.get("links")
+    if cached is None:
+        cached = []
+        for line_no, text in prose_lines(ctx, ctx.fm_end):
+            for match in LINK_RE.finditer(text):
+                parts = split_target(match.group(1))
+                if parts is not None:
+                    cached.append((line_no, parts[0], parts[1]))
+        ctx.cache["links"] = cached
+    return cached  # type: ignore[return-value]
+
+
+def github_slug(heading: str) -> str:
+    """The anchor GitHub gives a heading: lowercase, markup and punctuation dropped, spaces to hyphens."""
+    text = MD_LINK_TEXT_RE.sub(r"\1", heading)
+    text = text.replace("`", "").replace("*", "").strip().lower()
+    text = re.sub(r"[^\w\- ]", "", text)
+    return text.replace(" ", "-")
+
+
+def anchors(ctx: FileCtx) -> set:
+    """Every anchor the file defines, lowercased: heading slugs and explicit a name or id."""
+    cached = ctx.cache.get("anchors")
+    if cached is None:
+        cached = set()
+        seen: Dict[str, int] = {}
+        for line_no, _ in prose_lines(ctx, ctx.fm_end):
+            raw = ctx.lines[line_no - 1]
+            match = HEADING_RE.match(raw)
+            if match:
+                slug = github_slug(match.group(1))
+                count = seen.get(slug, 0)
+                seen[slug] = count + 1
+                cached.add(slug if count == 0 else "%s-%d" % (slug, count))
+            for tag in ANCHOR_TAG_RE.finditer(raw):
+                cached.add(tag.group(1).lower())
+        ctx.cache["anchors"] = cached
+    return cached  # type: ignore[return-value]
+
+
+def resolve_link(ctx: FileCtx, path: str) -> Optional[str]:
+    """The repo-relative path a link names, or None when it climbs out of the repo."""
+    if path.startswith("/"):
+        joined = path.lstrip("/")
+    else:
+        joined = posixpath.join(posixpath.dirname(ctx.path), path)
+    normal = posixpath.normpath(joined)
+    if normal == ".." or normal.startswith("../"):
+        return None
+    return normal
+
+
+def rule_l1(ctx: FileCtx) -> List[Finding]:
+    """A relative link resolves to a file or folder in the active view."""
+    found: List[Finding] = []
+    for line_no, path, _ in links(ctx):
+        if not path:
+            continue
+        target = resolve_link(ctx, path)
+        if target is None or not ctx.repo.exists(target):
+            found.append((line_no, "link target %s does not exist" % path))
+    return found
+
+
+def rule_l2(ctx: FileCtx) -> List[Finding]:
+    """A `#anchor` resolves to a heading or an explicit anchor in the target file."""
+    found: List[Finding] = []
+    others: Dict[str, Optional[set]] = {}
+    for line_no, path, fragment in links(ctx):
+        if not fragment:
+            continue
+        if not path:
+            known: Optional[set] = anchors(ctx)
+        else:
+            target = resolve_link(ctx, path)
+            if target is None or not target.lower().endswith((".md", ".markdown")):
+                continue
+            if target not in others:
+                text = ctx.repo.read(target)
+                others[target] = (
+                    anchors(make_ctx(target, text, ctx.config, ctx.repo))
+                    if text is not None
+                    else None
+                )
+            known = others[target]
+        # A missing file is L1's finding, not a second one here.
+        if known is not None and fragment.lower() not in known:
+            found.append(
+                (line_no, "no anchor #%s in %s" % (fragment, path or ctx.path))
+            )
+    return found
+
+
+def skill_names(ctx: FileCtx) -> set:
+    """The frontmatter `name` of every skills/**/SKILL.md in the view, memoized on the view."""
+    repo = ctx.repo
+    if repo.skill_names is None:
+        names = set()
+        pattern = glob_to_regex("skills/**/SKILL.md")
+        for path in repo.files():
+            if not pattern.match(path):
+                continue
+            text = repo.read(path)
+            if text is None:
+                continue
+            entries, _ = split_frontmatter(text.splitlines())
+            if entries is not None:
+                name = unquote(entries_to_dict(entries).get("name", ""))
+                if name:
+                    names.add(name)
+        repo.skill_names = names
+    return repo.skill_names
+
+
+def rule_l3(ctx: FileCtx) -> List[Finding]:
+    """A skill named in the slash form `/<prefix>name` exists in the repo."""
+    prefix = str(ctx.config.get("prefix", ""))
+    if not prefix:
+        return []
+    pattern = re.compile("(?:^|[\\s(`'\"])/(%s[a-z0-9-]+)" % re.escape(prefix))
+    found: List[Finding] = []
+    inside = code_lines(ctx)
+    for index in range(ctx.fm_end, len(ctx.lines)):
+        if (index + 1) in inside:
+            continue
+        for match in pattern.finditer(ctx.lines[index]):
+            name = match.group(1).rstrip("-")
+            if name not in skill_names(ctx):
+                found.append((index + 1, "no skill named %s" % name))
+    return found
+
+
+S1_PATTERNS = [
+    re.compile(r"\brm\s+-[a-zA-Z]*[rR]"),
+    re.compile(r"\bgit\s+push\b.*\s(--force|-f)(\s|$)"),
+    re.compile(r"\bgit\s+reset\s+--hard\b"),
+]
+
+
+def rule_s1(ctx: FileCtx) -> List[Finding]:
+    """No destructive shell command in a code block."""
+    found: List[Finding] = []
+    for first, last in code_spans(ctx):
+        for line_no in range(first, last + 1):
+            line = ctx.lines[line_no - 1]
+            if any(p.search(line) for p in S1_PATTERNS):
+                found.append((line_no, "destructive command in a code block"))
+    return found
+
+
+# A registry keyed by rule ID. Task 3 adds W1 and W2 here.
 RULES: Dict[str, Callable[[FileCtx], List[Finding]]] = {
     "F1": rule_f1,
     "F2": rule_f2,
     "F3": rule_f3,
     "F4": rule_f4,
+    "E1": rule_e1,
+    "L1": rule_l1,
+    "L2": rule_l2,
+    "L3": rule_l3,
+    "S1": rule_s1,
 }
+
+
+# --------------------------------------------------------------------------------------------
+# The allow marker: the one place every finding passes through
+# --------------------------------------------------------------------------------------------
+
+HTML_ALLOW_RE = re.compile(r"<!--\s*check-skill:\s*allow\s+([A-Z][0-9]+)\s*-->")
+HASH_ALLOW_RE = re.compile(r"#\s*check-skill:\s*allow\s+([A-Z][0-9]+)(?![A-Za-z0-9])")
+
+
+def allowed_ids(ctx: FileCtx, line_no: int) -> set:
+    """The rule IDs a marker on line LINE_NO allows.
+
+    In prose the marker sits in an HTML comment. In a code block, or in the frontmatter, it sits
+    after a `#`. A marker names one rule ID, and a bare marker allows nothing.
+    """
+    if line_no < 1 or line_no > len(ctx.lines):
+        return set()
+    text = ctx.lines[line_no - 1]
+    if line_no in code_lines(ctx) or line_no <= ctx.fm_end:
+        return set(HASH_ALLOW_RE.findall(text))
+    return set(HTML_ALLOW_RE.findall(text))
+
+
+def is_allowed(ctx: FileCtx, rule_id: str, line_no: int) -> bool:
+    """True when a marker on the finding's line or the line before names RULE_ID."""
+    return rule_id in allowed_ids(ctx, line_no) or rule_id in allowed_ids(
+        ctx, line_no - 1
+    )
 
 
 def run_rules(ctx: FileCtx) -> Dict[str, List[Finding]]:
     results: Dict[str, List[Finding]] = {}
     for rule_id, rule in RULES.items():
-        found = sorted(rule(ctx))
+        found = sorted(f for f in rule(ctx) if not is_allowed(ctx, rule_id, f[0]))
         if found:
             results[rule_id] = found
     return results

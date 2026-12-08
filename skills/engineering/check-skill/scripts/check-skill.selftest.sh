@@ -346,5 +346,138 @@ print(json.load(open(sys.argv[1] + "/.check-skill.json"))["baseline"])
 ' "$R")"
 chk "update-baseline drops the deleted file's entry" "{}" "$gone"
 
+echo "== E1 emoji"
+
+# The emoji is built from its bytes, so this file holds none.
+EMO="$(printf '\342\234\205')"
+NOTES=skills/demo/notes.md
+
+# note DIR : replace the notes doc of DIR with stdin.
+note() { cat > "$1/$NOTES"; }
+
+R="$SCRATCH/e1"
+new_repo "$R"
+printf 'Done %s\n' "$EMO" | note "$R"
+chk "E1 emoji in prose fails" "rc=1 E1=rose" "rc=$(rc "$R") E1=$(jstat "$R" "$NOTES" E1)"
+printf 'Done `%s`\n' "$EMO" | note "$R"
+chk "E1 emoji in inline code passes" "rc=0 E1=none" "rc=$(rc "$R") E1=$(jstat "$R" "$NOTES" E1)"
+printf 'Text\n\n```\nDone %s\n```\n' "$EMO" | note "$R"
+chk "E1 emoji in a code block passes" "rc=0 E1=none" "rc=$(rc "$R") E1=$(jstat "$R" "$NOTES" E1)"
+printf '~~~\nDone %s\n~~~\n' "$EMO" | note "$R"
+chk "E1 emoji in a tilde fence passes" "rc=0 E1=none" "rc=$(rc "$R") E1=$(jstat "$R" "$NOTES" E1)"
+printf '````\n```\nDone %s\n````\n' "$EMO" | note "$R"
+chk "E1 emoji in a four-backtick fence, past an inner three-backtick line, passes" "rc=0 E1=none" \
+  "rc=$(rc "$R") E1=$(jstat "$R" "$NOTES" E1)"
+printf -- '- item\n\n  ```sh\n  echo %s\n  ```\n' "$EMO" | note "$R"
+chk "E1 emoji in a fence indented under a list item passes" "rc=0 E1=none" \
+  "rc=$(rc "$R") E1=$(jstat "$R" "$NOTES" E1)"
+printf '```\ncode\n```\nDone %s\n' "$EMO" | note "$R"
+chk "E1 emoji after a closed fence fails" rose "$(jstat "$R" "$NOTES" E1)"
+
+echo "== L1 and L2 links"
+
+R="$SCRATCH/l1"
+new_repo "$R"
+printf '[x](missing.md)\n' | note "$R"
+chk "L1 missing file fails" "rc=1 L1=rose" "rc=$(rc "$R") L1=$(jstat "$R" "$NOTES" L1)"
+printf '[x](https://example.com)\n\n[y](#top)\n\n# Top\n' | note "$R"
+chk "L1 a URL and a heading anchor pass" "rc=0" "rc=$(rc "$R")"
+printf '[x](SKILL.md) [y](./SKILL.md) [z](./) [w](SKILL.md#x)\n' | note "$R"
+chk "L1 an existing file and an existing folder pass" "L1=none" "L1=$(jstat "$R" "$NOTES" L1)"
+printf 'Use `[x](missing.md)` here.\n\n```\n[x](missing.md)\n```\n' | note "$R"
+chk "L1 a link in inline code or a code block is not checked" "rc=0" "rc=$(rc "$R")"
+printf '<!-- check-skill: allow L1 -->\n[x](missing.md)\n' | note "$R"
+chk "L1 passes with the allow marker" "rc=0" "rc=$(rc "$R")"
+
+R="$SCRATCH/l2"
+new_repo "$R"
+printf '## A b, c!\n\n## Dup\n\n## Dup\n\n<a id="z"></a>\n' > "$R/skills/demo/other.md"
+printf '[x](other.md#nope)\n' | note "$R"
+chk "L2 missing anchor fails" "rc=1 L2=rose L1=none" \
+  "rc=$(rc "$R") L2=$(jstat "$R" "$NOTES" L2) L1=$(jstat "$R" "$NOTES" L1)"
+printf '[x](other.md#a-b-c)\n' | note "$R"
+chk "L2 a GitHub slug passes" "rc=0" "rc=$(rc "$R")"
+printf '[x](other.md#dup) [y](other.md#dup-1)\n' | note "$R"
+chk "L2 a duplicate heading resolves as name-1" "rc=0" "rc=$(rc "$R")"
+printf '[x](other.md#dup-2)\n' | note "$R"
+chk "L2 a second duplicate suffix is missing" rose "$(jstat "$R" "$NOTES" L2)"
+printf '[x](other.md#z)\n' | note "$R"
+chk "L2 an explicit a id resolves" "rc=0" "rc=$(rc "$R")"
+printf '[x](#nope)\n\n# Real\n' | note "$R"
+chk "L2 a missing anchor in the same file fails" rose "$(jstat "$R" "$NOTES" L2)"
+printf '```\n# Hidden\n```\n\n[x](#hidden)\n' | note "$R"
+chk "L2 a heading inside a code block does not count" rose "$(jstat "$R" "$NOTES" L2)"
+
+R="$SCRATCH/l1staged"
+new_repo "$R"
+printf '[x](new.md)\n' | note "$R"
+g "$R" add "$NOTES"
+printf '# New\n' > "$R/skills/demo/new.md"
+chk "L1 staged: a link to a file only in the working tree is missing" "rc=1 L1=rose" \
+  "rc=$(rc "$R" --staged) L1=$(jstat "$R" "$NOTES" L1 --staged)"
+g "$R" add skills/demo/new.md
+chk "L1 staged: the link resolves once the file is staged" "rc=0" "rc=$(rc "$R" --staged)"
+
+echo "== L3 skill names"
+
+R="$SCRATCH/l3"
+new_repo "$R"
+printf 'Run /x442-nope now.\n' | note "$R"
+chk "L3 an unknown skill fails" "rc=1 L3=rose" "rc=$(rc "$R") L3=$(jstat "$R" "$NOTES" L3)"
+printf 'Run /x442-demo now, or `/x442-demo`.\n' | note "$R"
+chk "L3 a known skill passes" "rc=0" "rc=$(rc "$R")"
+printf 'See https://github.com/acme/x442-x for more.\n' | note "$R"
+chk "L3 a URL is not checked" "rc=0" "rc=$(rc "$R")"
+printf 'Run `/x442-nope` now.\n' | note "$R"
+chk "L3 an unknown skill in inline code fails" rose "$(jstat "$R" "$NOTES" L3)"
+printf '```\n/x442-nope\n```\n' | note "$R"
+chk "L3 an unknown skill in a code block is not checked" "rc=0" "rc=$(rc "$R")"
+
+echo "== S1 destructive commands"
+
+R="$SCRATCH/s1"
+new_repo "$R"
+printf '```sh\nrm -rf build\n```\n' | note "$R"
+chk "S1 rm -rf in a code block fails" "rc=1 S1=rose" "rc=$(rc "$R") S1=$(jstat "$R" "$NOTES" S1)"
+printf '```sh\nrm -rf build  # check-skill: allow S1\n```\n' | note "$R"
+chk "S1 the same line with an allow marker passes" "rc=0" "rc=$(rc "$R")"
+printf '```sh\n# check-skill: allow S1\nrm -rf build\n```\n' | note "$R"
+chk "S1 an allow marker on the line before passes" "rc=0" "rc=$(rc "$R")"
+printf '```sh\ngit push --force-with-lease\n```\n' | note "$R"
+chk "S1 git push --force-with-lease passes" "rc=0" "rc=$(rc "$R")"
+printf '```sh\ngit push --force origin main\n```\n' | note "$R"
+chk "S1 git push --force fails" rose "$(jstat "$R" "$NOTES" S1)"
+printf '```sh\ngit push -f\n```\n' | note "$R"
+chk "S1 git push -f fails" rose "$(jstat "$R" "$NOTES" S1)"
+printf '```sh\ngit reset --hard HEAD\n```\n' | note "$R"
+chk "S1 git reset --hard fails" rose "$(jstat "$R" "$NOTES" S1)"
+printf 'Never run rm -rf in prose.\n' | note "$R"
+chk "S1 rm -rf in prose is not S1" "rc=0 S1=none" "rc=$(rc "$R") S1=$(jstat "$R" "$NOTES" S1)"
+printf '```sh\ntrash build\n```\n' | note "$R"
+chk "S1 trash passes" "rc=0" "rc=$(rc "$R")"
+
+echo "== the allow marker"
+
+R="$SCRATCH/allow"
+new_repo "$R"
+printf '<!-- check-skill: allow E1 -->\nDone %s\n' "$EMO" | note "$R"
+chk "allow E1 before an emoji line passes" "rc=0 E1=none" "rc=$(rc "$R") E1=$(jstat "$R" "$NOTES" E1)"
+printf 'Done %s <!-- check-skill: allow E1 -->\n' "$EMO" | note "$R"
+chk "allow E1 on the same line passes" "rc=0" "rc=$(rc "$R")"
+printf '<!-- check-skill: allow W1 -->\nDone %s\n' "$EMO" | note "$R"
+chk "allow W1 does not allow E1" "rc=1 E1=rose" "rc=$(rc "$R") E1=$(jstat "$R" "$NOTES" E1)"
+printf '<!-- check-skill: allow -->\nDone %s\n' "$EMO" | note "$R"
+chk "a bare allow marker allows nothing" "rc=1 E1=rose" "rc=$(rc "$R") E1=$(jstat "$R" "$NOTES" E1)"
+printf '<!-- check-skill: allow E1 -->\n\nDone %s\n' "$EMO" | note "$R"
+chk "an allow marker two lines above allows nothing" rose "$(jstat "$R" "$NOTES" E1)"
+printf '<!-- check-skill: allow E1 -->\n[x](missing.md) %s\n' "$EMO" | note "$R"
+chk "an allow marker covers its one rule and no other" "E1=none L1=rose" \
+  "E1=$(jstat "$R" "$NOTES" E1) L1=$(jstat "$R" "$NOTES" L1)"
+
+R="$SCRATCH/allow-f2"
+new_repo "$R"
+printf -- '---\nname: x442-demo\n# check-skill: allow F2\ndescription: Use when X: Y\n---\nbody\n' > "$R/$SKILL"
+chk "an allow marker applies to a frontmatter rule" "rc=0 F2=none" "rc=$(rc "$R") F2=$(jstat "$R" "$SKILL" F2)"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
