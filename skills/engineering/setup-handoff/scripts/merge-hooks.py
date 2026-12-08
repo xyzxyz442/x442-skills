@@ -315,9 +315,12 @@ COPILOT_EDIT_MATCHER = "edit|create|apply_patch|str_replace_editor"
 GEMINI_EDIT_MATCHER = "write_file|replace"
 # Antigravity tests a matcher as a regex on the tool name. Its CLI edits with write_file and
 # edit_file; its IDE agent with write_to_file, replace_file_content and multi_replace_file_content
-# (agy 1.4.7, probe 2026-12-08). It has an "ask" decision, so it gets the approve advice.
+# (agy 1.4.7, probe 2026-12-08). The binary also carries create_file; an extra name only
+# over-matches, and a missed one leaves the gate open. It has an "ask" decision, so it gets the
+# approve advice.
 ANTIGRAVITY_EDIT_MATCHER = (
-    "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content"
+    "write_file|edit_file|create_file|write_to_file|replace_file_content"
+    "|multi_replace_file_content"
 )
 
 SCHEMAS = {
@@ -827,7 +830,10 @@ def _selftest() -> int:
     # user's. PreToolUse/PostToolUse are grouped by a regex on the tool name; SessionStart and
     # Stop are flat handler lists. The edit tools are the CLI's write_file/edit_file and the IDE's
     # write_to_file/replace_file_content/multi_replace_file_content.
-    ag_edit = "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content"
+    ag_edit = (
+        "write_file|edit_file|create_file|write_to_file|replace_file_content"
+        "|multi_replace_file_content"
+    )
     assert ANTIGRAVITY_EDIT_MATCHER == ag_edit
     assert events_for("antigravity", True) == [
         ("SessionStart", "sessionstart", None),
