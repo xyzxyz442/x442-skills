@@ -2,7 +2,7 @@
 # sync-cross-repo-handoff.sh — stand up a multi-group cross-repo handoff fleet from a manifest.
 #
 #   sync-cross-repo-handoff.sh --scope <dir> [--from <dir>] \
-#       [--tools claude,gemini,copilot] [--primary claude|none] [--dry-run] [--prune]
+#       [--tools claude,copilot,antigravity] [--primary claude|none] [--dry-run] [--prune]
 #
 # Resolves the .handoff-repos.json cascade (resolve.py), then, reusing setup-handoff.sh:
 #   1. scaffolds each distinct board as a STANDALONE board (--board-only), owned by no repo;
