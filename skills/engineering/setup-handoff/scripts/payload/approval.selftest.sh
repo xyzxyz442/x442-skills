@@ -264,6 +264,12 @@ chk_contains "copilot toolArgs as a JSON string asks" "$(adv copilot '{"toolName
 chk "copilot's ask carries the documented top-level decision" "ask" \
   "$(adv copilot '{"toolName":"bash","toolArgs":{"command":"handoff approve x"}}' | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("permissionDecision", ""))' 2> /dev/null)"
 chk "gemini is never asked" "" "$(adv gemini "$(bash_cmd 'handoff approve x')")"
+AG_APPROVE='{"toolCall":{"name":"run_command","args":{"CommandLine":"./.agents/handoff/handoff approve x"}}}'
+chk "antigravity's ask is the top-level decision agy reads" "ask" \
+  "$(adv antigravity "$AG_APPROVE" | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
+chk_contains "and its reason names the command" "$(adv antigravity "$AG_APPROVE")" 'runs `handoff approve`'
+chk "an antigravity echo is not asked" "" \
+  "$(adv antigravity '{"toolCall":{"name":"run_command","args":{"CommandLine":"echo hi"}}}')"
 chk "a garbage payload prints nothing" "" "$(adv claude 'not json')"
 chk "a garbage payload exits 0" "0" "$(
   printf 'not json' | bash "$SRC/hooks.sh" --kind pretool-shell --tool claude > /dev/null 2>&1
