@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# install-governance.selftest.sh — install-governance.sh and splice-governance-block.py, end to end.
+#
+# Offline and LLM-free. Each case builds a scratch git repo, runs the installer, and asserts on
+# the exit code and the bytes it wrote. The scratch tree lives under mktemp -d and is left for the
+# OS (ADR 0028).
+#
+# Usage: bash install-governance.selftest.sh     exits non-zero on any failed assertion
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+INSTALL="$HERE/install-governance.sh"
+SPLICE="$HERE/splice-governance-block.py"
+ASSETS="$HERE/../assets/governance"
+
+# A hook (pre-commit) exports these, and they would point every scratch repo at the real one.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
+PASS=0
+FAIL=0
+chk() { # description expected actual
+  if [ "$2" = "$3" ]; then
+    PASS=$((PASS + 1))
+    printf '  ok   %s\n' "$1"
+  else
+    FAIL=$((FAIL + 1))
+    printf '  FAIL %s\n       expected: %s\n       actual:   %s\n' "$1" "$2" "$3"
+  fi
+}
+
+SCRATCH="$(mktemp -d)"
+
+# new_repo : print the path of a fresh scratch git repo.
+new_repo() {
+  local d
+  d="$(mktemp -d "$SCRATCH/repo.XXXXXX")"
+  git -C "$d" init -q
+  printf '%s' "$d"
+}
+
+# snapshot DIR : a stable digest of every file under DIR, names and bytes (.git left out).
+snapshot() {
+  (cd "$1" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | while read -r f; do
+    printf '%s\n' "$f"
+    cat "$f"
+  done | cksum)
+}
+
+OLD_SECTION='# AGENTS.md
+
+## Overview
+
+Prose before.
+
+## Coding guidelines
+
+Follow the [Karpathy coding guidelines](docs/karpathy-guidelines.md) for all work.
+
+## Commit conventions
+
+Prose after.
+'
+
+# --- 1. fresh install
+R="$(new_repo)"
+"$INSTALL" "$R" > /dev/null 2>&1
+RC=$?
+chk "fresh install: exit 0" "0" "$RC"
+chk "fresh install: AGENTS.md holds the block" "1" "$(grep -c '^<!-- governance:begin initial-project 1 -->$' "$R/AGENTS.md")"
+chk "fresh install: AGENTS.md ends the block" "1" "$(grep -c '^<!-- governance:end -->$' "$R/AGENTS.md")"
+chk "fresh install: AGENTS.md starts with its heading" "# AGENTS.md" "$(head -1 "$R/AGENTS.md")"
+chk "fresh install: six payload files" "6" "$(cd "$R/.agents/governance" && find . -type f ! -name .version | wc -l | tr -d ' ')"
+chk "fresh install: agents-block.md not copied" "no" "$([ -e "$R/.agents/governance/agents-block.md" ] && echo yes || echo no)"
+chk "fresh install: principles subfolder kept" "yes" "$([ -f "$R/.agents/governance/principles/prove-it-works.md" ] && echo yes || echo no)"
+chk "fresh install: .version equals payload.version" "$(cat "$HERE/payload.version")" "$(cat "$R/.agents/governance/.version")"
+
+# --- 2. a second run changes nothing
+R="$(new_repo)"
+"$INSTALL" "$R" > /dev/null 2>&1
+BEFORE="$(snapshot "$R")"
+chk "second run: exit 0" "0" "$(
+  "$INSTALL" "$R" > /dev/null 2>&1
+  echo $?
+)"
+chk "second run changes nothing" "$BEFORE" "$(snapshot "$R")"
+
+# --- 3. the old section is refused
+R="$(new_repo)"
+printf '%s' "$OLD_SECTION" > "$R/AGENTS.md"
+BEFORE="$(cksum < "$R/AGENTS.md")"
+"$INSTALL" "$R" > /dev/null 2>&1
+RC=$?
+chk "old section refused: exit 3" "3" "$RC"
+chk "old section refused: AGENTS.md unchanged" "$BEFORE" "$(cksum < "$R/AGENTS.md")"
+
+# --- 4. the old section is replaced with the flag
+"$INSTALL" "$R" --replace-old-section > /dev/null 2>&1
+RC=$?
+chk "old section replaced with the flag: exit 0" "0" "$RC"
+chk "old section replaced with the flag: old heading gone" "0" "$(grep -c '^## Coding guidelines' "$R/AGENTS.md")"
+chk "old section replaced with the flag: block in place" "1" "$(grep -c '^<!-- governance:begin' "$R/AGENTS.md")"
+chk "old section replaced with the flag: text before kept" "1" "$(grep -c '^Prose before\.$' "$R/AGENTS.md")"
+chk "old section replaced with the flag: text after kept" "1" "$(grep -c '^Prose after\.$' "$R/AGENTS.md")"
+chk "old section replaced with the flag: next heading kept" "1" "$(grep -c '^## Commit conventions$' "$R/AGENTS.md")"
+AFTER="$(snapshot "$R")"
+"$INSTALL" "$R" --replace-old-section > /dev/null 2>&1
+chk "old section replaced with the flag: a second run changes nothing" "$AFTER" "$(snapshot "$R")"
+
+# --- 5. a dry run writes nothing
+R="$(new_repo)"
+BEFORE="$(snapshot "$R")"
+OUT="$("$INSTALL" "$R" --dry-run 2>&1)"
+chk "dry run writes nothing: exit 0" "0" "$(
+  "$INSTALL" "$R" --dry-run > /dev/null 2>&1
+  echo $?
+)"
+chk "dry run writes nothing: repo unchanged" "$BEFORE" "$(snapshot "$R")"
+chk "dry run prints the added block line" "1" "$(printf '%s\n' "$OUT" | grep -c '^+<!-- governance:begin')"
+R="$(new_repo)"
+printf '%s' "$OLD_SECTION" > "$R/AGENTS.md"
+"$INSTALL" "$R" --dry-run > /dev/null 2>&1
+chk "dry run with an old section: exit 3" "3" "$?"
+
+# --- 6. a target that is not a git work tree
+NOGIT="$SCRATCH/nogit"
+mkdir -p "$NOGIT"
+"$INSTALL" "$NOGIT" > /dev/null 2>&1
+chk "not a git work tree: exit 2" "2" "$?"
+chk "not a git work tree: nothing written" "no" "$([ -e "$NOGIT/.agents" ] && echo yes || echo no)"
+
+# --- 7. a sibling block below the governance block stays one blank line away
+R="$(new_repo)"
+printf '# AGENTS.md\n\n<!-- governance:begin initial-project 0 -->\nold\n<!-- governance:end -->\n\n<!-- graph-hooks:begin x -->\nsib\n<!-- graph-hooks:end -->\n' > "$R/AGENTS.md"
+"$INSTALL" "$R" > /dev/null 2>&1
+ONE="$(cat "$R/AGENTS.md")"
+"$INSTALL" "$R" > /dev/null 2>&1
+chk "sibling block: exactly one blank line between the blocks" "1" "$(awk '/^<!-- governance:end -->$/ { getline a; getline b; if (a == "" && b ~ /^<!-- graph-hooks:begin/) n++ } END { print n + 0 }' "$R/AGENTS.md")"
+chk "sibling block: the old governance body was replaced" "0" "$(grep -c '^old$' "$R/AGENTS.md")"
+chk "sibling block: a second run changes nothing" "$ONE" "$(cat "$R/AGENTS.md")"
+
+# --- 8. the template stamp matches payload.version
+chk "template stamp matches payload.version" "1" "$(head -1 "$ASSETS/agents-block.md" | grep -c -F "$(cat "$HERE/payload.version")")"
+
+# --- 9. the python selftest
+chk "splice-governance-block.py --selftest passes" "0" "$(
+  python3 -I "$SPLICE" --selftest > /dev/null 2>&1
+  echo $?
+)"
+
+printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

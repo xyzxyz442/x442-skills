@@ -64,6 +64,7 @@ job_installer() {
   step "setup-embeddings.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash setup-embeddings.selftest.sh || rc=1
   step "verify-graph-hooks.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash verify-graph-hooks.selftest.sh || rc=1
   step "check-skill.selftest.sh" skills/engineering/check-skill/scripts /bin/bash check-skill.selftest.sh || rc=1
+  step "install-governance.selftest.sh" skills/engineering/initial-project/scripts /bin/bash install-governance.selftest.sh || rc=1
   return $rc
 }
 
