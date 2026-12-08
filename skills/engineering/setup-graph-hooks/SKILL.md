@@ -76,22 +76,28 @@ one tool is named `--primary`, so N wired tools still produce exactly one refres
 
 ### Per-tool support
 
-| Tool           | Config file                | Pre-tool event              | Session event  | End-of-turn  | Deny shape                  |
-| -------------- | -------------------------- | --------------------------- | -------------- | ------------ | --------------------------- |
-| Claude Code    | `.claude/settings.json`    | `PreToolUse` (matcher)      | `SessionStart` | `Stop`       | `permissionDecision:"deny"` |
-| Gemini CLI     | `.gemini/settings.json`    | `BeforeTool` (regex)        | `SessionStart` | `AfterAgent` | `decision:"deny"`           |
-| GitHub Copilot | `.github/hooks/graph.json` | `preToolUse`                | `sessionStart` | `agentStop`  | `permissionDecision:"deny"` |
-| Antigravity    | `.agents/hooks.json`       | `PreToolUse` _(unverified)_ | —              | —            | _(unverified)_              |
+| Tool           | Config file                | Pre-tool event         | Session event  | End-of-turn  | Deny shape                  |
+| -------------- | -------------------------- | ---------------------- | -------------- | ------------ | --------------------------- |
+| Claude Code    | `.claude/settings.json`    | `PreToolUse` (matcher) | `SessionStart` | `Stop`       | `permissionDecision:"deny"` |
+| Gemini CLI     | `.gemini/settings.json`    | `BeforeTool` (regex)   | `SessionStart` | `AfterAgent` | `decision:"deny"`           |
+| GitHub Copilot | `.github/hooks/graph.json` | `preToolUse`           | `sessionStart` | `agentStop`  | `permissionDecision:"deny"` |
+| Antigravity    | `.agents/hooks.json`       | `PreToolUse` (regex)   | `SessionStart` | `Stop`       | `decision:"deny"`           |
 
 Sources: [Claude Code hooks](https://code.claude.com/docs/en/hooks.md),
 [Gemini CLI hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md),
 [GitHub Copilot hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference),
 [Antigravity hooks](https://antigravity.google/docs/hooks).
 
-**Antigravity is gated.** Its hook contract is not yet confirmable from public docs, so the
-installer writes an inert `.agents/hooks.json.example` and never activates it. Antigravity still
-gets the full universal layer (git refresh + AGENTS.md routing). To activate later, verify the
-contract against a live install, then rename the example to `.agents/hooks.json`.
+**Antigravity uses named hooks.** `.agents/hooks.json` is an object of named hooks; this skill owns
+the one named `graph-hooks` and carries every other key through, including setup-handoff's
+`handoff` entry and any of your own. The hook runs with `.agents/` as its working directory, so each
+command starts with `cd ..`. The shell steer matches `run_command`, the read steer matches
+`read_file|view_file`. The pre-tool event has no context channel, so advice there is dropped and
+only a deny is shown; the session context arrives through `injectSteps`. The contract was checked
+against `agy` 1.4.7 (its embedded hooks reference and a live run, 2026-12-08). An
+`.agents/hooks.json.example` left by an older install is stale: the verifier warns, and you can
+remove it. A top-level `"hooks"` key in that file is the Claude shape, which Antigravity reads as
+one hook named `hooks`; the verifier warns about it too.
 
 ### VS Code chat and the Copilot surfaces
 

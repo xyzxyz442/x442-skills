@@ -4,6 +4,7 @@
 # already had. Round-trips JSON; never sed-splices.
 #
 #   render.py --tool gemini --primary claude | merge.py --file .gemini/settings.json
+#   render.py --tool antigravity --primary none | merge.py --file .agents/hooks.json --entry graph-hooks
 #
 # "Owns" is the whole contract. The settings file belongs to the user, and on Gemini it is the
 # same file setup-handoff wires its enforcement hooks into. So a hook group is ours only if it
@@ -102,10 +103,11 @@ def _render(tool: str, primary: str) -> str:
     return r.stdout
 
 
-def _merge_into(path: str, tool: str, primary: str) -> dict:
+def _merge_into(path: str, tool: str, primary: str, entry: str = "") -> dict:
     """Run this script exactly as the installer does, and hand back the resulting file."""
     r = subprocess.run(
-        [sys.executable, __file__, "--file", path],
+        [sys.executable, __file__, "--file", path]
+        + (["--entry", entry] if entry else []),
         input=_render(tool, primary),
         capture_output=True,
         text=True,
@@ -266,13 +268,34 @@ def _selftest() -> int:
         ), "ours landed"
 
         # --- 6. A non-list value under "hooks" is carried, not crashed on -------------------
-        a = os.path.join(tmp, "hooks.json.example")
-        _write(a, {"hooks": {"PreToolUse": [user_guard]}})
-        after = _merge_into(a, "antigravity", "none")
-        assert after["hooks"][
-            "_UNVERIFIED"
-        ], "the renderer's own scalar survives the merge"
-        assert user_guard in after["hooks"]["PreToolUse"], "and so does theirs"
+        n = os.path.join(tmp, "scalar.json")
+        _write(n, {"hooks": {"PreToolUse": [user_guard], "_note": "mine"}})
+        after = _merge_into(n, "claude", "none")
+        assert (
+            after["hooks"]["_note"] == "mine"
+        ), "a scalar under hooks survives the merge"
+        assert user_guard in after["hooks"]["PreToolUse"], "and so does their group"
+
+        # --- 6b. Antigravity: named hooks, and we own exactly one ---------------------------
+        # .agents/hooks.json is an object of named hooks. setup-handoff owns "handoff", the user
+        # may own anything, and a top-level "hooks" key is the Claude shape agy reads as a hook
+        # named "hooks". --entry replaces our one key and carries every other key as data.
+        a = os.path.join(tmp, "hooks.json")
+        mine = {"Stop": []}
+        claude_shape = {"x": []}
+        _write(a, {"mine": mine, "graph-hooks": {"old": 1}, "hooks": claude_shape})
+        after = _merge_into(a, "antigravity", "antigravity", entry="graph-hooks")
+        assert after["mine"] == mine, "a user's own named hook survives"
+        assert (
+            after["hooks"] == claude_shape
+        ), "a Claude-shape key is kept, not merged into"
+        assert "old" not in after["graph-hooks"], "our entry is replaced whole"
+        assert "endturn" in json.dumps(after["graph-hooks"]["Stop"]), "ours landed"
+        before_bytes = open(a).read()
+        _merge_into(a, "antigravity", "antigravity", entry="graph-hooks")
+        assert (
+            open(a).read() == before_bytes
+        ), "a re-run must leave the file byte-identical"
 
         # --- 7. An unparseable target is refused, never overwritten -------------------------
         bad = os.path.join(tmp, "broken.json")
@@ -288,9 +311,9 @@ def _selftest() -> int:
         ), "hand-broken JSON is left alone"
 
     # --- 8. The predicate itself: ours is always ours, nobody else's ever is ----------------
-    for mine in (
+    for mine in [
         json.loads(_render(t, t))["hooks"] for t in ("claude", "gemini", "copilot")
-    ):
+    ] + [json.loads(_render("antigravity", "antigravity"))["graph-hooks"]]:
         for groups in mine.values():
             if isinstance(groups, list) and groups:
                 assert all(
@@ -358,6 +381,9 @@ def _selftest() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--file", required=True)
+    # A file of NAMED hooks (Antigravity's .agents/hooks.json): replace only this key, carry
+    # every other key -- the user's, setup-handoff's "handoff" -- through as data.
+    ap.add_argument("--entry", default="")
     args = ap.parse_args()
 
     try:
@@ -382,6 +408,14 @@ def main() -> int:
             )
             return 2
 
+    if args.entry:
+        if args.entry not in rendered:
+            print(
+                f"merge: rendered config has no {args.entry!r} entry", file=sys.stderr
+            )
+            return 1
+        target[args.entry] = rendered[args.entry]
+        rendered = {}
     for k, v in rendered.items():
         if (
             k == "hooks"
