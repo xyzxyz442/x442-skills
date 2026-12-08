@@ -12,7 +12,7 @@
 # Usage: ./verify-initial-project.sh [/path/to/repo] [--json]   (path defaults to the current repo)
 #
 # --json emits every finding as a machine-readable object instead of prose. The advisory checks
-# here — an uncited karpathy-guidelines link, a Copilot install with no .vscode/settings.json, a
+# here — a stale governance stamp, a Copilot install with no .vscode/settings.json, a
 # repo with no tool entry files yet — never move the exit code, so a grader reading only the exit
 # status cannot see any of them. This is the channel that makes them gradeable.
 #
@@ -30,6 +30,10 @@ for a in "$@"; do
     *) ARGS="$a" ;;
   esac
 done
+# The payload this verifier compares against sits beside it: assets/governance/ and payload.version.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PAYLOAD="$HERE/../assets/governance"
+STAMP_FILE="$HERE/payload.version"
 TARGET="${ARGS:-$PWD}"
 cd "$TARGET" 2> /dev/null || {
   echo "no such path: $TARGET" >&2
@@ -88,8 +92,71 @@ echo "Repo: $ROOT"
 section "1. Shared guidelines in AGENTS.md"
 if [ -f AGENTS.md ]; then
   ok agents.present "AGENTS.md present at repo root"
-  if grep -qE '^#{1,6}[[:space:]]+Coding guidelines' AGENTS.md; then ok agents.coding_guidelines "AGENTS.md has a 'Coding guidelines' section"; else bad agents.coding_guidelines "AGENTS.md missing a 'Coding guidelines' section"; fi
-  if grep -q 'karpathy-guidelines' AGENTS.md; then ok agents.karpathy_cited "AGENTS.md cites karpathy-guidelines"; else warn agents.karpathy_cited "AGENTS.md 'Coding guidelines' section does not cite karpathy-guidelines"; fi
+  # The governance block. The old-section test calls the installer's own splice script, so the
+  # definition of "old section" lives in one place.
+  NB=$(grep -cF '<!-- governance:begin' AGENTS.md)
+  NE=$(grep -cF '<!-- governance:end -->' AGENTS.md)
+  if [ "$NB" -eq 1 ] && [ "$NE" -eq 1 ]; then
+    ok governance.block "AGENTS.md has exactly one governance block"
+  else
+    bad governance.block "AGENTS.md has $NB governance:begin and $NE governance:end markers (expected exactly one pair) — re-run initial-project"
+  fi
+  if [ -f "$PAYLOAD/agents-block.md" ] && [ -f "$STAMP_FILE" ]; then
+    MISSING=""
+    FILE_LIST="$(cd "$PAYLOAD" && find . -type f ! -path ./agents-block.md | LC_ALL=C sort)"
+    while IFS= read -r rel; do
+      [ -n "$rel" ] || continue
+      rel="${rel#./}"
+      [ -f ".agents/governance/$rel" ] || MISSING="$MISSING $rel"
+    done << EOF_FILES
+$FILE_LIST
+EOF_FILES
+    if [ -z "$MISSING" ]; then ok governance.files "every governance file exists under .agents/governance/"; else bad governance.files "missing under .agents/governance/:$MISSING — re-run initial-project"; fi
+    if [ "$NB" -eq 1 ] && [ "$NE" -eq 1 ]; then
+      PAY_STAMP="$(tr -d '\n' < "$STAMP_FILE")"
+      DIR_STAMP=""
+      [ -f .agents/governance/.version ] && DIR_STAMP="$(tr -d '\n' < .agents/governance/.version)"
+      MARK_STAMP="$(grep -F '<!-- governance:begin' AGENTS.md | head -n 1 | sed -E 's/^<!-- governance:begin[[:space:]]*(.*[^[:space:]])?[[:space:]]*-->.*$/\1/')"
+      if [ "$DIR_STAMP" = "$PAY_STAMP" ] && [ "$MARK_STAMP" = "$PAY_STAMP" ]; then
+        ok governance.stamp "governance stamp is current ($PAY_STAMP)"
+      else
+        warn governance.stamp "behind — re-run initial-project (.version '$DIR_STAMP', block marker '$MARK_STAMP', payload '$PAY_STAMP')"
+      fi
+      if python3 -I - AGENTS.md "$PAYLOAD/agents-block.md" << 'PYDRIFT'; then
+import sys
+
+BEGIN, END = "<!-- governance:begin", "<!-- governance:end -->"
+
+
+def between(path):
+    lines = open(path, encoding="utf-8").read().splitlines()
+    inside, out = False, []
+    for line in lines:
+        if line.startswith(END):
+            break
+        if inside:
+            out.append(line)
+        elif line.startswith(BEGIN):
+            inside = True
+    return out
+
+
+sys.exit(0 if between(sys.argv[1]) == between(sys.argv[2]) else 1)
+PYDRIFT
+        ok governance.drift "the governance block matches the shipped agents-block.md"
+      else
+        warn governance.drift "governance block edited by hand — re-run initial-project to restore"
+      fi
+    fi
+    python3 -I "$HERE/splice-governance-block.py" --file AGENTS.md --block "$PAYLOAD/agents-block.md" --dry-run > /dev/null 2>&1
+    if [ "$?" -eq 3 ]; then
+      warn governance.old_section "AGENTS.md has an unmarked '## Coding guidelines' section that names Karpathy — upgrade to the block (re-run initial-project)"
+    else
+      ok governance.old_section "no old unmarked Coding guidelines section"
+    fi
+  else
+    bad governance.files "governance payload not found beside the verifier ($PAYLOAD)"
+  fi
   if grep -qE '^#{1,6}[[:space:]]+Commit conventions' AGENTS.md; then ok agents.commit_conventions "AGENTS.md has a 'Commit conventions' section"; else bad agents.commit_conventions "AGENTS.md missing a 'Commit conventions' section"; fi
   if grep -qE 'commit-guidelines|commitlint\.config\.mjs' AGENTS.md; then ok agents.commit_ruleset_cited "AGENTS.md cites the commit ruleset (commit-guidelines / commitlint.config.mjs)"; else warn agents.commit_ruleset_cited "AGENTS.md 'Commit conventions' section does not cite commit-guidelines / commitlint.config.mjs"; fi
 else
@@ -140,12 +207,12 @@ section "3. No duplication of the shared guidelines"
 DUP=0
 for f in CLAUDE.md GEMINI.md ANTIGRAVITY.md .github/copilot-instructions.md; do
   [ -f "$f" ] || continue
-  if grep -qF "$KARPATHY_PHRASE" "$f" || grep -qE '^#{1,6}[[:space:]]+Coding guidelines' "$f"; then
-    bad guidelines.no_duplication "$f duplicates shared guidance (Karpathy text / Coding-guidelines section belongs only in AGENTS.md)"
+  if grep -qF "$KARPATHY_PHRASE" "$f" || grep -qE '^#{1,6}[[:space:]]+Coding guidelines' "$f" || grep -qF '<!-- governance:begin' "$f"; then
+    bad guidelines.no_duplication "$f duplicates shared guidance (Karpathy text / Coding-guidelines section / governance block belongs only in AGENTS.md)"
     DUP=1
   fi
 done
-[ "$DUP" -eq 0 ] && ok guidelines.no_duplication "no tool file copies the Karpathy guidelines or a Coding-guidelines section"
+[ "$DUP" -eq 0 ] && ok guidelines.no_duplication "no tool file copies the Karpathy guidelines, a Coding-guidelines section or the governance block"
 
 echo
 echo "Summary: $P passed, $W warnings, $F failed"

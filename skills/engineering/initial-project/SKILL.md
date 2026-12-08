@@ -7,19 +7,19 @@ description: Use when initializing or setting up a project's AI assistant config
 
 Initialize a project's AI assistant configuration around a single shared `AGENTS.md`.
 
-Common, cross-tool context — including the Karpathy coding guidelines and the commit
-conventions — lives in `AGENTS.md`, the source of truth every tool loads. Each tool's own file
-holds only its special overrides and
-loads `AGENTS.md` by that tool's own mechanism (import, native read, or settings — see the table);
-the shared guidelines are never copied into a tool file.
+Common, cross-tool context lives in `AGENTS.md`, the source of truth every tool loads. That
+context is the governance block (coding and writing rules) and the commit conventions. Each
+tool's own file holds only its special overrides. It loads `AGENTS.md` by that tool's own
+mechanism (import, native read, or settings — see the table). The shared text is never copied
+into a tool file.
 
-This skill puts the shared guidelines in `AGENTS.md`, detects which AI coding tools the
-project uses, asks which ones to set up, and wires each chosen tool to load `AGENTS.md`.
+This skill installs the governance block in `AGENTS.md`. It detects which AI coding tools the
+project uses and asks which ones to set up. Then it wires each chosen tool to load `AGENTS.md`.
 
 ## When to use
 
 Use when the user asks to initialize, bootstrap, or set up AI/assistant configuration for a
-project, or specifically to make the Karpathy coding guidelines apply automatically. Run from
+project. Also use it to make the shared coding and writing rules apply automatically. Run from
 the target project's root.
 
 ## Prerequisites & platform support
@@ -41,8 +41,8 @@ verifier and the JSON-safe Copilot merge.
 
 ## Shared vs special
 
-- **Shared, cross-tool context → `AGENTS.md`.** Read by every tool. The Karpathy coding
-  guidelines and the commit conventions go here, once.
+- **Shared, cross-tool context → `AGENTS.md`.** Read by every tool. The governance block and
+  the commit conventions go here, once.
 - **Tool-specific overrides → that tool's file.** Each tool file loads `AGENTS.md` (by import,
   native read, or settings, per the table) and adds only what is unique to that tool. Never
   duplicate the shared guidelines into a tool file.
@@ -60,11 +60,15 @@ verifier and the JSON-safe Copilot merge.
 
 Run these in order from the target project root.
 
-1. **Ensure the shared guidelines in `AGENTS.md`.** If `AGENTS.md` is missing, create it with a
-   top-level heading. Ensure it contains a `## Coding guidelines` section holding the text of
-   [assets/governance/karpathy-guidelines.md](assets/governance/karpathy-guidelines.md) (adjust heading levels
-   to fit the document). Keep the source citation link intact. **Idempotency guard:** if a
-   section already carries the Karpathy guidelines, leave it.
+1. **Install the governance block.** Run [`scripts/install-governance.sh`](scripts/install-governance.sh)
+   with the project root as its only argument. It copies the payload to `.agents/governance/`. It
+   splices the block into `AGENTS.md`, and creates that file when it is missing. A second run
+   changes nothing.
+   - On exit 3, `AGENTS.md` has an old unmarked `## Coding guidelines` section. Run the script
+     again with `--dry-run` and show the diff to the person.
+   - Run it with `--replace-old-section` only after the person says yes.
+   - Tell the person to turn off the `andrej-karpathy-skills` plugin where the block is installed.
+     The block carries the same rules, so they would load twice. Do not change their settings.
 2. **Ensure the commit conventions in `AGENTS.md`.** Ensure it contains a `## Commit conventions`
    section carrying (or linking) [references/commit-guidelines.md](references/commit-guidelines.md):
    Conventional Commits `type(scope): subject`, with `commitlint.config.mjs` named as the enforced
@@ -138,14 +142,14 @@ Run the bundled checker for a fast pass/fail over the post-conditions below:
 scripts/verify-initial-project.sh [repo-root]` (read-only; defaults to the current repo; exits
 non-zero on any failure). Then spot-check by hand:
 
-1. **Shared:** `AGENTS.md` exists and has a `## Coding guidelines` section citing the Karpathy
-   guidelines and a `## Commit conventions` section citing `commit-guidelines.md` /
-   `commitlint.config.mjs`.
+1. **Shared:** `AGENTS.md` exists and holds one governance block (`governance:begin` to
+   `governance:end`) and a `## Commit conventions` section citing `commit-guidelines.md` /
+   `commitlint.config.mjs`. The verifier warns when the stamp is behind or the block was edited.
 2. **Per chosen tool:** the entry file loads `AGENTS.md` — Claude/Gemini contain an `@AGENTS.md`
    line; Antigravity reads `AGENTS.md` natively (no line required); Copilot's file references
    `../AGENTS.md` and `.vscode/settings.json` lists the root in `chat.agentFilesLocations`.
-3. **No duplication:** the guidelines text appears only in `AGENTS.md`, not copied into any tool
-   file.
+3. **No duplication:** the governance block and guidelines text appear only in `AGENTS.md`, not
+   copied into any tool file.
 4. **End-to-end:** start a fresh session in a wired tool; `AGENTS.md` (and its guidelines) is in
    context.
 5. **Idempotency:** re-running this skill is a no-op for every already-wired tool.
@@ -154,8 +158,8 @@ non-zero on any failure). Then spot-check by hand:
 
 User: "init this project."
 
-1. Ensure `AGENTS.md` has the `## Coding guidelines` and `## Commit conventions` sections
-   (create the file, or append the sections if missing).
+1. Run `install-governance.sh` to put the governance block in `AGENTS.md`. Ensure it has a
+   `## Commit conventions` section (create the file, or append the section if missing).
 2. Detect finds `.claude/` and `.github/`; Antigravity and Gemini are absent.
 3. Ask which tools to wire, pre-selecting Claude Code and GitHub Copilot. User confirms both.
 4. Ensure `CLAUDE.md` imports `@AGENTS.md`; ensure `.github/copilot-instructions.md` points to
