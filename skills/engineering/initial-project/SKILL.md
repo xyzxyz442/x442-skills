@@ -61,11 +61,12 @@ verifier and the JSON-safe Copilot merge.
 Run these in order from the target project root.
 
 1. **Install the governance block.** Run [`scripts/install-governance.sh`](scripts/install-governance.sh)
-   with the project root as its only argument. It copies the payload to `.agents/governance/`. It
+   with the project root as its first argument. It copies the payload to `.agents/governance/`. It
    splices the block into `AGENTS.md`, and creates that file when it is missing. A second run
    changes nothing.
    - On exit 3, `AGENTS.md` has an old unmarked `## Coding guidelines` section. Run the script
-     again with `--dry-run` and show the diff to the person.
+     again with `--dry-run --replace-old-section`. This prints a diff and writes nothing. Show the
+     diff to the person.
    - Run it with `--replace-old-section` only after the person says yes.
    - Tell the person to turn off the `andrej-karpathy-skills` plugin where the block is installed.
      The block carries the same rules, so they would load twice. Do not change their settings.
