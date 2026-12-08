@@ -9,7 +9,7 @@ line predates the run (preserve-existing). Read-only and LLM-free.
 Usage:
     python3 grade.py <produced-project-dir> [eval_id] [--out grading.json]
 
-`eval_id` is one of the ids in evals/evals.json (nest-new | nest-existing | ts-library).
+`eval_id` is one of the ids in evals/evals.json (nest-new | nest-existing | ts-library | old-section | stale-stamp).
 With no eval_id, only the verifier-wrap assertion runs. Prints grading.json to stdout, and
 also writes it when --out is given. Exits 0 iff nothing failed.
 """
@@ -49,20 +49,38 @@ def grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
 
 
 def _grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
-    exps = [gc.run_verify_script(VERIFY, target)]
-    # The advisory half of the verifier. An uncited karpathy-guidelines link, an uncited commit
-    # ruleset, and a repo with no tool entry file at all are all WARNINGS -- they never move the
-    # exit code, so run_verify_script above passes whether they fired or not. Assert them on the
-    # --json channel or they ship untested.
     findings = gc.verify_findings(VERIFY, target)
-    exps.append(gc.finding(findings, "agents.karpathy_cited", "pass"))
+    # old-section is the one case the verifier is SUPPOSED to fail: its AGENTS.md carries the old
+    # unmarked section in place of the block and the installer never ran, so governance.block and
+    # governance.files report fail by design. run_verify_script (exit code 0) cannot hold there.
+    exps = []
+    if eval_id != "old-section":
+        exps.append(gc.run_verify_script(VERIFY, target))
+    # The advisory half of the verifier. An uncited commit ruleset and a repo with no tool entry
+    # file at all are WARNINGS -- they never move the exit code, so run_verify_script above passes
+    # whether they fired or not. Assert them on the --json channel or they ship untested.
     exps.append(gc.finding(findings, "agents.commit_ruleset_cited", "pass"))
+    if eval_id == "old-section":
+        exps.append(gc.finding(findings, "governance.block", "fail"))
+        exps.append(gc.finding(findings, "governance.old_section", "warn"))
+        # No installer ran, so the files are absent too. Nothing else may fail.
+        exps.append(gc.finding(findings, "governance.files", "fail"))
+        exps.append(
+            gc.no_findings_at(
+                findings, "fail", ignore={"governance.block", "governance.files"}
+            )
+        )
+    else:
+        exps.append(gc.finding(findings, "governance.block", "pass"))
+    if eval_id == "stale-stamp":
+        exps.append(gc.finding(findings, "governance.stamp", "warn"))
     # tool.any_wired and copilot.vscode.present fire only when something is MISSING, so there is no
-    # id to assert at pass -- their absence is the assertion.
-    exps.append(gc.no_findings_at(findings, "warn"))
+    # id to assert at pass -- their absence is the assertion. The two cases that EXPECT a
+    # governance warning skip it.
+    if eval_id not in ("old-section", "stale-stamp"):
+        exps.append(gc.no_findings_at(findings, "warn"))
     if eval_id == "nest-new":
         # Fresh app, no AI config: the skill creates AGENTS.md and wires Claude to it.
-        exps.append(gc.contains(target, "AGENTS.md", "Coding guidelines"))
         exps.append(gc.contains(target, "CLAUDE.md", "@AGENTS.md"))
     elif eval_id == "nest-existing":
         # Existing CLAUDE.md notes: AGENTS.md created, import added, notes preserved.
