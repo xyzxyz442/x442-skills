@@ -392,6 +392,7 @@ class Item:
     path: str
     base_path: str  # where the baseline entry is looked up; the old path of a rename
     check: bool  # False for a deleted path: zero findings
+    renamed_from: Optional[str] = None  # the old path of a staged or ranged rename
 
 
 def split_z(data: Optional[bytes]) -> List[str]:
@@ -461,7 +462,7 @@ def build_items(
             items.append(Item(path, path, False))
         elif letter == "R" and old is not None:
             if in_scope(path, config):
-                items.append(Item(path, old, True))
+                items.append(Item(path, old, True, renamed_from=old))
             else:
                 items.append(Item(old, old, False))
         elif in_scope(path, config):
@@ -507,7 +508,10 @@ def evaluate(items: List[Item], view: RepoView, config: dict) -> List[FileResult
             text = view.read(item.path)
             if text is not None:
                 found = run_rules(make_ctx(item.path, text, config, view))
-        base = baseline.get(item.base_path, {})
+        base = baseline.get(item.base_path)
+        if base is None:
+            # A rename whose baseline entry already moved to the new path.
+            base = baseline.get(item.path, {}) if item.renamed_from else {}
         rules: Dict[str, RuleResult] = {}
         for rule_id in sorted(set(found) | set(base), key=rule_order):
             count = len(found.get(rule_id, []))
@@ -524,13 +528,31 @@ def evaluate(items: List[Item], view: RepoView, config: dict) -> List[FileResult
     return results
 
 
+def stale_renames(items: List[Item], config: dict) -> List[Dict[str, str]]:
+    """Renames whose old path still has a baseline entry: the entry must move with the rename."""
+    baseline = config["baseline"]
+    return [
+        {"old": item.renamed_from, "new": item.path}
+        for item in items
+        if item.renamed_from is not None and item.renamed_from in baseline
+    ]
+
+
 # --------------------------------------------------------------------------------------------
 # Output
 # --------------------------------------------------------------------------------------------
 
 
-def print_text(results: List[FileResult], all_findings: bool) -> None:
-    failing_files = 0
+def print_text(
+    results: List[FileResult], all_findings: bool, stale: List[Dict[str, str]]
+) -> None:
+    stale_new = {entry["new"] for entry in stale}
+    failing_files = len(stale_new - {r.path for r in results if r.failing})
+    for entry in stale:
+        print(
+            "baseline names the old path %s — run --update-baseline and stage %s"
+            % (entry["old"], CONFIG_NAME)
+        )
     for result in results:
         if result.failing:
             failing_files += 1
@@ -552,7 +574,7 @@ def print_text(results: List[FileResult], all_findings: bool) -> None:
     print("check-skill: %d files, %d failing" % (len(results), failing_files))
 
 
-def print_json(results: List[FileResult]) -> None:
+def print_json(results: List[FileResult], stale: List[Dict[str, str]]) -> None:
     files: Dict[str, dict] = {}
     for result in results:
         if not result.rules:
@@ -566,10 +588,14 @@ def print_json(results: List[FileResult]) -> None:
             }
             for rule_id, rr in result.rules.items()
         }
-    failing = any(r.failing for r in results)
+    failing = bool(stale) or any(r.failing for r in results)
     print(
         json.dumps(
-            {"result": "fail" if failing else "pass", "files": files},
+            {
+                "result": "fail" if failing else "pass",
+                "files": files,
+                "stale_renames": stale,
+            },
             indent=2,
             sort_keys=True,
         )
@@ -725,11 +751,12 @@ def run(args: argparse.Namespace) -> int:
         print("check-skill: wrote %s, %d files with findings" % (CONFIG_NAME, total))
         return 0
 
+    stale = stale_renames(items, config)
     if args.json:
-        print_json(results)
+        print_json(results, stale)
     else:
-        print_text(results, args.all_findings)
-    return 1 if any(r.failing for r in results) else 0
+        print_text(results, args.all_findings, stale)
+    return 1 if stale or any(r.failing for r in results) else 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
