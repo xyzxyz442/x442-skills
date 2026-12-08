@@ -370,7 +370,7 @@ handoff show rbac-gap --section Verify           # one section
 
 **If you hold a lease when the context is compacted**, what you were working on comes back two ways,
 depending on the tool. On Claude Code the session-start hook re-injects each held handoff's Current
-state, Verify, Decisions and Ruled out. On Gemini CLI and Copilot CLI nothing does, so run
+state, Verify, Decisions and Ruled out. On Gemini CLI, Copilot CLI and Antigravity nothing does, so run
 `handoff show ID --section …` for those sections yourself before touching the work again
 ([ADR 0012](../adr/0012-context-returns-after-compaction-and-ruled-out-is-not-schema.md)).
 
