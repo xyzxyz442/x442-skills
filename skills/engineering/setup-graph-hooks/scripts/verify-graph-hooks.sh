@@ -240,10 +240,14 @@ if [ -n "$GH" ]; then grep -q 'graph-hooks-managed' "$GH" 2> /dev/null && ok git
 # A hook git never runs is worse than a missing one: it reads as installed. With core.hooksPath set,
 # git reads only that directory (husky v9's `.husky/_` runs the hooks in `.husky/`), so a hook left in
 # git's own directory went dark when the path moved — setup-graph-hooks once put it there before
-# setup-project-tooling's `install:dev` had created `.husky/`.
+# setup-project-tooling's `install:dev` had created `.husky/`. `install:dev` writes the path
+# absolute, so both sides are compared as physical paths: a relative `.husky` and an absolute
+# `/repo/.husky` name the same directory.
+phys_dir() { (cd "$1" 2> /dev/null && pwd -P) || printf '%s\n' "$1"; }
 HP="$(git config core.hooksPath 2> /dev/null || true)"
-case "${HP%/}" in .husky/_) HP=.husky ;; esac
-if [ -n "$GH" ] && [ -n "$HP" ] && [ "$(dirname "$GH")" != "${HP%/}" ]; then
+HP_DIR="${HP%/}"
+case "$HP_DIR" in .husky/_ | */.husky/_) HP_DIR="${HP_DIR%/_}" ;; esac
+if [ -n "$GH" ] && [ -n "$HP" ] && [ "$(phys_dir "$(dirname "$GH")")" != "$(phys_dir "$HP_DIR")" ]; then
   warn git.post_commit.unreached "post-commit is in $(dirname "$GH") but core.hooksPath is $HP, so git never runs it — re-run setup-graph-hooks to install it into $HP"
 fi
 # tr -d '\r' first: a CRLF .gitignore stores ".code-review-graph/\r", which no whole-line match

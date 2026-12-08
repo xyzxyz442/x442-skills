@@ -60,6 +60,7 @@ job_installer() {
   step "go-tool.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash go-tool.selftest.sh || rc=1
   step "husky.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash husky.selftest.sh || rc=1
   step "setup-embeddings.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash setup-embeddings.selftest.sh || rc=1
+  step "verify-graph-hooks.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash verify-graph-hooks.selftest.sh || rc=1
   return $rc
 }
 
