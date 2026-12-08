@@ -652,5 +652,50 @@ new_repo "$R"
 printf -- '---\nname: x442-demo\n# check-skill: allow F2\ndescription: Use when X: Y\n---\nbody\n' > "$R/$SKILL"
 chk "an allow marker applies to a frontmatter rule" "rc=0 F2=none" "rc=$(rc "$R") F2=$(jstat "$R" "$SKILL" F2)"
 
+echo "== verify-check-skill.sh"
+
+VERIFY="$HERE/verify-check-skill.sh"
+
+# vjson DIR ID : the level of the finding with that ID in the verifier's --json, or "none".
+vjson() {
+  bash "$VERIFY" "$1" --json 2> /dev/null | python3 -I -c '
+import json, sys
+try:
+    levels = [f["level"] for f in json.load(sys.stdin)["findings"] if f["id"] == sys.argv[1]]
+    print(",".join(levels) if levels else "none")
+except Exception:
+    print("none")
+' "$2"
+}
+
+R="$SCRATCH/verify-clean"
+new_repo "$R"
+bash "$VERIFY" "$R" > "$SCRATCH/verify-clean.out" 2>&1
+vrc=$?
+summary="$(grep '^Summary:' "$SCRATCH/verify-clean.out")"
+chk "verify passes a clean repo" "rc=0 Summary: 2 passed, 1 warnings, 0 failed" "rc=$vrc $summary"
+# The repo has no hook, and a missing hook is a warning, not a failure.
+chk "verify warns when no hook calls the check" "pass warn" \
+  "$(vjson "$R" config.present) $(vjson "$R" hook.wired)"
+mkdir -p "$R/scripts"
+printf '#!/usr/bin/env bash\npython3 -I check-skill.py --staged\n' > "$R/scripts/husky-pre-commit.local.sh"
+chk "verify finds the hook in the local pre-commit script" pass "$(vjson "$R" hook.wired)"
+
+R="$SCRATCH/verify-f2"
+new_repo "$R"
+printf -- '---\nname: x442-demo\ndescription: Use when X: Y\n---\nbody\n' > "$R/$SKILL"
+bash "$VERIFY" "$R" > "$SCRATCH/verify-f2.out" 2>&1
+vrc=$?
+named=no
+grep -q '^  \[FAIL\].*F2' "$SCRATCH/verify-f2.out" && named=yes
+chk "verify fails a planted F2" "rc=1 named=yes check.clean=fail" "rc=$vrc named=$named check.clean=$(vjson "$R" check.clean)"
+
+R="$SCRATCH/verify-noconfig"
+new_repo "$R"
+mv "$R/.check-skill.json" "$R/.check-skill.json.off"
+bash "$VERIFY" "$R" > /dev/null 2>&1
+vrc=$?
+chk "verify fails with no config" "fail rc=1" "$(vjson "$R" config.present) rc=$vrc"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
