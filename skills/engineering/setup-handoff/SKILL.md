@@ -60,12 +60,12 @@ hooks are per-tool, and the user chooses which one tool gets **hard** enforcemen
 
 ### Per-tool support
 
-| Tool           | Config file                  | Pre-tool (deny) | Session        | Post-tool      | End-of-turn   |
-| -------------- | ---------------------------- | --------------- | -------------- | -------------- | ------------- |
-| Claude Code    | `.claude/settings.json`      | `PreToolUse`    | `SessionStart` | `PostToolUse`  | `Stop`        |
-| Gemini CLI     | `.gemini/settings.json`      | `BeforeTool`*   | `SessionStart` | `AfterTool`*   | `AfterAgent`* |
-| GitHub Copilot | `.github/hooks/handoff.json` | `preToolUse`*   | `sessionStart` | `postToolUse`* | `agentStop`*  |
-| Antigravity    | `.agents/hooks.json`         | `PreToolUse`    | `SessionStart` | `PostToolUse`  | `Stop`        |
+| Tool                | Config file                  | Pre-tool (deny) | Session        | Post-tool      | End-of-turn   |
+| ------------------- | ---------------------------- | --------------- | -------------- | -------------- | ------------- |
+| Claude Code         | `.claude/settings.json`      | `PreToolUse`    | `SessionStart` | `PostToolUse`  | `Stop`        |
+| Gemini CLI (legacy) | `.gemini/settings.json`      | `BeforeTool`*   | `SessionStart` | `AfterTool`*   | `AfterAgent`* |
+| GitHub Copilot      | `.github/hooks/handoff.json` | `preToolUse`*   | `sessionStart` | `postToolUse`* | `agentStop`*  |
+| Antigravity         | `.agents/hooks.json`         | `PreToolUse`    | `SessionStart` | `PostToolUse`  | `Stop`        |
 
 Claude Code's contract is wired precisely and verified. Gemini/Copilot event names (`*`) follow
 their documented hook references but are wired best-effort; for those, the AGENTS.md routing block
@@ -74,6 +74,12 @@ is the behavioral guarantee. Sources: [Claude Code hooks](https://code.claude.co
 [Copilot hooks](https://docs.github.com/en/copilot/reference/hooks-reference),
 [Antigravity hooks](https://antigravity.google/docs/hooks). The Antigravity contract was checked
 against `agy` 1.4.7 (its embedded hooks reference and a live run, 2026-12-08).
+
+**Gemini CLI is legacy** ([ADR 0032](../../../docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md)).
+Consumer Gemini CLI no longer serves requests, and Antigravity replaces it. The Gemini wiring stays
+and still works for the tiers that run it, but the installer warns whenever a run wires gemini or
+finds a `.gemini/` folder, and the verifier reports `gemini.legacy` when gemini is wired. To switch,
+re-run with `--tools antigravity` in place of `gemini`; remove the Gemini wiring when you are ready.
 
 **The approve advice (`pretool-shell`) is wired on Claude Code, Copilot and Antigravity.** It
 answers "ask" on the shell tool (`Bash` / `bash` / `run_command`). Gemini CLI's `BeforeTool`
