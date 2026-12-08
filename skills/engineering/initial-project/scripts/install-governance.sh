@@ -60,6 +60,14 @@ for need in "$PAYLOAD/agents-block.md" "$STAMP"; do
 done
 
 DEST="$TARGET/.agents/governance"
+AGENTS="$TARGET/AGENTS.md"
+
+# An old unmarked "## Coding guidelines" section stops the install before any file is written,
+# unless --replace-old-section was given. A refusal leaves the target untouched.
+if [ "$REPLACE" -eq 0 ] && [ -f "$AGENTS" ]; then
+  python3 -I "$HERE/splice-governance-block.py" --file "$AGENTS" --block "$PAYLOAD/agents-block.md" --dry-run > /dev/null
+  [ "$?" -ne 3 ] || exit 3
+fi
 
 # put SRC DST LABEL : copy SRC to DST when the bytes differ.
 put() {
@@ -91,7 +99,6 @@ if [ "$rc" -ne 0 ]; then
 fi
 
 # AGENTS.md: a missing file starts as "# AGENTS.md" and a blank line.
-AGENTS="$TARGET/AGENTS.md"
 SPLICE_FILE="$AGENTS"
 SCRATCH=""
 if [ ! -f "$AGENTS" ]; then
