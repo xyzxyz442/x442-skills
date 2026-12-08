@@ -38,11 +38,12 @@ g() {
 }
 
 # mk_skill DIR FOLDER NAME DESC NBODY : skills/FOLDER/SKILL.md with NBODY body lines.
+# Each body line is a list item, so the lines are separate prose units and not one long sentence.
 mk_skill() {
   mkdir -p "$1/skills/$2"
   {
     printf -- '---\nname: %s\ndescription: %s\n---\n' "$3" "$4"
-    awk -v n="$5" 'BEGIN { for (i = 1; i <= n; i++) print "body line " i }'
+    awk -v n="$5" 'BEGIN { for (i = 1; i <= n; i++) print "- body line " i }'
   } > "$1/skills/$2/SKILL.md"
 }
 
@@ -455,6 +456,178 @@ printf 'Never run rm -rf in prose.\n' | note "$R"
 chk "S1 rm -rf in prose is not S1" "rc=0 S1=none" "rc=$(rc "$R") S1=$(jstat "$R" "$NOTES" S1)"
 printf '```sh\ntrash build\n```\n' | note "$R"
 chk "S1 trash passes" "rc=0" "rc=$(rc "$R")"
+
+echo "== W1 sentence length"
+
+# ws N : N words, "word word ...".
+ws() { awk -v n="$1" 'BEGIN { for (i = 1; i <= n; i++) printf "%s%s", (i > 1 ? " " : ""), "word"; printf "\n" }'; }
+# split_n TEXT : the number of sentences split_sentences finds in TEXT.
+split_n() {
+  python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("check_skill", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+sys.modules["check_skill"] = mod
+spec.loader.exec_module(mod)
+print(len(mod.split_sentences(sys.argv[2])))
+' "$CHECK" "$1"
+}
+
+R="$SCRATCH/w1"
+new_repo "$R"
+printf '%s.\n' "$(ws 26)" | note "$R"
+chk "W1 a 26-word sentence fails" "rc=1 W1=rose" "rc=$(rc "$R") W1=$(jstat "$R" "$NOTES" W1)"
+msg="$(out "$R")"
+has=no
+case "$msg" in *'sentence of 26 words (limit 25)'*) has=yes ;; esac
+chk "W1 the message gives the count and the limit" yes "$has"
+printf '%s.\n' "$(ws 25)" | note "$R"
+chk "W1 a 25-word sentence passes" "rc=0 W1=none" "rc=$(rc "$R") W1=$(jstat "$R" "$NOTES" W1)"
+printf 'Intro line.\n\n%s.\n' "$(ws 26)" | note "$R"
+line="$(python3 -I "$CHECK" --root "$R" --json 2> /dev/null | python3 -I -c '
+import json, sys
+print(json.load(sys.stdin)["files"][sys.argv[1]]["W1"]["findings"][0]["line"])
+' "$NOTES")"
+chk "W1 the finding sits on the unit's first line" 3 "$line"
+printf '%s. Next %s.\n' "$(ws 26)" "$(ws 25)" | note "$R"
+chk "W1 one finding per long sentence" 2 "$(jcount "$R" "$NOTES" W1)"
+
+echo "== W1 ordered steps and wrapped items"
+
+printf '1. %s.\n' "$(ws 21)" | note "$R"
+chk "W1 a 21-word ordered step fails" "rc=1 W1=rose" "rc=$(rc "$R") W1=$(jstat "$R" "$NOTES" W1)"
+msg="$(out "$R")"
+has=no
+case "$msg" in *'sentence of 21 words (limit 20)'*) has=yes ;; esac
+chk "W1 the ordered limit is 20" yes "$has"
+printf '1. %s.\n' "$(ws 20)" | note "$R"
+chk "W1 a 20-word ordered step passes" "rc=0" "rc=$(rc "$R")"
+printf -- '- %s.\n' "$(ws 21)" | note "$R"
+chk "W1 a 21-word bullet passes" "rc=0 W1=none" "rc=$(rc "$R") W1=$(jstat "$R" "$NOTES" W1)"
+printf -- '- Alpha %s.\n  Beta %s\n  %s.\n' "$(ws 14)" "$(ws 6)" "$(ws 8)" | note "$R"
+chk "W1 a bullet of two 15-word sentences wrapped over three lines passes" "rc=0 W1=none" \
+  "rc=$(rc "$R") W1=$(jstat "$R" "$NOTES" W1)"
+printf -- '- %s\n  %s.\n' "$(ws 13)" "$(ws 13)" | note "$R"
+chk "W1 a bullet wrapped over two lines is one text, so 26 words fail" rose "$(jstat "$R" "$NOTES" W1)"
+printf '%s\n%s.\n' "$(ws 13)" "$(ws 13)" | note "$R"
+chk "W1 a paragraph wrapped over two lines is one text, so 26 words fail" rose "$(jstat "$R" "$NOTES" W1)"
+printf '1. %s.\n2. %s.\n' "$(ws 19)" "$(ws 21)" | note "$R"
+chk "W1 each ordered item is its own unit" "W1=1" "W1=$(jcount "$R" "$NOTES" W1)"
+printf -- '- [ ] %s.\n' "$(ws 25)" | note "$R"
+chk "W1 a task checkbox is not a word" "rc=0" "rc=$(rc "$R")"
+
+echo "== W1 skips non-prose"
+
+R="$SCRATCH/w1skip"
+new_repo "$R"
+LONG30="$(ws 30)"
+printf '| %s |\n' "$LONG30" | note "$R"
+chk "W1 ignores a table row" "rc=0" "rc=$(rc "$R")"
+printf '# %s\n' "$LONG30" | note "$R"
+chk "W1 ignores a heading" "rc=0" "rc=$(rc "$R")"
+printf '> %s.\n' "$LONG30" | note "$R"
+chk "W1 ignores a block quote" "rc=0" "rc=$(rc "$R")"
+printf '<!-- %s. -->\n' "$LONG30" | note "$R"
+chk "W1 ignores a one-line HTML comment" "rc=0" "rc=$(rc "$R")"
+printf '<!--\n%s.\n%s.\n-->\n' "$LONG30" "$LONG30" | note "$R"
+chk "W1 ignores a multi-line HTML comment" "rc=0" "rc=$(rc "$R")"
+printf '```\n%s.\n```\n' "$LONG30" | note "$R"
+chk "W1 ignores a code block" "rc=0" "rc=$(rc "$R")"
+printf -- '---\ntitle: %s\n---\nShort body.\n' "$LONG30" | note "$R"
+chk "W1 ignores frontmatter" "rc=0" "rc=$(rc "$R")"
+printf -- '---\nname: x442-demo\ndescription: %s\n---\n- body line\n' "$LONG30" > "$R/$SKILL"
+chk "W1 ignores a SKILL.md description" "W1=none" "W1=$(jstat "$R" "$SKILL" W1)"
+mk_skill "$R" demo x442-demo "Use when testing" 3
+printf 'Use `%s` here.\n' "$LONG30" | note "$R"
+chk "W1 counts inline code as one word" "rc=0" "rc=$(rc "$R")"
+printf '# Other\n' > "$R/skills/demo/other.md"
+printf 'See [%s](other.md) now.\n' "$(ws 24)" | note "$R"
+chk "W1 counts a link as its text" "W1=rose" "W1=$(jstat "$R" "$NOTES" W1)"
+printf '<!-- %s. -->\nShort.\n' "$LONG30" | note "$R"
+chk "W1 text after a comment line is its own unit" "rc=0" "rc=$(rc "$R")"
+
+echo "== W1 sentence splitting"
+
+chk "split: e.g. is not a boundary" 1 "$(split_n 'Use e.g. this one.')"
+chk "split: e.g. before a capital is not a boundary" 1 "$(split_n 'Use e.g. This one.')"
+chk "split: i.e. is not a boundary" 1 "$(split_n 'See i.e. that.')"
+chk "split: i.e. before a capital is not a boundary" 1 "$(split_n 'See i.e. That one.')"
+chk "split: etc. before a capital is not a boundary" 1 "$(split_n 'Bring tea, etc. Then go.')"
+chk "split: vs. before a capital is not a boundary" 1 "$(split_n 'Tea vs. Coffee is old.')"
+chk "split: cf. before a capital is not a boundary" 1 "$(split_n 'Compare cf. Section two.')"
+chk "split: a version number v0.15.50" 1 "$(split_n 'Pin v0.15.50 now.')"
+chk "split: a version number 1.2.3" 1 "$(split_n 'Version 1.2.3 works.')"
+chk "split: a URL" 1 "$(split_n 'Read https://example.com/a.b now.')"
+chk "split: dots in inline code" 1 "$(split_n 'Run `a.b.c` here.')"
+chk "split: a full stop before a capital is a boundary" 2 "$(split_n 'One two. Three four.')"
+chk "split: a question mark and an exclamation mark are boundaries" 3 "$(split_n 'Is it so? Yes! Go on.')"
+chk "split: a boundary before a quote, a star, a bracket or a backtick" 5 \
+  "$(split_n 'One. "Two" three. *Four* five. (Six) seven. `eight` nine.')"
+chk "split: a closing bold mark stays with its sentence" 2 "$(split_n '**Note.** Then more text.')"
+chk "split: a lower-case word after a dot is not a boundary" 1 "$(split_n 'Done. then more.')"
+
+R="$SCRATCH/w1split"
+new_repo "$R"
+base='Use e.g. Alpha, i.e. Beta, etc. Gamma vs. Delta cf. Epsilon with v0.15.50 now and 1.2.3 here via https://example.com/a.b Zeta or `a.b.c` Eta'
+pad=$((26 - $(printf '%s' "$base" | wc -w)))
+printf '%s %s.\n' "$base" "$(ws "$pad")" | note "$R"
+chk "W1 the false-split fixture is exactly 26 words" 26 "$(printf '%s %s.' "$base" "$(ws "$pad")" | wc -w | tr -d ' ')"
+chk "W1 no false split: the 26-word sentence stays one finding" "W1=1" "W1=$(jcount "$R" "$NOTES" W1)"
+
+echo "== W1 and W2 allow markers"
+
+R="$SCRATCH/w1allow"
+new_repo "$R"
+printf '<!-- check-skill: allow W1 -->\n%s.\n' "$(ws 26)" | note "$R"
+chk "W1 an allow marker on the line before the unit passes" "rc=0" "rc=$(rc "$R")"
+printf '%s. <!-- check-skill: allow W1 -->\n' "$(ws 25)" | note "$R"
+chk "W1 the marker text is not counted as words" "rc=0 W1=none" "rc=$(rc "$R") W1=$(jstat "$R" "$NOTES" W1)"
+printf '%s. <!-- check-skill: allow W1 -->\n' "$(ws 26)" | note "$R"
+chk "W1 an allow marker on the unit's first line passes" "rc=0" "rc=$(rc "$R")"
+printf '<!-- check-skill: allow W2 -->\n%s.\n' "$(ws 26)" | note "$R"
+chk "W1 an allow W2 marker does not allow W1" rose "$(jstat "$R" "$NOTES" W1)"
+printf '<!-- check-skill: allow W2 -->\nPlease utilize it.\n' | note "$R"
+chk "W2 an allow marker passes" "rc=0" "rc=$(rc "$R")"
+
+echo "== W2 banned words"
+
+R="$SCRATCH/w2"
+new_repo "$R"
+printf 'Please utilize the tool.\n' | note "$R"
+chk "W2 utilize fails" "rc=1 W2=rose" "rc=$(rc "$R") W2=$(jstat "$R" "$NOTES" W2)"
+msg="$(out "$R")"
+has=no
+case "$msg" in *'utilize → use'*) has=yes ;; esac
+chk "W2 the message gives utilize → use" yes "$has"
+printf 'Utilize the tool.\n' | note "$R"
+chk "W2 a capital Utilize fails" rose "$(jstat "$R" "$NOTES" W2)"
+printf 'We utilized the tool and it utilizes more.\n' | note "$R"
+chk "W2 utilized and utilizes fail, one finding each" "W2=2" "W2=$(jcount "$R" "$NOTES" W2)"
+printf 'Please use `utilize` in code.\n' | note "$R"
+chk "W2 the word in inline code passes" "rc=0 W2=none" "rc=$(rc "$R") W2=$(jstat "$R" "$NOTES" W2)"
+printf '```\nutilize the tool\n```\n' | note "$R"
+chk "W2 the word in a code block passes" "rc=0" "rc=$(rc "$R")"
+printf 'Do this in order to ship.\n' | note "$R"
+chk "W2 the phrase in order to fails" "rc=1 W2=rose" "rc=$(rc "$R") W2=$(jstat "$R" "$NOTES" W2)"
+msg="$(out "$R")"
+has=no
+case "$msg" in *'in order to → to'*) has=yes ;; esac
+chk "W2 the phrase message gives in order to → to" yes "$has"
+printf 'Do this in\norder to ship.\n' | note "$R"
+chk "W2 a phrase wrapped over two lines fails" rose "$(jstat "$R" "$NOTES" W2)"
+printf 'A utilization report and a leverager.\n' | note "$R"
+chk "W2 matches whole words only" "rc=0" "rc=$(rc "$R")"
+printf '# Utilize it\n\n| utilize |\n|---|\n\n> utilize it\n' | note "$R"
+chk "W2 ignores a heading, a table and a block quote" "rc=0" "rc=$(rc "$R")"
+printf '# Other\n' > "$R/skills/demo/other.md"
+printf 'See [utilize it](other.md) now.\n' | note "$R"
+chk "W2 checks link text" rose "$(jstat "$R" "$NOTES" W2)"
+printf 'See [it](https://example.com/utilize) now.\n' | note "$R"
+chk "W2 does not check a link target" "rc=0" "rc=$(rc "$R")"
+printf 'Prior to that, a number of seamless, robust steps facilitate it and we commence, then leverage it.\n' | note "$R"
+chk "W2 the rest of the seed list is found" "W2=7" "W2=$(jcount "$R" "$NOTES" W2)"
+printf -- '- Utilize it.\n- Fine.\n' | note "$R"
+chk "W2 checks list items" rose "$(jstat "$R" "$NOTES" W2)"
 
 echo "== the allow marker"
 

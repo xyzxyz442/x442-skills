@@ -555,7 +555,169 @@ def rule_s1(ctx: FileCtx) -> List[Finding]:
     return found
 
 
-# A registry keyed by rule ID. Task 3 adds W1 and W2 here.
+# --------------------------------------------------------------------------------------------
+# W1, W2: the writing rules
+# --------------------------------------------------------------------------------------------
+
+LIST_ITEM_RE = re.compile(r"^\s*([-*+]|\d+\.)\s+(.*)$")
+RULE_LINE_RE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
+CHECKBOX_RE = re.compile(r"^\[[ xX]\]\s+")
+LINK_TEXT_RE = re.compile(
+    r"!?\[([^\]]*)\]\((?:<[^>]*>|[^)\s]*)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)"
+)
+URL_RE = re.compile(r"https?://\S+")
+
+SENTENCE_LIMIT = 25
+ORDERED_STEP_LIMIT = 20
+
+
+def strip_html_comments(line: str, in_comment: bool) -> Tuple[str, bool]:
+    """LINE without its HTML comments, and whether a comment is still open at its end."""
+    kept: List[str] = []
+    pos = 0
+    while pos < len(line):
+        if in_comment:
+            end = line.find("-->", pos)
+            if end < 0:
+                pos = len(line)
+            else:
+                pos = end + 3
+                in_comment = False
+        else:
+            start = line.find("<!--", pos)
+            if start < 0:
+                kept.append(line[pos:])
+                break
+            kept.append(line[pos:start])
+            pos = start + 4
+            in_comment = True
+    return "".join(kept), in_comment
+
+
+def plain_text(joined: str) -> str:
+    """A unit's text with each inline code span as the word CODE and each link as its text."""
+    text = INLINE_CODE_RE.sub("CODE", joined)
+    return " ".join(LINK_TEXT_RE.sub(r"\1", text).split())
+
+
+def prose_units(ctx: FileCtx) -> List[Tuple[int, str, bool]]:
+    """The prose of the body as (first line, joined text, is_ordered_step) units.
+
+    A unit is a paragraph or a list item, with its wrapped lines joined by spaces. Frontmatter,
+    code blocks, tables, headings, block quotes and HTML comments are skipped, and each one ends a
+    unit, as does a blank line. A list marker starts a new unit. The cached list is read-only.
+    """
+    cached = ctx.cache.get("prose_units")
+    if cached is not None:
+        return cached  # type: ignore[return-value]
+    inside = code_lines(ctx)
+    units: List[Tuple[int, str, bool]] = []
+    first = 0
+    parts: List[str] = []
+    ordered = False
+
+    def flush() -> None:
+        nonlocal first, parts, ordered
+        if parts:
+            units.append((first, plain_text(" ".join(parts)), ordered))
+        first, parts, ordered = 0, [], False
+
+    in_comment = False
+    for index in range(ctx.fm_end, len(ctx.lines)):
+        line_no = index + 1
+        if line_no in inside:
+            flush()
+            continue
+        line, in_comment = strip_html_comments(ctx.lines[index], in_comment)
+        stripped = line.strip()
+        if not stripped or stripped[0] in "|#>" or RULE_LINE_RE.match(line):
+            flush()
+            continue
+        item = LIST_ITEM_RE.match(line)
+        if item:
+            flush()
+            first, ordered = line_no, item.group(1)[-1] == "."
+            parts = [CHECKBOX_RE.sub("", item.group(2).strip())]
+        elif parts:
+            parts.append(stripped)
+        else:
+            first, parts = line_no, [stripped]
+    flush()
+    ctx.cache["prose_units"] = units
+    return units
+
+
+SENTENCE_END_RE = re.compile(r"([.!?]+)([\"'”’)\]*]*)(\s+)(?=[A-Z`\"'“‘*(])")
+ABBREVIATIONS = {"e.g", "i.e", "etc", "vs", "cf"}
+
+
+def split_sentences(text: str) -> List[str]:
+    """TEXT split after `.`, `!` or `?` that is followed by white space and a capital letter.
+
+    The next sentence may also open with a backtick, a quote mark, `*` or `(`. The abbreviations
+    e.g., i.e., etc., vs. and cf. never end a sentence. A dot inside a version number, a URL or a
+    code span has no white space after it, so it never splits.
+    """
+    sentences: List[str] = []
+    start = 0
+    for match in SENTENCE_END_RE.finditer(text):
+        if match.group(1) == ".":
+            before = re.search(r"(\S+)$", text[: match.start(1)])
+            word = before.group(1).lstrip("\"'([*`").lower() if before else ""
+            if word in ABBREVIATIONS:
+                continue
+        sentences.append(text[start : match.end(2)])
+        start = match.end(3)
+    sentences.append(text[start:])
+    return [s for s in sentences if s.strip()]
+
+
+def rule_w1(ctx: FileCtx) -> List[Finding]:
+    """A sentence has at most 25 words, and a step of an ordered list at most 20."""
+    found: List[Finding] = []
+    for line_no, text, ordered in prose_units(ctx):
+        limit = ORDERED_STEP_LIMIT if ordered else SENTENCE_LIMIT
+        for sentence in split_sentences(text):
+            words = len(sentence.split())
+            if words > limit:
+                found.append(
+                    (line_no, "sentence of %d words (limit %d)" % (words, limit))
+                )
+    return found
+
+
+# Word or phrase -> replacement. Add an entry here and it is a W2 rule at once.
+BANNED: Dict[str, str] = {
+    "utilize": "use",
+    "leverage": "use",
+    "in order to": "to",
+    "seamless": "(delete)",
+    "robust": "(name the property)",
+    "facilitate": "help",
+    "commence": "start",
+    "prior to": "before",
+    "a number of": "(give the number)",
+}
+
+
+def banned_regex(entry: str) -> "re.Pattern[str]":
+    body = r"\s+".join(re.escape(word) for word in entry.split())
+    return re.compile(r"(?<!\w)" + body + r"(?:s|d|ed)?(?!\w)", re.IGNORECASE)
+
+
+def rule_w2(ctx: FileCtx) -> List[Finding]:
+    """No word or phrase from BANNED, whole words and any case, with an s, d or ed ending."""
+    found: List[Finding] = []
+    patterns = [(entry, banned_regex(entry)) for entry in BANNED]
+    for line_no, text, _ in prose_units(ctx):
+        text = URL_RE.sub("URL", text)
+        for entry, pattern in patterns:
+            for _ in pattern.finditer(text):
+                found.append((line_no, "banned %s → %s" % (entry, BANNED[entry])))
+    return found
+
+
+# A registry keyed by rule ID.
 RULES: Dict[str, Callable[[FileCtx], List[Finding]]] = {
     "F1": rule_f1,
     "F2": rule_f2,
@@ -566,6 +728,8 @@ RULES: Dict[str, Callable[[FileCtx], List[Finding]]] = {
     "L2": rule_l2,
     "L3": rule_l3,
     "S1": rule_s1,
+    "W1": rule_w1,
+    "W2": rule_w2,
 }
 
 
