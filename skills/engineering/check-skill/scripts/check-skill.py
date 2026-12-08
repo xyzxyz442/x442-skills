@@ -687,6 +687,9 @@ def rule_w1(ctx: FileCtx) -> List[Finding]:
 
 
 # Word or phrase -> replacement. Add an entry here and it is a W2 rule at once.
+# The entries after "a number of" come from the pstack `unslop` skill, rules 5, 7, 8, 23, 26
+# and 31 (cursor/plugins at commit eb55343ae3a4756eb49fee9367d1e870992414b4, pstack 0.15.50,
+# MIT). Only the rules that a whole-word match can check are here.
 BANNED: Dict[str, str] = {
     "utilize": "use",
     "leverage": "use",
@@ -697,16 +700,39 @@ BANNED: Dict[str, str] = {
     "commence": "start",
     "prior to": "before",
     "a number of": "(give the number)",
+    "additionally": "(delete)",
+    "crucial": "(state the reason)",
+    "pivotal": "(state the reason)",
+    "delve": "look",
+    "testament": "(delete)",
+    "vibrant": "(delete)",
+    "foster": "help",
+    "boast": "has",
+    "serves as": "is",
+    "stands as": "is",
+    "it is important to note that": "(delete)",
+    "experts believe": "(name the source)",
+    "flywheel": "(use the concrete word)",
+    "north star": "(use the concrete word)",
 }
 
 
 def banned_regex(entry: str) -> "re.Pattern[str]":
-    body = r"\s+".join(re.escape(word) for word in entry.split())
-    return re.compile(r"(?<!\w)" + body + r"(?:s|d|ed)?(?!\w)", re.IGNORECASE)
+    """A whole-word pattern for ENTRY, any case, with an s, d, ed or ing ending.
+
+    A last word that ends in e also matches its drop-the-e form, so leverage matches leveraging.
+    """
+    words = entry.split()
+    head = "".join(re.escape(word) + r"\s+" for word in words[:-1])
+    last = words[-1]
+    ending = re.escape(last) + r"(?:s|d|ed|ing)?"
+    if last.endswith("e"):
+        ending = "(?:" + ending + "|" + re.escape(last[:-1]) + "ing)"
+    return re.compile(r"(?<!\w)" + head + ending + r"(?!\w)", re.IGNORECASE)
 
 
 def rule_w2(ctx: FileCtx) -> List[Finding]:
-    """No word or phrase from BANNED, whole words and any case, with an s, d or ed ending."""
+    """No word or phrase from BANNED, whole words and any case, with an s, d, ed or ing ending."""
     found: List[Finding] = []
     patterns = [(entry, banned_regex(entry)) for entry in BANNED]
     for line_no, text, _ in prose_units(ctx):

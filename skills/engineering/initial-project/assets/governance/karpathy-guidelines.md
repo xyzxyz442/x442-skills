@@ -64,3 +64,9 @@ For multi-step tasks, state a brief plan:
 ```
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
+
+---
+
+**These guidelines are working if:** diffs hold fewer unnecessary changes, fewer rewrites follow from overcomplication, and clarifying questions come before implementation rather than after mistakes.
+
+Source: [multica-ai/andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills) at commit `2c606141936f1eeef17fa3043a72095b4765b9c2`, under the MIT license (declared in the upstream skill metadata and README; the upstream names no copyright holder). The four guidelines come from that commit's `skills/karpathy-guidelines/SKILL.md`. The "working if" footer is a paraphrase of the closing line of that commit's `CLAUDE.md`.

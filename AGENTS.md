@@ -128,7 +128,7 @@ implementation detail. Decisions live in [docs/adr/](docs/adr/).
 
 ## Coding guidelines
 
-Follow the [Karpathy coding guidelines](skills/engineering/initial-project/references/karpathy-guidelines.md) for all work in this project.
+Follow the [Karpathy coding guidelines](skills/engineering/initial-project/assets/governance/karpathy-guidelines.md) for all work in this project.
 
 ## Commit conventions
 
