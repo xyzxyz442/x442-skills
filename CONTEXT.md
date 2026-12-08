@@ -28,6 +28,16 @@ _Avoid_: wrapper, runner, shim
 The verifier finding id `python.uv_runner` keeps its old word: a finding id is a stable key that
 scripts match on, so it is exempt from _Avoid_ lists.
 
+**Governance block**:
+The managed block of coding and writing rules in a repository's `AGENTS.md`, copied from the
+`initial-project` payload and stamped with its version. Its files live under `.agents/governance/`.
+_Avoid_: rules section
+
+**Baseline**:
+The committed count of tier 0 findings for each file and each rule, kept in `.check-skill.json`.
+A count above it fails the check, and so does a count below it until the baseline is lowered.
+_Avoid_: allowlist, suppressions
+
 ## Board
 
 **Board**:
