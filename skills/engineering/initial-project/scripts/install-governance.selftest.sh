@@ -88,11 +88,21 @@ chk "second run changes nothing" "$BEFORE" "$(snapshot "$R")"
 # --- 3. the old section is refused
 R="$(new_repo)"
 printf '%s' "$OLD_SECTION" > "$R/AGENTS.md"
-BEFORE="$(cksum < "$R/AGENTS.md")"
+BEFORE="$(snapshot "$R")"
 "$INSTALL" "$R" > /dev/null 2>&1
 RC=$?
 chk "old section refused: exit 3" "3" "$RC"
-chk "old section refused: AGENTS.md unchanged" "$BEFORE" "$(cksum < "$R/AGENTS.md")"
+chk "old section refused: the whole repo is unchanged" "$BEFORE" "$(snapshot "$R")"
+chk "old section refused: no .agents/governance" "no" "$([ -e "$R/.agents" ] && echo yes || echo no)"
+
+# --- 3b. the old section directly above a sibling block keeps the sibling block whole
+R2="$(new_repo)"
+printf '# AGENTS.md\n\n## Coding guidelines\n\nFollow the Karpathy guidelines.\n\n<!-- graph-hooks:begin x -->\n\n## Knowledge Graph\n\nbody\n<!-- graph-hooks:end -->\n' > "$R2/AGENTS.md"
+"$INSTALL" "$R2" --replace-old-section > /dev/null 2>&1
+chk "old section above a sibling block: exit 0" "0" "$?"
+chk "old section above a sibling block: begin marker kept" "1" "$(grep -c '^<!-- graph-hooks:begin x -->$' "$R2/AGENTS.md")"
+chk "old section above a sibling block: end marker kept" "1" "$(grep -c '^<!-- graph-hooks:end -->$' "$R2/AGENTS.md")"
+chk "old section above a sibling block: one blank line between the blocks" "1" "$(awk '/^<!-- governance:end -->$/ { getline a; getline b; if (a == "" && b ~ /^<!-- graph-hooks:begin/) n++ } END { print n + 0 }' "$R2/AGENTS.md")"
 
 # --- 4. the old section is replaced with the flag
 "$INSTALL" "$R" --replace-old-section > /dev/null 2>&1
