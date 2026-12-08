@@ -148,6 +148,12 @@ that denies every command is a guard that gets uninstalled. It announces the deg
 session rather than silently, because a control that quietly weakens is trusted further than it
 has earned.
 
+**A timeout fails open too, and silently.** Claude Code cancels a hook that runs past its
+`timeout` and runs the command without it. The guard takes about 60 ms, so the installer sets
+30 s: only a stalled machine reaches it, and there it delays the command instead of passing it. A
+stall longer than that still lets a command through unchecked. The `permissions.deny` rules are
+checked by Claude Code itself and never time out ([ADR 0033](../../../docs/adr/0033-the-secret-guard-hook-timeout-covers-a-stalled-machine.md)).
+
 **Absent and broken are different failures.** Failing closed on _absent_ would refuse every write
 on every machine that never installed the guard, which is the hard-dependency outcome ADR 0008
 rejects.
