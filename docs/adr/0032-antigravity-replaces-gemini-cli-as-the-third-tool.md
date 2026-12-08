@@ -62,8 +62,13 @@ is wired. The warning names the replacement: re-run with `--tools antigravity` i
   with `--tools antigravity` wires Antigravity, and the user removes Gemini when ready.
 - The approve advice (ADR 0031) is wired on Antigravity, because it has an `ask` decision.
 - A claim made from Antigravity's own shell records no session, as on Copilot and Gemini, so the edit
-  gate lets the claimant through and still blocks a doc nobody holds. Wiring `conversationId` into
-  `handoff claim` is a later change.
+  gate lets the claimant through and still blocks a doc nobody holds. The stop nag fires only for a
+  lease whose claim recorded the conversation's `conversationId`, so it stays silent for such a
+  claim: the continue-once decision takes effect when `handoff claim` reads `conversationId`, which
+  is a later change.
+- The edit matcher also names `create_file`, which the binary carries, and the edit gate refuses an
+  Antigravity edit whose path it cannot read when the payload names the board. An extra tool name
+  only over-matches; a missed one, or an unread path key, would leave the gate open.
 - Antigravity has no compaction event, so held-lease context is not restored after compaction there.
 - `.agents/hooks.json.example` from an older install is stale; the graph-hooks verifier warns, and
   the file can be removed.

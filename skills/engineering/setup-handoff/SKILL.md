@@ -73,7 +73,9 @@ is the behavioral guarantee. Sources: [Claude Code hooks](https://code.claude.co
 [Gemini CLI hooks](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md),
 [Copilot hooks](https://docs.github.com/en/copilot/reference/hooks-reference),
 [Antigravity hooks](https://antigravity.google/docs/hooks). The Antigravity contract was checked
-against `agy` 1.4.7 (its embedded hooks reference and a live run, 2026-12-08).
+against `agy` 1.4.7 (its embedded hooks reference and a live run, 2026-12-08). The live run did not reach every part of it; [ADR 0032](../../../docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md) lists
+the gaps (`ask` with nobody to answer, `injectSteps` reaching the model, the `edit_file` argument
+names, `conversationId` in the agent's shell).
 
 **Gemini CLI is legacy** ([ADR 0032](../../../docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md)).
 Consumer Gemini CLI no longer serves requests, and Antigravity replaces it. The Gemini wiring stays
@@ -136,14 +138,17 @@ wired Claude and Copilot
   file, and every other key is yours and is kept as it is. A top-level `"hooks"` key is the Claude
   shape, which Antigravity reads as one hook named `hooks`: it is kept, and the verifier warns
   `antigravity.claude_shape`. A hook runs with `.agents/` as its working directory, so each command
-  starts with `cd ..`. The edit hooks match the CLI tools `write_file|edit_file` and the IDE tools
-  `write_to_file|replace_file_content|multi_replace_file_content`; the gate reads
+  starts with `cd ..`. The edit hooks match the CLI tools `write_file|edit_file|create_file` and the
+  IDE tools `write_to_file|replace_file_content|multi_replace_file_content`; the gate reads
   `toolCall.args.Path`, `TargetFile` or `AbsolutePath`, relative to the payload `cwd`, and refuses
-  with a top-level `decision`. The session is the payload `conversationId`; a claim made from the
+  with a top-level `decision`. An edit whose path it cannot read is refused when the payload names
+  the board. The session is the payload `conversationId`; a claim made from the
   agent's own shell records no session, so the gate lets the claimant through and still blocks a doc
   nobody holds. The stop nag continues the agent **once** per conversation with the release
   reminder, then lets it stop: Antigravity's `continuationActive`, or a marker file in `$TMPDIR`,
-  keeps it from looping.
+  keeps it from looping. The nag fires only for a lease whose claim recorded that
+  `conversationId`. A claim made from the agent's own shell records none, so today the nag stays
+  silent for it; `claim` reading `conversationId` is a later change.
 - **The verifier fails `vscode.copilot_off_uncovered`** when `.github/hooks/handoff.json` is switched off in VS Code but
   the committed Claude-format file does not cover it. That combination silently removes these hooks
   for every teammate in VS Code chat.

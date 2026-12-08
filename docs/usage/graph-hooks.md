@@ -54,10 +54,10 @@ hook goes into `.husky/` when husky is present and into `.git/hooks/` otherwise.
 Run **`/x442-setup-graph-hooks`**. It asks three things:
 
 1. **Which assistants to wire.** Claude Code, Gemini CLI, Copilot, Antigravity. Pick everything
-   the team uses. Claude Code, Gemini CLI, and Copilot each get their own hook config pointing at
-   the same shared scripts in `.graph-hooks/`. Antigravity is gated: the installer writes only an
-   inert `.agents/hooks.json.example` and never activates it. Antigravity still gets the git
-   refresh and the `AGENTS.md` routing block.
+   the team uses. Claude Code, Gemini CLI, and Copilot each get their own hook config, and
+   Antigravity gets a named `graph-hooks` entry in `.agents/hooks.json`. All of them point at the
+   same shared scripts in `.graph-hooks/`. Gemini CLI is legacy: the installer warns and names
+   `--tools antigravity` as the replacement.
 2. **Which one is the primary refresh owner.** Exactly one assistant refreshes the graph at end of
    turn. More than one would rebuild the same graph concurrently. Pick the one most people use, or
    "None" to rely on the git hook alone.
