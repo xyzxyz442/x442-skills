@@ -322,6 +322,12 @@ chk "the antigravity deny is the top-level decision agy reads" "deny" \
 chk "the holder's antigravity write_file is allowed" "allow" "$(ag_gate xs-other write_file beta/b-other-handoff.md)"
 chk_contains "an IDE edit naming TargetFile is refused too" \
   "$(ag_gate xs-sess replace_file_content "$XS_C" TargetFile)" "CLAIMED by"
+# The matcher sends only edit tools here, so a parsed payload with no path key this hook knows is
+# an edit it cannot read, not a terminal call: it falls through to the fail-safe (review 2026-12-09).
+chk "an antigravity edit under an unknown path key that names the board is refused" "deny" \
+  "$(ag_gate xs-sess edit_file "$XS_C" FilePath | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
+chk "an antigravity edit under an unknown path key elsewhere is allowed" "allow" \
+  "$(ag_gate xs-sess edit_file /elsewhere/src/app.py FilePath)"
 cp_lease_until "$XS/beta/.locks/b-other-handoff" "$(($(now) + 60))"
 printf '{"conversationId":"xs-other","cwd":"%s","toolCall":{"name":"write_file","args":{"Path":"%s"}}}' "$XS" "$XS_C" \
   | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind posttool-edit --tool antigravity > /dev/null 2>&1

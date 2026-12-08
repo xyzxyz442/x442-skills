@@ -929,14 +929,18 @@ Re-run setup-handoff to update it, or fix config.json if it exists but is malfor
     if [ -z "$paths" ]; then
       # A payload python3 parsed but that names no file is not a file edit -- a terminal call
       # reaching this gate under VS Code, say, whose command may well name the board (ADR 0024).
-      if command -v python3 > /dev/null 2>&1 && [ "$(py_field parses)" = 1 ]; then
+      # Not on Antigravity: its matcher sends only edit tools, so a parsed payload with no path
+      # key this hook knows is an edit it cannot read, and it falls through to the fail-safe.
+      if [ "$TOOL" != antigravity ] && command -v python3 > /dev/null 2>&1 && [ "$(py_field parses)" = 1 ]; then
         exit 0
       fi
       # FAIL-SAFE: couldn't parse the path. Only refuse if the payload clearly targets
       # the handoff dir — never block ordinary files over a broken parser.
+      why="could not parse the hook payload — is python3 present?"
+      [ "$TOOL" = antigravity ] && why="could not read a file path from this edit"
       case "$PAYLOAD" in
         *"$DIR"* | */.agents/handoff/*)
-          deny "Cannot verify handoff-lease ownership (could not parse the hook payload — is python3 present?). Refusing this edit to fail safe. Fix the toolchain, or claim the handoff first."
+          deny "Cannot verify handoff-lease ownership (${why}). Refusing this edit to fail safe. Fix the toolchain, or claim the handoff first."
           ;;
         *) exit 0 ;;
       esac
