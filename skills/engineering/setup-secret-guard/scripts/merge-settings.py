@@ -28,6 +28,10 @@ import sys
 # "Bash|Grep" matcher is upgraded in place by merge_hook.
 HOOK_MATCHER = "Bash|Grep|Read"
 HOOK_MARK = "secret-file-guard.py"
+# A hook that times out is cancelled and its command runs unguarded (ADR 0033). The guard takes
+# ~60 ms; the timeout exists for a stalled machine, where 5 s let commands through. An install
+# carrying an older value is raised in place by merge_hook.
+HOOK_TIMEOUT = 30
 
 
 def _load(path, default):
@@ -49,7 +53,7 @@ def merge_hook(settings, guard_path):
     entry = {
         "type": "command",
         "command": command,
-        "timeout": 5,
+        "timeout": HOOK_TIMEOUT,
         "statusMessage": "Checking for credential exposure...",
     }
     for group in pre:
@@ -209,6 +213,45 @@ def _selftest():
             if HOOK_MARK in str(h.get("command", ""))
         )
         == 1,
+    )
+
+    # A timed-out hook lets its command run unguarded (ADR 0033), so the timeout must cover a
+    # stalled machine, not just a normal run. Literal 30 on purpose: this pins the shipped value.
+    guard_entries = [
+        h
+        for g in settings["hooks"]["PreToolUse"]
+        for h in g.get("hooks", [])
+        if HOOK_MARK in str(h.get("command", ""))
+    ]
+    check(
+        "hook timeout is 30 s",
+        bool(guard_entries) and guard_entries[0].get("timeout") == 30,
+    )
+    short = {
+        "hooks": {
+            "PreToolUse": [
+                {
+                    "matcher": HOOK_MATCHER,
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": 'python3 "/x/secret-file-guard.py"',
+                            "timeout": 5,
+                            "statusMessage": "Checking for credential exposure...",
+                        }
+                    ],
+                }
+            ]
+        }
+    }
+    check(
+        "an old 5 s timeout reports a change",
+        merge_hook(short, "/x/secret-file-guard.py"),
+    )
+    check(
+        "an old 5 s timeout is raised to 30 s in place",
+        short["hooks"]["PreToolUse"][0]["hooks"][0].get("timeout") == 30
+        and len(short["hooks"]["PreToolUse"]) == 1,
     )
 
     # An install from before Read joined the matcher is upgraded in place, not duplicated.
