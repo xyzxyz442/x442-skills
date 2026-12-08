@@ -677,5 +677,38 @@ chk "a key that also signs for another namespace is warned" "warn" "$(vfind "$SG
 chk "a hardware key with the namespace draws no key-type warning" "none" "$(vfind "$SG" board.signers.keytype)"
 chk "and no namespace warning" "none" "$(vfind "$SG" board.signers.namespace)"
 
+printf '\nantigravity is wired as the named entry "handoff" in .agents/hooks.json\n'
+# agy 1.4.7 reads .agents/hooks.json as an object of NAMED hooks. setup-graph-hooks owns
+# "graph-hooks" in the same file and the user may own any other key: ours is "handoff", and the
+# installer touches nothing else. A top-level "hooks" key is the Claude shape agy reads as one hook
+# named "hooks"; it is kept, and the verifier warns.
+ag_keys() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(" ".join(sorted(d)))' "$1/.agents/hooks.json" 2> /dev/null || echo absent; }
+ag_events() { python3 -I -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1]))["handoff"])))' "$1/.agents/hooks.json" 2> /dev/null || echo absent; }
+AGR="$(mkparentrepo)"
+mkdir -p "$AGR/.agents"
+AG_GRAPH='{"graph-hooks": {"Stop": [{"type": "command", "command": "x"}]}}'
+printf '%s\n' "$AG_GRAPH" > "$AGR/.agents/hooks.json"
+"$INSTALLER" "$AGR" --tools antigravity --primary antigravity > /dev/null 2>&1
+chk "the graph-hooks entry is kept beside ours" "graph-hooks handoff" "$(ag_keys "$AGR")"
+chk "and left unchanged" '{"Stop": [{"type": "command", "command": "x"}]}' \
+  "$(python3 -I -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["graph-hooks"]))' "$AGR/.agents/hooks.json")"
+chk "a primary gets the gate, index refresh, session board and stop nag" \
+  "PostToolUse PreToolUse SessionStart Stop" "$(ag_events "$AGR")"
+chk_contains "the verifier names antigravity as wired" \
+  "$(bash "$HERE/verify-setup-handoff.sh" "$AGR" 2>&1)" "antigravity wired"
+chk "and finds its commands current" "pass" "$(vfind "$AGR" tool.hook.current)"
+"$INSTALLER" "$AGR" --tools antigravity --primary none > /dev/null 2>&1
+chk "a bystander drops the edit gate and the stop nag" "PostToolUse PreToolUse SessionStart" "$(ag_events "$AGR")"
+AGL="$(mkparentrepo)"
+AGL_OUT="$("$INSTALLER" "$AGL" --tools antigravity --primary antigravity --local-wiring 2>&1)"
+chk "--local-wiring writes no .agents/hooks.json" "absent" "$(ag_keys "$AGL")"
+chk_contains "and says it skipped antigravity" "$AGL_OUT" "skipping antigravity"
+AGC="$(mkparentrepo)"
+mkdir -p "$AGC/.agents"
+printf '{"hooks": {"PreToolUse": []}}\n' > "$AGC/.agents/hooks.json"
+"$INSTALLER" "$AGC" --tools antigravity --primary antigravity > /dev/null 2>&1
+chk "a Claude-shape hooks key is kept" "handoff hooks" "$(ag_keys "$AGC")"
+chk "and the verifier warns about it" "warn" "$(vfind "$AGC" antigravity.claude_shape)"
+
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]
