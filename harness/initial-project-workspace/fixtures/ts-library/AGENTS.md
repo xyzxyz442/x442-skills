@@ -11,7 +11,7 @@ re-exports. Keep that barrel accurate — anything not exported there is private
 - `yarn test:cov` — Jest with coverage. This library enforces full branch coverage.
 - `yarn release` — `release-it`, conventional commits.
 
-<!-- governance:begin initial-project 1 -->
+<!-- governance:begin initial-project 2 -->
 
 ## Working rules
 

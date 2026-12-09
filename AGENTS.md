@@ -127,7 +127,7 @@ commit messages, and handoff docs; when a term is missing or wrong, fix the glos
 than inventing a local synonym. It is a glossary and nothing else — no schema listings, no
 implementation detail. Decisions live in [docs/adr/](docs/adr/).
 
-<!-- governance:begin initial-project 1 -->
+<!-- governance:begin initial-project 2 -->
 
 ## Working rules
 

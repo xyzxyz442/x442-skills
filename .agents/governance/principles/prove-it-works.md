@@ -15,4 +15,4 @@ Look at the thing itself. Run the feature, read the real value, or read the diff
 
 You changed a parser. A clean build is not enough. Feed the parser one real input and read what it returns.
 
-Source: Adapted from the `principle-prove-it-works` skill of pstack (cursor/plugins, commit `eb55343ae3a4756eb49fee9367d1e870992414b4`, pstack 0.15.50, `pstack/LICENSE`, MIT). Copyright (c) 2026 Lauren Tan. The text is restated in x442's own words, and the structure and examples are new.
+Source: Adapted from the `principle-prove-it-works` skill of pstack (cursor/plugins, commit `eb55343ae3a4756eb49fee9367d1e870992414b4`, pstack 0.15.50), MIT, Copyright (c) 2026 Lauren Tan. The licence text is in `LICENSE-pstack.txt` in this folder. The wording is restated in x442's own words, and the examples are new.

@@ -1,4 +1,4 @@
-<!-- governance:begin initial-project 1 -->
+<!-- governance:begin initial-project 2 -->
 
 ## Working rules
 

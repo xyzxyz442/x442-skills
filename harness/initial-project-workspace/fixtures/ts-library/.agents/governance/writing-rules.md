@@ -2,7 +2,7 @@
 
 These rules keep instructions, plans, and docs easy to read for people and for agents. They
 follow the spirit of ASD-STE100 Simplified Technical English, at about 80 percent. Apply them to
-every document you write or edit. Tier 0 of `check-skill` enforces rules 1 and 5 by machine.
+every document you write or edit.
 
 ## The rules
 
@@ -10,7 +10,7 @@ every document you write or edit. Tier 0 of `check-skill` enforces rules 1 and 5
 2. Write one idea in each sentence. Split a sentence that the reader must read twice.
 3. Use one term for one concept. Define the term once. Do not swap in a synonym later.
 4. Use the active voice. Name who or what acts, unless that is unknown or does not matter.
-5. Use plain words. Write `use`, not `utilize`. Write `to`, not `in order to`. The banned list lives in `check-skill`.
+5. Use plain words. Write `use`, not `utilize`. Write `to`, not `in order to`. Write `start`, not `commence`.
 6. Use simple tenses. Prefer the present tense, and the simple past for what already happened.
 7. Do not use phrasal verbs or idioms. Write "start", not "kick off". Write "remove", not "take out".
 8. Keep articles and connectors, such as "the", "a", "because", and "so". Short does not mean telegraphic.
@@ -37,4 +37,4 @@ After:
 
 The first version uses a passive verb and three banned words. The second version uses two short sentences and an active verb.
 
-Source: written for x442 from the "Explanations" convention. The wording is original. Simplified Technical English is a specification of the ASD, and this file does not copy it.
+Source: written for this repo from the public ASD-STE100 Simplified Technical English standard (https://www.asd-ste100.org/), applied at about 80 percent. The wording is original, and this file does not copy the standard.

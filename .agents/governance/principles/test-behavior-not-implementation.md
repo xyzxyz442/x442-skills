@@ -15,10 +15,10 @@ Keep a test only if the answers are yes and yes. Fix or delete the rest.
 
 ## How to write one
 
-- Call the public interface with a concrete input.
-- Take the expected value from the requirement. Never compute it with the code that you test.
-- Count a request to an outside service as behavior. Do not count a call to your own helper.
-- When you assert that something never happens, add a second case where it does happen.
-- Check the kind of error that callers handle. Do not match its wording.
+- Treat what an outside service receives as behavior. Treat a call between your own helpers as a detail.
+- Write the expected value by hand, from the requirement. A value that the tested code produced only repeats the code.
+- For a failure, assert the error type that callers act on. The message text can change without notice.
+- Back each claim that something never happens with a second case where it does happen. Then the test can fail.
+- Enter through the public interface, and use one concrete input.
 
-Source: Adapted from the `principle-test-behavior-not-implementation` skill of pstack (cursor/plugins, commit `eb55343ae3a4756eb49fee9367d1e870992414b4`, pstack 0.15.50, `pstack/LICENSE`, MIT). Copyright (c) 2026 Lauren Tan. The text is restated in x442's own words, and the structure and examples are new.
+Source: Adapted from the `principle-test-behavior-not-implementation` skill of pstack (cursor/plugins, commit `eb55343ae3a4756eb49fee9367d1e870992414b4`, pstack 0.15.50), MIT, Copyright (c) 2026 Lauren Tan. The licence text is in `LICENSE-pstack.txt` in this folder. The wording is restated in x442's own words, and the examples are new.

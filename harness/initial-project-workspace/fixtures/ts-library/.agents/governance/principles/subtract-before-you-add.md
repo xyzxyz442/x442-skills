@@ -18,4 +18,4 @@ Before you build, ask these questions in order.
 
 A new export feature needs one output format. Delete the two unused format hooks, then write the single export path.
 
-Source: Adapted from the `principle-subtract-before-you-add` skill of pstack (cursor/plugins, commit `eb55343ae3a4756eb49fee9367d1e870992414b4`, pstack 0.15.50, `pstack/LICENSE`, MIT). Copyright (c) 2026 Lauren Tan. The text is restated in x442's own words, and the structure and examples are new.
+Source: Adapted from the `principle-subtract-before-you-add` skill of pstack (cursor/plugins, commit `eb55343ae3a4756eb49fee9367d1e870992414b4`, pstack 0.15.50), MIT, Copyright (c) 2026 Lauren Tan. The licence text is in `LICENSE-pstack.txt` in this folder. The wording is restated in x442's own words, and the examples are new.
