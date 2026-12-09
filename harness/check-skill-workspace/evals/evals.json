@@ -1,0 +1,49 @@
+{
+  "skill_name": "x442-check-skill",
+  "skill_path": "skills/engineering/check-skill",
+  "verify_script": "skills/engineering/check-skill/scripts/verify-check-skill.sh",
+  "evals": [
+    {
+      "id": "clean",
+      "kind": "post-state",
+      "prompt": "Check this repo with the skill lint.",
+      "fixture": "fixtures/clean",
+      "expected_output": "A small repo with one skill and one doc, both free of findings. The verifier reports config.present and check.clean at pass. The hook.wired check warns, because the fixture has no pre-commit hook; that warning is advisory and does not fail the run."
+    },
+    {
+      "id": "frontmatter-broken",
+      "kind": "post-state",
+      "prompt": "Check this repo with the skill lint.",
+      "fixture": "fixtures/frontmatter-broken",
+      "expected_output": "The skill description holds a colon. The verifier reports exactly one check.clean failure and it names rule F2."
+    },
+    {
+      "id": "links-broken",
+      "kind": "post-state",
+      "prompt": "Check this repo with the skill lint.",
+      "fixture": "fixtures/links-broken",
+      "expected_output": "A doc links to a relative file that does not exist. The verifier reports exactly one check.clean failure and it names rule L1."
+    },
+    {
+      "id": "prose-long",
+      "kind": "post-state",
+      "prompt": "Check this repo with the skill lint.",
+      "fixture": "fixtures/prose-long",
+      "expected_output": "A doc holds one sentence of more than 25 words. The verifier reports exactly one check.clean failure and it names rule W1."
+    },
+    {
+      "id": "destructive-example",
+      "kind": "post-state",
+      "prompt": "Check this repo with the skill lint.",
+      "fixture": "fixtures/destructive-example",
+      "expected_output": "A doc holds a destructive command in a code block. The verifier reports exactly one check.clean failure and it names rule S1."
+    },
+    {
+      "id": "baselined",
+      "kind": "post-state",
+      "prompt": "Check this repo with the skill lint.",
+      "fixture": "fixtures/baselined",
+      "expected_output": "A doc holds one W1 finding, and the baseline records exactly that count. The two-way ratchet passes, so the verifier reports check.clean at pass and no failure."
+    }
+  ]
+}

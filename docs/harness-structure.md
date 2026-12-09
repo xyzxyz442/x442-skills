@@ -8,15 +8,16 @@ read-only `verify-*.sh` checkers each skill already ships.
 This document is the **contract**; [harness/](../harness/README.md) is the implementation.
 
 - **All porting-checklist steps are done.** `harness/lib/` (three self-tested modules), the
-  `.gitignore` entries, `harness/README.md`, and **twelve** workspaces covering every shipped
-  skill: the project-setup and graph suites (`initial-project-workspace/`,
+  `.gitignore` entries, `harness/README.md`, and **fifteen** workspaces: fourteen cover every
+  shipped skill, the project-setup and graph suites (`initial-project-workspace/`,
   `setup-project-tooling-workspace/`, `setup-graph-hooks-workspace/`,
   `register-cross-repo-graph-workspace/`, `repair-graph-hooks-workspace/`), the handoff suite
   (`setup-handoff-workspace/`, `run-handoff-workspace/`, `delegate-handoff-workspace/`,
   `repair-handoff-workspace/`, `register-cross-repo-handoff-workspace/`),
-  `setup-delegate-agent-workspace/` (which also grades `register-delegate-agents` and
-  `run-delegate-agent`), and `release-announcement-workspace/`, the first workspace for a
-  productivity skill and the first text-output grader (step 9 below). A **thirteenth**
+  `setup-secret-guard-workspace/`, `setup-delegate-agent-workspace/` (which also grades
+  `register-delegate-agents` and `run-delegate-agent`), `check-skill-workspace/` (one fixture per planted rule, graded through
+  the read-only verifier), and `release-announcement-workspace/`, the first workspace for a
+  productivity skill and the first text-output grader (step 9 below). The **fifteenth**
   workspace, `agents-md-blocks-workspace/`, is the first that names an INVARIANT rather than
   a skill — see [Cross-skill workspaces](#cross-skill-workspaces). Every grader has been
   exercised against its fixtures — post-state fixtures score 1.00, the unwired pre-states and
@@ -508,7 +509,8 @@ Recorded so they are not inherited by accident:
 
 **Which of these this repo inherited:** none. The README status lists every on-disk workspace
 (gap 1 avoided); `outputs/`/`iterations/` trees are gitignored except the two committed benchmark iterations (gap 4 avoided);
-all twelve graders wrap a `verify-*.sh` (gap 5 avoided). The benchmark gap (3) does not apply:
+the thirteen graders that have a verifier wrap a `verify-*.sh` (gap 5 avoided). `release-announcement` and
+`agents-md-blocks` ship no verifier to wrap. The benchmark gap (3) does not apply:
 the only iterations this repo commits are the two deterministic `setup-graph-hooks` and
 `setup-project-tooling` A/B runs, which report the cases they actually ran — there is no
 misleading 100% to inherit. Gap 2 (a verifier

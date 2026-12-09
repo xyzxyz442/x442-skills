@@ -1,0 +1,351 @@
+{
+  "prefix": "x442-",
+  "description_max": 600,
+  "include": [
+    "skills/**/*.md",
+    "docs/**/*.md",
+    "AGENTS.md",
+    "CONTEXT.md",
+    "README.md",
+    "CLAUDE.md",
+    "ANTIGRAVITY.md",
+    "GEMINI.md",
+    ".github/copilot-instructions.md"
+  ],
+  "exclude": [
+    "**/assets/**",
+    "**/fixtures/**",
+    "!skills/engineering/initial-project/assets/governance/**"
+  ],
+  "baseline": {
+    "AGENTS.md": {
+      "W1": 28
+    },
+    "CONTEXT.md": {
+      "W1": 30
+    },
+    "README.md": {
+      "W1": 7
+    },
+    "docs/adr/0001-handoff-plan-execution-integration.md": {
+      "W1": 10
+    },
+    "docs/adr/0002-board-of-record-is-a-git-repo.md": {
+      "W1": 9
+    },
+    "docs/adr/0003-schema-versioning-and-migration.md": {
+      "W1": 10
+    },
+    "docs/adr/0004-two-edge-types.md": {
+      "W1": 5
+    },
+    "docs/adr/0005-sensitivity-is-a-handling-flag.md": {
+      "W1": 12
+    },
+    "docs/adr/0006-config-keys-name-from-their-own-layer.md": {
+      "W1": 8
+    },
+    "docs/adr/0007-recognise-every-upstream-embedding-provider-drive-only-what-we-manage.md": {
+      "W1": 9
+    },
+    "docs/adr/0008-one-credential-engine-resolved-through-a-cascade.md": {
+      "W1": 28
+    },
+    "docs/adr/0009-a-backstop-that-only-asks.md": {
+      "W1": 12
+    },
+    "docs/adr/0010-a-repo-finds-its-board-locally.md": {
+      "W1": 8
+    },
+    "docs/adr/0011-boards-have-no-roles-and-trackers-attach-per-board.md": {
+      "W1": 10
+    },
+    "docs/adr/0012-context-returns-after-compaction-and-ruled-out-is-not-schema.md": {
+      "W1": 7
+    },
+    "docs/adr/0013-a-tracker-publishes-to-a-public-repository-only-by-double-opt-in.md": {
+      "W1": 1
+    },
+    "docs/adr/0014-a-bundle-projects-as-native-sub-issues-and-the-adapter-owns-the-identifier-gap.md": {
+      "W1": 13
+    },
+    "docs/adr/0015-the-review-gate-is-about-evidence-not-identity.md": {
+      "W1": 20
+    },
+    "docs/adr/0016-a-reviewer-is-a-pointer-not-a-gate.md": {
+      "W1": 21
+    },
+    "docs/adr/0017-a-tracker-attaches-per-repository-and-one-board-mirrors-into-it.md": {
+      "W1": 7
+    },
+    "docs/adr/0018-a-trust-boundary-is-its-remote-owner-and-a-child-board-narrows-it.md": {
+      "W1": 12
+    },
+    "docs/adr/0019-a-lease-commit-touches-only-its-group-and-a-lost-race-retries.md": {
+      "W1": 10
+    },
+    "docs/adr/0020-trackers-are-declared-by-group-rule-and-a-complete-projection-stays-private.md": {
+      "W1": 8
+    },
+    "docs/adr/0021-a-dependency-across-groups-names-its-group.md": {
+      "W1": 6
+    },
+    "docs/adr/0022-the-team-board-is-the-one-setup-finds-and-a-developers-own-board-is-reached-by-name.md": {
+      "W1": 5
+    },
+    "docs/adr/0023-who-does-the-work-is-told-through-the-tracker-and-the-board-names-only-the-reviewer.md": {
+      "W1": 5
+    },
+    "docs/adr/0024-vs-code-runs-the-claude-format-hooks-when-a-repo-wires-claude.md": {
+      "W1": 5
+    },
+    "docs/adr/0025-a-cluster-api-read-is-routed-by-command-not-path.md": {
+      "W1": 7
+    },
+    "docs/adr/0026-the-secret-guard-closes-honest-shapes-and-free-fail-closed-gaps.md": {
+      "W1": 7
+    },
+    "docs/adr/0027-release-honours-the-lease-claim-honours.md": {
+      "W1": 10
+    },
+    "docs/adr/0028-shipped-tooling-deletes-only-a-named-file-it-created.md": {
+      "W1": 5
+    },
+    "docs/adr/0029-a-bundle-closes-itself-once-every-child-is-verified.md": {
+      "W1": 4
+    },
+    "docs/adr/0030-each-language-owns-its-code-tools-and-their-pins.md": {
+      "W1": 6
+    },
+    "docs/adr/0031-an-approval-is-signed-by-a-hardware-key-and-gates-nothing.md": {
+      "W1": 9
+    },
+    "docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md": {
+      "W1": 7
+    },
+    "docs/adr/0033-the-secret-guard-hook-timeout-covers-a-stalled-machine.md": {
+      "W1": 5
+    },
+    "docs/cross-repo-handoff-usage-record.md": {
+      "W1": 19
+    },
+    "docs/execution-approaches-comparison.md": {
+      "E1": 30,
+      "W1": 8
+    },
+    "docs/graph-tools-during-development.md": {
+      "W1": 48
+    },
+    "docs/harness-structure.md": {
+      "W1": 46
+    },
+    "docs/plan-execution-tradeoffs.md": {
+      "W1": 8
+    },
+    "docs/plans/handoff-board-sharing.md": {
+      "W1": 3
+    },
+    "docs/research/2026-12-03-sdlc-skills-comparison-v1.md": {
+      "W1": 16
+    },
+    "docs/research/2026-12-03-sdlc-skills-comparison.md": {
+      "W1": 50
+    },
+    "docs/standalone-rule.md": {
+      "W1": 7
+    },
+    "docs/superpowers/plans/2026-08-21-handoff-config-scopes.md": {
+      "S1": 1,
+      "W1": 6
+    },
+    "docs/superpowers/plans/2026-08-21-handoff-offline-delegation.md": {
+      "S1": 1,
+      "W1": 10
+    },
+    "docs/superpowers/plans/2026-08-21-handoff-plan-execution-integration.md": {
+      "W1": 23
+    },
+    "docs/superpowers/plans/2026-09-21-per-repo-trackers.md": {
+      "W1": 11
+    },
+    "docs/superpowers/plans/2026-09-29-team-scale-boards.md": {
+      "W1": 7
+    },
+    "docs/superpowers/plans/2026-10-02-vscode-claude-hooks.md": {
+      "W1": 8
+    },
+    "docs/superpowers/plans/2026-12-01-native-language-tooling.md": {
+      "W1": 14
+    },
+    "docs/superpowers/plans/2026-12-06-signed-approvals.md": {
+      "W1": 1
+    },
+    "docs/superpowers/plans/2026-12-07-approval-advice-hook.md": {
+      "W1": 8
+    },
+    "docs/superpowers/plans/2026-12-08-antigravity-tool.md": {
+      "W1": 15
+    },
+    "docs/superpowers/plans/2026-12-08-governance-check-skill.md": {
+      "L3": 2,
+      "W1": 10
+    },
+    "docs/superpowers/specs/2026-08-20-payload-versioning-and-repair-handoff-design.md": {
+      "W1": 8
+    },
+    "docs/superpowers/specs/2026-08-21-handoff-config-scopes-design.md": {
+      "W1": 18,
+      "W2": 1
+    },
+    "docs/superpowers/specs/2026-08-21-handoff-offline-delegation-design.md": {
+      "W1": 25
+    },
+    "docs/superpowers/specs/2026-09-21-per-repo-trackers-design.md": {
+      "W1": 15
+    },
+    "docs/superpowers/specs/2026-09-29-team-scale-boards-design.md": {
+      "W1": 8
+    },
+    "docs/superpowers/specs/2026-12-01-native-language-tooling-design.md": {
+      "W1": 9
+    },
+    "docs/superpowers/specs/2026-12-07-approval-advice-hook-design.md": {
+      "W1": 6
+    },
+    "docs/superpowers/specs/2026-12-08-antigravity-tool-design.md": {
+      "W1": 16
+    },
+    "docs/superpowers/specs/2026-12-08-governance-check-skill-design.md": {
+      "L3": 1,
+      "W2": 1
+    },
+    "docs/usage/README.md": {
+      "W1": 4
+    },
+    "docs/usage/best-practices.md": {
+      "S1": 1
+    },
+    "docs/usage/daily-prompts.md": {
+      "W1": 2,
+      "W2": 1
+    },
+    "docs/usage/delegate.md": {
+      "W1": 23
+    },
+    "docs/usage/graph-hooks.md": {
+      "W1": 2
+    },
+    "docs/usage/handoff-team-and-personal-boards.md": {
+      "W1": 1
+    },
+    "docs/usage/handoff.md": {
+      "W1": 52
+    },
+    "docs/usage/onboarding-existing-developer.md": {
+      "W1": 2
+    },
+    "docs/usage/onboarding-new-developer.md": {
+      "W1": 4
+    },
+    "docs/usage/onboarding-project.md": {
+      "W1": 2
+    },
+    "docs/usage/platforms.md": {
+      "W1": 2
+    },
+    "docs/usage/secret-guard.md": {
+      "W1": 16
+    },
+    "skills/README.md": {
+      "W1": 3
+    },
+    "skills/engineering/delegate-handoff/SKILL.md": {
+      "W1": 48
+    },
+    "skills/engineering/initial-project/SKILL.md": {
+      "W1": 9
+    },
+    "skills/engineering/initial-project/references/commit-guidelines.md": {
+      "W1": 1
+    },
+    "skills/engineering/register-cross-repo-graph/SKILL.md": {
+      "W1": 15
+    },
+    "skills/engineering/register-cross-repo-handoff/SKILL.md": {
+      "W1": 40
+    },
+    "skills/engineering/repair-graph-hooks/SKILL.md": {
+      "W1": 26
+    },
+    "skills/engineering/repair-handoff/SKILL.md": {
+      "W1": 36
+    },
+    "skills/engineering/run-handoff/SKILL.md": {
+      "F4": 1,
+      "W1": 84
+    },
+    "skills/engineering/setup-graph-hooks/SKILL.md": {
+      "W1": 41,
+      "W2": 1
+    },
+    "skills/engineering/setup-handoff/SKILL.md": {
+      "F4": 1,
+      "W1": 1
+    },
+    "skills/engineering/setup-handoff/scripts/payload/README.md": {
+      "W1": 73
+    },
+    "skills/engineering/setup-project-tooling/SKILL.md": {
+      "F4": 1,
+      "W1": 46
+    },
+    "skills/engineering/setup-project-tooling/references/go.md": {
+      "W1": 1
+    },
+    "skills/engineering/setup-project-tooling/references/migrate-commitizen.md": {
+      "W1": 6
+    },
+    "skills/engineering/setup-project-tooling/references/migrate-python-to-uv.md": {
+      "W1": 7
+    },
+    "skills/engineering/setup-project-tooling/references/node.md": {
+      "W1": 5
+    },
+    "skills/engineering/setup-project-tooling/references/python.md": {
+      "W1": 4
+    },
+    "skills/engineering/setup-project-tooling/references/rust.md": {
+      "W1": 2
+    },
+    "skills/engineering/setup-project-tooling/references/unity.md": {
+      "W1": 23
+    },
+    "skills/engineering/setup-secret-guard/SKILL.md": {
+      "W1": 14
+    },
+    "skills/personal/README.md": {
+      "W1": 1
+    },
+    "skills/personal/register-delegate-agents/SKILL.md": {
+      "W1": 10
+    },
+    "skills/personal/run-delegate-agent/SKILL.md": {
+      "W1": 12
+    },
+    "skills/personal/setup-delegate-agent/SKILL.md": {
+      "W1": 13
+    },
+    "skills/personal/setup-delegate-agent/references/backend-shims.md": {
+      "W1": 3
+    },
+    "skills/personal/setup-delegate-agent/scripts/payload/adapters/README.md": {
+      "W1": 3
+    },
+    "skills/productivity/README.md": {
+      "W1": 1
+    },
+    "skills/productivity/release-announcement/SKILL.md": {
+      "W1": 8
+    }
+  }
+}
