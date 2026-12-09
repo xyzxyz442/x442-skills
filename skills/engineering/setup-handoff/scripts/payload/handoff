@@ -473,7 +473,9 @@ today() { date '+%Y-%m-%d'; }
 # Raw session id — the SAME value the tool puts in its hook payload's session_id.
 # hooks.sh matches session= against that payload, so this MUST be the raw id, not
 # the human-readable owner string. Empty when no tool exposes one (advisory mode).
-session_id() { printf '%s' "${HANDOFF_SESSION_ID:-${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}}"; }
+# Antigravity exports the conversation's id to the agent's shell (ADR 0032), the same id its hook
+# payload carries as conversationId, so a claim made there is matched by the stop nag and the gate.
+session_id() { printf '%s' "${HANDOFF_SESSION_ID:-${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-${ANTIGRAVITY_CONVERSATION_ID:-}}}}"; }
 
 # Human-readable claimant, for display and the Activity log.
 whoami_id() {
