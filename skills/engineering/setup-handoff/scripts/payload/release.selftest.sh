@@ -355,6 +355,22 @@ chk "the first stop with a held lease continues the agent" "continue" \
   "$(ag_stop xs-other | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
 chk "the second stop in that conversation is let through" "" "$(ag_stop xs-other)"
 chk "a session holding nothing is never nagged" "" "$(ag_stop xs-nobody)"
+# Only agy's own top-level continuationActive counts, not the same text nested in the payload.
+AG_TMP2="$XS/.ag-tmp2"
+mkdir -p "$AG_TMP2"
+AG_OUT="$(printf '{"conversationId":"xs-other","hookEventName":"Stop","continuationActive":false,"meta":{"continuationActive":true}}' \
+  | TMPDIR="$AG_TMP2" HANDOFF_GROUP=beta bash "$XS/scripts/hooks.sh" --kind stop --tool antigravity 2> /dev/null)"
+case "$AG_OUT" in *'"continue"'*) AG_OUT=continue ;; *) AG_OUT=quiet ;; esac
+chk "a nested continuationActive does not silence the nag" "continue" "$AG_OUT"
+# The marker lives in a temp dir that can be shared (/tmp), so a link planted at its name must
+# never be written through, dangling or not.
+AG_TMP3="$XS/.ag-tmp3"
+mkdir -p "$AG_TMP3"
+ln -s "$XS/.ag-planted" "$AG_TMP3/handoff-stop-nag-xs-other"
+printf '{"conversationId":"xs-other","hookEventName":"Stop","continuationActive":false}' \
+  | TMPDIR="$AG_TMP3" HANDOFF_GROUP=beta bash "$XS/scripts/hooks.sh" --kind stop --tool antigravity > /dev/null 2>&1
+chk "the stop marker never writes through a planted link" "no" \
+  "$([ -e "$XS/.ag-planted" ] && echo yes || echo no)"
 chk "the session start banner rides in injectSteps" "yes" \
   "$(printf '{"conversationId":"xs-sess","hookEventName":"SessionStart"}' \
     | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind sessionstart --tool antigravity 2> /dev/null \
