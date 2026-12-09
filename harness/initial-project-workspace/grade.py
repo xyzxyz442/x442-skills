@@ -76,9 +76,12 @@ def _grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
         exps.append(gc.finding(findings, "governance.stamp", "warn"))
     # tool.any_wired and copilot.vscode.present fire only when something is MISSING, so there is no
     # id to assert at pass -- their absence is the assertion. The two cases that EXPECT a
-    # governance warning skip it.
-    if eval_id not in ("old-section", "stale-stamp"):
-        exps.append(gc.no_findings_at(findings, "warn"))
+    # governance warning ignore that one id, so any other warning still fails them.
+    expected_warn = {
+        "old-section": {"governance.old_section"},
+        "stale-stamp": {"governance.stamp"},
+    }.get(eval_id or "", set())
+    exps.append(gc.no_findings_at(findings, "warn", ignore=expected_warn))
     if eval_id == "nest-new":
         # Fresh app, no AI config: the skill creates AGENTS.md and wires Claude to it.
         exps.append(gc.contains(target, "CLAUDE.md", "@AGENTS.md"))

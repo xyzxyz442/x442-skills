@@ -159,5 +159,76 @@ chk "splice-governance-block.py --selftest passes" "0" "$(
   echo $?
 )"
 
+# --- 10. a symlink in the way is refused before any write (exit 2)
+ELSEWHERE="$SCRATCH/elsewhere"
+mkdir -p "$ELSEWHERE"
+R="$(new_repo)"
+mkdir -p "$R/.agents"
+ln -s "$ELSEWHERE" "$R/.agents/governance"
+"$INSTALL" "$R" > /dev/null 2>&1
+chk "a symlinked .agents/governance folder: exit 2" "2" "$?"
+chk "a symlinked .agents/governance folder: nothing written through it" "0" "$(find "$ELSEWHERE" -type f | wc -l | tr -d ' ')"
+chk "a symlinked .agents/governance folder: no AGENTS.md written" "no" "$([ -e "$R/AGENTS.md" ] && echo yes || echo no)"
+
+R="$(new_repo)"
+mkdir -p "$R/.agents/governance"
+ln -s "$ELSEWHERE/target.md" "$R/.agents/governance/writing-rules.md"
+"$INSTALL" "$R" > /dev/null 2>&1
+chk "a symlinked destination file: exit 2" "2" "$?"
+chk "a symlinked destination file: nothing written through it" "no" "$([ -e "$ELSEWHERE/target.md" ] && echo yes || echo no)"
+
+R="$(new_repo)"
+mkdir -p "$R/.agents/governance"
+ln -s "$ELSEWHERE/principles" "$R/.agents/governance/principles"
+"$INSTALL" "$R" > /dev/null 2>&1
+chk "a symlinked principles folder: exit 2" "2" "$?"
+
+R="$(new_repo)"
+printf '# Real\n' > "$ELSEWHERE/real-agents.md"
+ln -s "$ELSEWHERE/real-agents.md" "$R/AGENTS.md"
+"$INSTALL" "$R" --dry-run > /dev/null 2>&1
+chk "a symlinked AGENTS.md: exit 2, even on a dry run" "2" "$?"
+chk "a symlinked AGENTS.md: the target file is unchanged" "# Real" "$(cat "$ELSEWHERE/real-agents.md")"
+
+# --- 11. --help prints the comment block only
+HELP="$("$INSTALL" --help 2>&1)"
+chk "--help: exit 0" "0" "$(
+  "$INSTALL" --help > /dev/null 2>&1
+  echo $?
+)"
+chk "--help: no shell code in the output" "0" "$(printf '%s\n' "$HELP" | grep -c 'set -uo pipefail')"
+chk "--help: the usage line is printed" "1" "$(printf '%s\n' "$HELP" | grep -c 'install-governance.sh TARGET_REPO')"
+chk "--help: the exit code table is printed" "1" "$(printf '%s\n' "$HELP" | grep -c 'Exit codes')"
+
+# --- 12. the verifier compares bytes and words a malformed marker honestly
+VERIFY="$HERE/verify-initial-project.sh"
+# vmsg DIR ID : the --json messages (joined) of the findings with that ID, or "none".
+vmsg() {
+  bash "$VERIFY" "$1" --json 2> /dev/null | python3 -I -c '
+import json, sys
+try:
+    got = [f["level"] + ":" + f["message"] for f in json.load(sys.stdin)["findings"] if f["id"] == sys.argv[1]]
+    print(" | ".join(got) if got else "none")
+except Exception:
+    print("none")
+' "$2"
+}
+R="$(new_repo)"
+"$INSTALL" "$R" > /dev/null 2>&1
+DRIFT_CLEAN="$(vmsg "$R" governance.drift)"
+chk "verify: a fresh install reports no file drift" "pass:the governance block matches the shipped agents-block.md" "$DRIFT_CLEAN"
+printf 'a local edit\n' >> "$R/.agents/governance/writing-rules.md"
+DRIFT_FILE="$(vmsg "$R" governance.drift)"
+chk "verify: an edited governance file is a governance.drift warn naming it" "1" "$(printf '%s\n' "$DRIFT_FILE" | grep -c 'warn:.*writing-rules.md')"
+chk "verify: an edited file is not a governance.files failure" "pass:every governance file exists under .agents/governance/" "$(vmsg "$R" governance.files)"
+mv "$R/.agents/governance/principles/prove-it-works.md" "$R/.agents/governance/prove-it-works.off"
+chk "verify: a missing governance file stays a governance.files failure" "1" "$(vmsg "$R" governance.files | grep -c '^fail:')"
+
+R="$(new_repo)"
+"$INSTALL" "$R" > /dev/null 2>&1
+printf '<!-- governance:begin x -->\n' >> "$R/AGENTS.md"
+MARK_MSG="$(vmsg "$R" governance.block)"
+chk "verify: a malformed marker tells the user to fix it by hand" "1" "$(printf '%s\n' "$MARK_MSG" | grep -c 'fix the markers by hand')"
+
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -41,6 +41,10 @@ def splice(existing: str, block: str) -> str:
         raise ValueError(
             f"malformed managed block in AGENTS.md ({n_begin} begin / {n_end} end markers) — fix by hand"
         )
+    if n_begin == 1 and existing.index(END) < existing.index(BEGIN):
+        raise ValueError(
+            "malformed managed block in AGENTS.md (the end marker comes before the begin marker) — fix by hand"
+        )
     if n_begin == 0:
         sep = (
             ""
@@ -149,6 +153,7 @@ def _selftest() -> int:
         BEGIN + " -->\n",
         END + "\n",
         BEGIN + " -->\n" + BEGIN + " -->\n" + END + END,
+        "# A\n\n" + END + "\ntext\n" + BEGIN + " -->\n",
     ):
         try:
             splice(bad, blk)

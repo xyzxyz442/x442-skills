@@ -99,19 +99,27 @@ if [ -f AGENTS.md ]; then
   if [ "$NB" -eq 1 ] && [ "$NE" -eq 1 ]; then
     ok governance.block "AGENTS.md has exactly one governance block"
   else
-    bad governance.block "AGENTS.md has $NB governance:begin and $NE governance:end markers (expected exactly one pair) — re-run initial-project"
+    bad governance.block "AGENTS.md has $NB governance:begin and $NE governance:end markers (expected exactly one pair) — fix the markers by hand (one '<!-- governance:begin ... -->' line before one '<!-- governance:end -->' line), then re-run initial-project"
   fi
   if [ -f "$PAYLOAD/agents-block.md" ] && [ -f "$STAMP_FILE" ]; then
     MISSING=""
+    DRIFTED=""
     FILE_LIST="$(cd "$PAYLOAD" && find . -type f ! -path ./agents-block.md | LC_ALL=C sort)"
     while IFS= read -r rel; do
       [ -n "$rel" ] || continue
       rel="${rel#./}"
-      [ -f ".agents/governance/$rel" ] || MISSING="$MISSING $rel"
+      if [ ! -f ".agents/governance/$rel" ]; then
+        MISSING="$MISSING $rel"
+      elif ! cmp -s "$PAYLOAD/$rel" ".agents/governance/$rel"; then
+        DRIFTED="$DRIFTED $rel"
+      fi
     done << EOF_FILES
 $FILE_LIST
 EOF_FILES
     if [ -z "$MISSING" ]; then ok governance.files "every governance file exists under .agents/governance/"; else bad governance.files "missing under .agents/governance/:$MISSING — re-run initial-project"; fi
+    if [ -n "$DRIFTED" ]; then
+      warn governance.drift "differs from the shipped payload under .agents/governance/:$DRIFTED — re-run initial-project to restore"
+    fi
     if [ "$NB" -eq 1 ] && [ "$NE" -eq 1 ]; then
       PAY_STAMP="$(tr -d '\n' < "$STAMP_FILE")"
       DIR_STAMP=""

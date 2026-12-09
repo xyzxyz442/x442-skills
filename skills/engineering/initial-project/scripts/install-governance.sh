@@ -8,8 +8,9 @@
 # splices assets/governance/agents-block.md into TARGET_REPO/AGENTS.md, creating the file when it
 # is missing. Idempotent: a second run writes nothing.
 #
-# Exit codes: 0 done, 1 failure, 2 usage error or TARGET_REPO is not a git work tree, 3 AGENTS.md
-# has an unmarked "## Coding guidelines" section and --replace-old-section was not given.
+# Exit codes: 0 done, 1 failure, 2 usage error, TARGET_REPO is not a git work tree, or a symlink
+# stands where the installer would write (.agents/governance, a file in it, or AGENTS.md), 3
+# AGENTS.md has an unmarked "## Coding guidelines" section and --replace-old-section was not given.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,7 +26,7 @@ for arg in "$@"; do
     --dry-run) DRY=1 ;;
     --replace-old-section) REPLACE=1 ;;
     -h | --help)
-      sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      awk 'NR > 1 { if (/^#/) print; else exit }' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*)
@@ -61,6 +62,25 @@ done
 
 DEST="$TARGET/.agents/governance"
 AGENTS="$TARGET/AGENTS.md"
+rel_list="$(cd "$PAYLOAD" && find . -type f ! -path ./agents-block.md | LC_ALL=C sort)"
+
+# A symlink where the installer writes would send the write somewhere else. Refuse before any write.
+refuse_symlink() { # PATH
+  if [ -L "$1" ]; then
+    echo "install-governance: $1 is a symlink — replace it with a real file or folder first" >&2
+    exit 2
+  fi
+}
+refuse_symlink "$DEST"
+refuse_symlink "$DEST/principles"
+refuse_symlink "$DEST/.version"
+refuse_symlink "$AGENTS"
+while IFS= read -r rel; do
+  [ -n "$rel" ] || continue
+  refuse_symlink "$DEST/${rel#./}"
+done << EOF_LIST
+$rel_list
+EOF_LIST
 
 # An old unmarked "## Coding guidelines" section stops the install before any file is written,
 # unless --replace-old-section was given. A refusal leaves the target untouched.
@@ -84,7 +104,6 @@ put() {
 }
 
 rc=0
-rel_list="$(cd "$PAYLOAD" && find . -type f ! -path ./agents-block.md | LC_ALL=C sort)"
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   rel="${rel#./}"
