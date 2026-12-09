@@ -34,7 +34,7 @@ cp "$HERE/../setup-handoff.sh" "$ASSETS/mirror-workflow.yml" "$SRC/lint/"
 # ONE session id per run, pinned here so the suite never inherits the developer's.
 #
 # Lease ownership is proven by `session_id()`, which falls back to the AMBIENT CLAUDE_SESSION_ID /
-# CLAUDE_CODE_SESSION_ID and is EMPTY when nothing exposes one. `lease_is_mine` answers no on an
+# CLAUDE_CODE_SESSION_ID / ANTIGRAVITY_CONVERSATION_ID and is EMPTY when nothing exposes one. `lease_is_mine` answers no on an
 # empty session by design, so every ownership-gated command — `checkpoint`, `move`, the bundle
 # export pre-flight — behaves differently depending on whether the suite happens to be run from
 # inside an agent session. A developer machine exposes one and the assertions pass; CI exposes none
@@ -2438,7 +2438,7 @@ printf '\nan ownership refusal with no session id says why, not just no\n'
 # unreachable without undoing that here.
 AVR="$(mkboard)"
 avh() { (cd "$AVR" && env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID \
-  ./.agents/handoff/handoff "$@") 2>&1; }
+  -u ANTIGRAVITY_CONVERSATION_ID ./.agents/handoff/handoff "$@") 2>&1; }
 avh new av-work --title "Advisory" > /dev/null
 avh claim av-work "working" > /dev/null
 AV_OUT="$(avh checkpoint av-work "progress")"
@@ -2455,6 +2455,22 @@ hb "$AVR" new av-held --title "Held" > /dev/null
 hb "$AVR" claim av-held "mine" > /dev/null
 chk "a foreign-lease refusal carries no advisory hint when a session id is set" "0" \
   "$( (cd "$AVR" && HANDOFF_SESSION_ID="av-other-$$" ./.agents/handoff/handoff checkpoint av-held "x" 2>&1) | grep -c 'No session id is exposed')"
+
+printf '\na claim from an Antigravity shell records its conversationId\n'
+# agy exports the conversation's id to the agent's shell as ANTIGRAVITY_CONVERSATION_ID (live probe,
+# agy 1.5.25, 2026-12-09). The stop hook and the edit gate match a lease by the payload's
+# conversationId, so a claim that recorded no session was invisible to both.
+AGC="$(mkboard)"
+hb "$AGC" new agc-work --title "Antigravity claim" > /dev/null
+(cd "$AGC" && env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID \
+  ANTIGRAVITY_CONVERSATION_ID=agc-conv-1 ./.agents/handoff/handoff claim agc-work "from agy" > /dev/null 2>&1)
+chk "the lease records the Antigravity conversationId" "agc-conv-1" \
+  "$(sed -n 's/^session=//p' "$AGC/.agents/handoff/.locks/agc-work-handoff/owner" 2> /dev/null)"
+hb "$AGC" new agc-pin --title "Explicit session wins" > /dev/null
+(cd "$AGC" && HANDOFF_SESSION_ID=agc-pinned ANTIGRAVITY_CONVERSATION_ID=agc-conv-2 \
+  ./.agents/handoff/handoff claim agc-pin "pinned" > /dev/null 2>&1)
+chk "HANDOFF_SESSION_ID still wins over the Antigravity id" "agc-pinned" \
+  "$(sed -n 's/^session=//p' "$AGC/.agents/handoff/.locks/agc-pin-handoff/owner" 2> /dev/null)"
 
 printf '\nignore-rule appends never glue onto an unterminated last line (review fix)\n'
 GL="$(mkboard)"
