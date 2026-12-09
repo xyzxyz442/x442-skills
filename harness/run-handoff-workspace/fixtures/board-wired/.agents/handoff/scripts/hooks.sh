@@ -366,7 +366,7 @@ lock_live() { [ -d "$LOCKS/$1" ] && [ "$(date +%s)" -lt "$(lock_expires "$1")" ]
 is_archived() { [ -f "$(arch_file "$1")" ]; }
 
 # --- payload field extraction: python3 first (repo standard), sed fallback ------------
-py_field() { # $1 = session|path|paths|source|tool|parses
+py_field() { # $1 = session|path|paths|source|tool|parses|continuation
   printf '%s' "$PAYLOAD" | python3 -I -c '
 import json, os, re, sys
 try:
@@ -383,6 +383,8 @@ elif w == "session":
     print(d.get("session_id") or d.get("sessionId") or d.get("conversationId") or "")
 elif w == "source":
     print(d.get("source") or "")
+elif w == "continuation":  # 0, not empty, when it parsed: field() must not fall back to sed
+    print("1" if isinstance(d, dict) and d.get("continuationActive") is True else "0")
 else:
     tc = d.get("toolCall") if isinstance(d.get("toolCall"), dict) else {}
     ti = d.get("tool_input") or d.get("toolArgs") or tc.get("args") or {}
@@ -423,8 +425,9 @@ else:
     print("\n".join(out) if w == "paths" else (out[0] if out else ""))
 ' "$1" 2> /dev/null
 }
-sed_field() { # $1 = session|path|source|tool  (best-effort, no python3)
+sed_field() { # $1 = session|path|source|tool|continuation  (best-effort, no python3)
   case "$1" in
+    continuation) case "$PAYLOAD" in *'"continuationActive":true'* | *'"continuationActive": true'*) echo 1 ;; *) echo 0 ;; esac ;;
     tool) printf '%s' "$PAYLOAD" | sed -n 's/.*"tool_\{0,1\}[nN]ame"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
     source) printf '%s' "$PAYLOAD" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
     session) printf '%s' "$PAYLOAD" | sed -n -e 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' -e 's/.*"conversationId"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
@@ -991,11 +994,13 @@ EOF
     # agy's own continuationActive, or a marker this hook leaves, lets every later stop through,
     # so the nag cannot loop even when a release fails. The marker is never deleted here.
     if [ "$TOOL" = antigravity ]; then
-      case "$PAYLOAD" in *'"continuationActive":true'* | *'"continuationActive": true'*) exit 0 ;; esac
+      [ "$(field continuation)" = 1 ] && exit 0
       case "$session" in "" | */* | *..*) exit 0 ;; esac
       marker="${TMPDIR:-/tmp}/handoff-stop-nag-$session"
-      [ -e "$marker" ] && exit 0
-      : > "$marker" 2> /dev/null || exit 0
+      # The temp dir can be a shared /tmp: a link planted at the marker's name, dangling or not,
+      # is never written through. noclobber creates with O_EXCL, which refuses any existing name.
+      { [ -e "$marker" ] || [ -L "$marker" ]; } && exit 0
+      (set -C && : > "$marker") 2> /dev/null || exit 0
     fi
     _emit stop "⚠️  You still hold handoff lease(s): ${held}
 Release so others are not blocked: ${hd}/handoff release <id> --status open|blocked|done"

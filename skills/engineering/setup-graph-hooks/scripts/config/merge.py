@@ -296,6 +296,12 @@ def _selftest() -> int:
         assert (
             open(a).read() == before_bytes
         ), "a re-run must leave the file byte-identical"
+        # agy skips a named hook set to enabled false. That switch is the user's: a re-run keeps it.
+        d = json.load(open(a))
+        d["graph-hooks"]["enabled"] = False
+        _write(a, d)
+        after = _merge_into(a, "antigravity", "antigravity", entry="graph-hooks")
+        assert after["graph-hooks"].get("enabled") is False, "enabled kept"
 
         # --- 7. An unparseable target is refused, never overwritten -------------------------
         bad = os.path.join(tmp, "broken.json")
@@ -309,6 +315,18 @@ def _selftest() -> int:
         assert (
             r.returncode == 2 and open(bad).read() == "{not json"
         ), "hand-broken JSON is left alone"
+        # So is JSON that is not an object: replacing it would drop whatever the user put there.
+        lst = os.path.join(tmp, "list.json")
+        open(lst, "w").write("[]")
+        r = subprocess.run(
+            [sys.executable, __file__, "--file", lst, "--entry", "graph-hooks"],
+            input=_render("antigravity", "antigravity"),
+            capture_output=True,
+            text=True,
+        )
+        assert (
+            r.returncode == 2 and open(lst).read() == "[]"
+        ), "a non-object file is left alone"
 
     # --- 8. The predicate itself: ours is always ours, nobody else's ever is ----------------
     for mine in [
@@ -400,13 +418,21 @@ def main() -> int:
         try:
             with open(args.file) as f:
                 loaded = json.load(f)
-            target = loaded if isinstance(loaded, dict) else {}
         except Exception:  # noqa: BLE001
             print(
                 f"merge: existing {args.file} is not valid JSON — left untouched",
                 file=sys.stderr,
             )
             return 2
+        # Valid JSON that is not an object holds something the user wrote; replacing it with {}
+        # would drop that unseen. Refused the same way.
+        if not isinstance(loaded, dict):
+            print(
+                f"merge: existing {args.file} is not a JSON object — left untouched",
+                file=sys.stderr,
+            )
+            return 2
+        target = loaded
 
     if args.entry:
         if args.entry not in rendered:
@@ -414,7 +440,12 @@ def main() -> int:
                 f"merge: rendered config has no {args.entry!r} entry", file=sys.stderr
             )
             return 1
-        target[args.entry] = rendered[args.entry]
+        ours = rendered[args.entry]
+        # agy skips a named hook whose enabled is false. That switch is the user's: keep it.
+        old = target.get(args.entry)
+        if isinstance(ours, dict) and isinstance(old, dict) and "enabled" in old:
+            ours = {**ours, "enabled": old["enabled"]}
+        target[args.entry] = ours
         rendered = {}
     for k, v in rendered.items():
         if (

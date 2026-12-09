@@ -91,9 +91,10 @@ Sources: [Claude Code hooks](https://code.claude.com/docs/en/hooks.md),
 **Antigravity uses named hooks.** `.agents/hooks.json` is an object of named hooks; this skill owns
 the one named `graph-hooks` and carries every other key through, including setup-handoff's
 `handoff` entry and any of your own. The hook runs with `.agents/` as its working directory, so each
-command starts with `cd ..`. The shell steer matches `run_command`, the read steer matches
-`read_file|view_file`. The pre-tool event has no context channel, so advice there is dropped and
-only a deny is shown; the session context arrives through `injectSteps`. The contract was checked
+command starts with `cd ..`. The shell steer matches `run_command`. The pre-tool event has no
+context channel, so advice there is dropped and only a deny is shown. For that reason there is no
+read steer on Antigravity, because the read nudge is advice only. The session context arrives
+through `injectSteps`. The contract was checked
 against `agy` 1.4.7 (its embedded hooks reference and a live run, 2026-12-08). The live run did not reach every part of it; [ADR 0032](../../../docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md) lists
 the gaps (`ask` with nobody to answer, `injectSteps` reaching the model, the `edit_file` argument
 names, `conversationId` in the agent's shell). An
