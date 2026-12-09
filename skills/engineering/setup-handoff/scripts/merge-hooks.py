@@ -63,11 +63,16 @@ def is_managed(command: str) -> bool:
 def load(path: Path) -> dict:
     if path.is_file():
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             raise SystemExit(
                 f"merge-hooks: {path} is not valid JSON; refusing to overwrite"
             )
+        if not isinstance(data, dict):
+            raise SystemExit(
+                f"merge-hooks: {path} is not a JSON object; refusing to overwrite"
+            )
+        return data
     return {}
 
 
@@ -422,6 +427,10 @@ def wire_antigravity(path: Path, hdpath: str, primary: bool) -> None:
         else:
             item = group(hdpath, "antigravity", kind, matcher)
         entry.setdefault(ev, []).append(item)
+    # agy skips a named hook whose enabled is false. That switch is the user's, so a re-run keeps it.
+    old = data.get(ANTIGRAVITY_ENTRY)
+    if isinstance(old, dict) and "enabled" in old:
+        entry["enabled"] = old["enabled"]
     data[ANTIGRAVITY_ENTRY] = entry
     dump(path, data)
 
@@ -879,6 +888,23 @@ def _selftest() -> int:
         assert (
             check(Path(tmp) / "none.json", ".agents/handoff", "antigravity", False) == 3
         )
+        # agy skips a named hook set to enabled false. That switch is the user's: a re-run keeps it.
+        d = json.loads(f.read_text())
+        d["handoff"]["enabled"] = False
+        f.write_text(json.dumps(d))
+        wire(f, ".agents/handoff", "antigravity", True)
+        assert (
+            json.loads(f.read_text())["handoff"].get("enabled") is False
+        ), "enabled kept"
+        # A file that parses but is not an object is refused like invalid JSON, never crashed on.
+        lst = Path(tmp) / "list.json"
+        lst.write_text("[]")
+        try:
+            wire(lst, ".agents/handoff", "antigravity", True)
+            refused = ""
+        except SystemExit as e:
+            refused = str(e)
+        assert "refusing to overwrite" in refused and lst.read_text() == "[]", refused
 
     print("merge-hooks selftest OK")
     return 0
