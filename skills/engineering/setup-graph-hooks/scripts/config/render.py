@@ -163,6 +163,8 @@ def antigravity(primary: bool) -> dict:
     # agy 1.4.7 (embedded hooks reference and a live probe, 2026-12-08): .agents/hooks.json is an
     # object of NAMED hooks; this skill owns the one named "graph-hooks". PreToolUse is grouped by
     # a regex on the tool name; SessionStart and Stop are flat handler lists. Timeouts in seconds.
+    # No read steer: agy's PreToolUse drops context, and the read nudge is context only, so it
+    # would cost a process on every read and never be seen. The shell steer can deny, so it stays.
     def handler(kind: str, timeout: int = 0) -> dict:
         h = {"type": "command", "command": AG_CD + cmd("antigravity", kind)}
         if timeout:
@@ -172,7 +174,6 @@ def antigravity(primary: bool) -> dict:
     entry: dict = {
         "PreToolUse": [
             {"matcher": "run_command", "hooks": [handler("pretool-shell", 6)]},
-            {"matcher": "read_file|view_file", "hooks": [handler("pretool-read")]},
         ],
         "SessionStart": [handler("sessionstart", 10)],
     }
@@ -233,8 +234,12 @@ def _selftest() -> int:
         ), f"{tool} not primary must emit no endturn hook anywhere ({ev} is not the only way in)"
 
         # Every wired tool keeps the cheap read-side hooks whether or not it owns the refresh;
-        # dropping them for bystanders would silently un-steer every tool but one.
-        for kind in ("pretool-shell", "pretool-read", "sessionstart"):
+        # dropping them for bystanders would silently un-steer every tool but one. Antigravity has
+        # no read steer at all: its PreToolUse drops context (see antigravity() above).
+        kinds = ["pretool-shell", "pretool-read", "sessionstart"]
+        if tool == "antigravity":
+            kinds.remove("pretool-read")
+        for kind in kinds:
             assert kind in json.dumps(
                 bystander
             ), f"{tool} not primary still needs {kind}"
@@ -268,10 +273,8 @@ def _selftest() -> int:
     assert all(
         "hooks" not in h and h["type"] == "command" for h in entry["SessionStart"]
     )
-    assert {g["matcher"] for g in entry["PreToolUse"]} == {
-        "run_command",
-        "read_file|view_file",
-    }
+    # Shell only: agy's PreToolUse drops context, and the read nudge is context only.
+    assert {g["matcher"] for g in entry["PreToolUse"]} == {"run_command"}
 
     print("render (graph-hooks config) selftest OK")
     return 0

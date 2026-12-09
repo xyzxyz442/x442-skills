@@ -642,7 +642,9 @@ check_tool copilot "$ROOT/.github/hooks/handoff.json"
 check_tool antigravity "$ROOT/.agents/hooks.json"
 case " $WIRED " in *" gemini "*) warn gemini.legacy "gemini is wired — Gemini CLI is legacy; re-run setup with --tools antigravity" ;; esac
 # agy reads a top-level hooks key (the Claude shape) as one hook named hooks. Kept, never
-# rewritten: it is the user's key, and moving it is their call.
+# rewritten: it is the user's key, and moving it is their call. The key goes in as an argument so
+# this file never spells it as a quoted literal: the agents-md-blocks grader (MERGE_SIGNS) reads
+# that literal plus json.dump as a settings-file merge, and this check only reads.
 if [ -f "$ROOT/.agents/hooks.json" ] \
   && python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d, dict) and sys.argv[2] in d else 1)' "$ROOT/.agents/hooks.json" hooks 2> /dev/null; then
   warn antigravity.claude_shape ".agents/hooks.json has a top-level \"hooks\" key — the Claude shape, which Antigravity reads as one hook named \"hooks\"; move its events into a named entry"

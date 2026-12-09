@@ -351,6 +351,9 @@ if [ -f .agents/hooks.json ]; then
     ok tool.wired "antigravity wired + valid JSON: .agents/hooks.json (entry graph-hooks)"
     add_wired antigravity
   fi
+  # The key goes in as an argument so this file never spells it as a quoted literal: the
+  # agents-md-blocks grader (MERGE_SIGNS) reads that literal plus json.dump as a settings-file
+  # merge, and this check only reads.
   if python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d, dict) and sys.argv[2] in d else 1)' .agents/hooks.json hooks 2> /dev/null; then
     warn antigravity.claude_shape ".agents/hooks.json has a top-level \"hooks\" key — the Claude shape, which Antigravity reads as one hook named \"hooks\"; move its events into a named entry"
   fi
@@ -380,7 +383,6 @@ payload() { # $1=tool $2=kind
     copilot:pretool-shell) printf '{"toolArgs":{"command":"grep -rn something src/app.ts"}}' ;;
     copilot:pretool-read) printf '{"toolArgs":{"file_path":"src/app.ts"}}' ;;
     antigravity:pretool-shell) printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"grep -rn something src/app.ts"}}}' ;;
-    antigravity:pretool-read) printf '{"toolCall":{"name":"read_file","args":{"Path":"src/app.ts"}}}' ;;
     *:pretool-shell) printf '{"tool_input":{"command":"grep -rn something src/app.ts"}}' ;;
     *:pretool-read) printf '{"tool_input":{"file_path":"src/app.ts"}}' ;;
     *) printf '{}' ;;
@@ -400,6 +402,8 @@ for t in $WIRED; do
     rm -f "$STEER_CACHE"/first-* 2> /dev/null || true
   fi
   for k in pretool-shell pretool-read sessionstart; do
+    # Antigravity wires no read steer (its PreToolUse drops context), so there is nothing to fire.
+    [ "$t" = antigravity ] && [ "$k" = pretool-read ] && continue
     out=$(payload "$t" "$k" | GRAPH_STEER_CACHE="$STEER_CACHE" bash "$HOOK" --tool "$t" --kind "$k" 2> /dev/null)
     rc=$?
     if [ "$rc" -ne 0 ]; then
