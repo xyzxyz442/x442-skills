@@ -5,10 +5,11 @@ any repo for AI coding assistants (Claude Code, Antigravity, Gemini CLI, GitHub 
 a personal-first workshop: I build, dogfood, and iterate on skills here, and may polish a few up
 for sharing later.
 
-> **Status:** eleven skills under `skills/engineering/` — the project-setup chain
+> **Status:** twelve skills under `skills/engineering/` — the project-setup chain
 > ([`initial-project`](skills/engineering/initial-project/SKILL.md),
 > [`setup-project-tooling`](skills/engineering/setup-project-tooling/SKILL.md) _(beta)_,
-> [`setup-secret-guard`](skills/engineering/setup-secret-guard/SKILL.md) _(beta)_), the
+> [`setup-secret-guard`](skills/engineering/setup-secret-guard/SKILL.md) _(beta)_), the skill lint
+> ([`check-skill`](skills/engineering/check-skill/SKILL.md) _(beta)_), the
 > **graph suite** ([`setup-graph-hooks`](skills/engineering/setup-graph-hooks/SKILL.md),
 > [`repair-graph-hooks`](skills/engineering/repair-graph-hooks/SKILL.md),
 > [`register-cross-repo-graph`](skills/engineering/register-cross-repo-graph/SKILL.md)), and the
@@ -42,7 +43,7 @@ The design these skills share — and what they wire into the repos they touch:
 
 - [x] **Iteration 0** — bootstrap: AI context files ([AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), [ANTIGRAVITY.md](ANTIGRAVITY.md), [GEMINI.md](GEMINI.md), [.github/copilot-instructions.md](.github/copilot-instructions.md)), license, editor config, dev-loop scripts under `scripts/`.
 - [x] **Iteration 1** — first skills land under `skills/engineering/`: [`initial-project`](skills/engineering/initial-project/SKILL.md), [`setup-project-tooling`](skills/engineering/setup-project-tooling/SKILL.md) _(experimental at the time; now beta)_, and [`setup-graph-hooks`](skills/engineering/setup-graph-hooks/SKILL.md) (both of which `initial-project` offers to run on completion).
-- [ ] **Iteration 2** — the eval harness — fixtures, graders, and A/B benchmarks that score what a skill actually produces — lands in [`harness/`](harness/README.md), specced by [docs/harness-structure.md](docs/harness-structure.md) and built on the per-skill read-only `verify-*.sh` checkers. Shipped so far: the shared `harness/lib/` graders plus **fifteen** workspaces — fourteen grading one skill each (including a behavioral `setup-graph-hooks` fixture that proves the wired hooks actually steer a search), plus `agents-md-blocks-workspace` for the cross-skill `AGENTS.md` managed-block invariant no single-skill workspace can catch, and the first committed benchmark iterations — deterministic `+1.00` A/B runs for [`setup-graph-hooks`](harness/setup-graph-hooks-workspace/iterations/iteration-1) and [`setup-project-tooling`](harness/setup-project-tooling-workspace/iterations/iteration-1) that exercise the grade → aggregate → benchmark pipeline end-to-end. Still open: workspaces for the two newest `personal/` skills (`register-delegate-agents`, `run-delegate-agent`), a true **agent** A/B (LLM-driven, to measure whether a skill helps a model, not just the structural delta) and skill lint / validation tooling.
+- [ ] **Iteration 2** — the eval harness — fixtures, graders, and A/B benchmarks that score what a skill actually produces — lands in [`harness/`](harness/README.md), specced by [docs/harness-structure.md](docs/harness-structure.md) and built on the per-skill read-only `verify-*.sh` checkers. Shipped so far: the shared `harness/lib/` graders plus **fifteen** workspaces — fourteen grading one skill each (including a behavioral `setup-graph-hooks` fixture that proves the wired hooks actually steer a search), plus `agents-md-blocks-workspace` for the cross-skill `AGENTS.md` managed-block invariant no single-skill workspace can catch, and the first committed benchmark iterations — deterministic `+1.00` A/B runs for [`setup-graph-hooks`](harness/setup-graph-hooks-workspace/iterations/iteration-1) and [`setup-project-tooling`](harness/setup-project-tooling-workspace/iterations/iteration-1) that exercise the grade → aggregate → benchmark pipeline end-to-end. Still open: workspaces for the two newest `personal/` skills (`register-delegate-agents`, `run-delegate-agent`), a true **agent** A/B (LLM-driven, to measure whether a skill helps a model, not just the structural delta) and tiers 1 and 2 of skill lint and validation (tier 0 has shipped as [`check-skill`](skills/engineering/check-skill/SKILL.md): the harness extraction and the agent A/B run remain).
 - [ ] **Iteration 3** — TBD. <!-- TODO -->
 
 ## Layout
@@ -167,7 +168,7 @@ scripts for Antigravity / Gemini / Copilot land in a later iteration.
 
 ## Skills overview
 
-Fifteen skills: eleven under [`engineering`](skills/engineering/), one under
+Sixteen skills: twelve under [`engineering`](skills/engineering/), one under
 [`productivity`](skills/productivity/), and three under [`personal`](skills/personal/) (not
 promoted — install with `--personal`). The [skills catalog](skills/README.md) has the full detail
 (status, prerequisites, verification harness, conventions).
@@ -178,6 +179,7 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 | ---------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`initial-project`](skills/engineering/initial-project/SKILL.md)             | `stable` | Sets up a project's AI assistant config around a shared `AGENTS.md`, then offers to run `setup-project-tooling`, `setup-graph-hooks`, `setup-handoff`, and `setup-secret-guard`.                                                           |
 | [`setup-project-tooling`](skills/engineering/setup-project-tooling/SKILL.md) | `beta`   | Detects the project profile and scaffolds matching dev tooling: commitlint + husky, lint-staged/prettier/ruff/black/sqlfluff, a VS Code workspace, and release-it (offered as a migration off commitizen and standard-version).            |
+| [`check-skill`](skills/engineering/check-skill/SKILL.md)                     | `beta`   | A no-LLM lint for skills and docs — frontmatter, links, emoji, destructive commands, sentence length and plain words. Every rule is a two-way ratchet against a committed baseline, so a repo with old findings can adopt it.              |
 | [`setup-secret-guard`](skills/engineering/setup-secret-guard/SKILL.md)       | `beta`   | Installs the secret guard so credential values never reach a transcript — a read-path guard that masks each value as a stable fingerprint, plus the shared `secret-scan` / `redact-view` engine. One home-layer install covers every repo. |
 
 ### Graph suite — query, don't grep
