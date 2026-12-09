@@ -104,7 +104,7 @@ Start from [`assets/handoff.example.json`](assets/handoff.example.json):
    manifest error — a bad `layout`, a board it would re-lay out — stops the run before anything is
    planned, dry run included.
 3. **Sync**: drop `--dry-run`. Choose tools + primary the same way setup-handoff does:
-   `--tools claude,gemini,copilot --primary claude` (or `--primary none` for advisory-only). The
+   `--tools claude,copilot,antigravity --primary claude` (or `--primary none` for advisory-only). The
    sync scaffolds each board `--board-only`, wires each member (`--topology cross-repo --group …`),
    and splices the cross-repo-handoff block into each member's AGENTS.md. Re-runnable: compares
    before writing, so a second run leaves every repo's `git status` clean — and a member whose

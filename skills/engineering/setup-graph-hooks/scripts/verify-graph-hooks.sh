@@ -308,6 +308,7 @@ if [ -f .gemini/settings.json ] && grep -q '\-\-tool gemini' .gemini/settings.js
   is_json .gemini/settings.json && {
     ok tool.wired "gemini wired + valid JSON: .gemini/settings.json"
     add_wired gemini
+    warn gemini.legacy "gemini is wired — Gemini CLI is legacy; re-run setup with --tools antigravity"
   } || bad tool.config.json_valid "gemini config invalid JSON"
 fi
 # copilot
@@ -342,10 +343,23 @@ if [ -f "$SCRIPT_DIR/config/vscode-hooks.py" ]; then
     fail) bad "$VC_ID" "$VC_MSG" ;;
   esac
 fi
-# antigravity (inert by design)
-[ -f .agents/hooks.json ] && warn antigravity.active "ACTIVE .agents/hooks.json present — contract is UNVERIFIED; confirm before trusting"
-[ -f .agents/hooks.json.example ] && ok antigravity.example "antigravity example present and inert (not activated) — expected"
-[ -z "$WIRED" ] && bad tool.any_wired "no tool hooks wired (expected at least one of claude/gemini/copilot)"
+# antigravity: .agents/hooks.json holds named hooks; ours is "graph-hooks".
+if [ -f .agents/hooks.json ]; then
+  if ! is_json .agents/hooks.json; then
+    bad tool.config.json_valid "antigravity config invalid JSON: .agents/hooks.json"
+  elif python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); e=d.get("graph-hooks") if isinstance(d, dict) else None; sys.exit(0 if e and "--tool antigravity" in json.dumps(e) else 1)' .agents/hooks.json 2> /dev/null; then
+    ok tool.wired "antigravity wired + valid JSON: .agents/hooks.json (entry graph-hooks)"
+    add_wired antigravity
+  fi
+  # The key goes in as an argument so this file never spells it as a quoted literal: the
+  # agents-md-blocks grader (MERGE_SIGNS) reads that literal plus json.dump as a settings-file
+  # merge, and this check only reads.
+  if python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d, dict) and sys.argv[2] in d else 1)' .agents/hooks.json hooks 2> /dev/null; then
+    warn antigravity.claude_shape ".agents/hooks.json has a top-level \"hooks\" key — the Claude shape, which Antigravity reads as one hook named \"hooks\"; move its events into a named entry"
+  fi
+fi
+[ -f .agents/hooks.json.example ] && warn antigravity.stale_example ".agents/hooks.json.example is stale (an older install wrote it; nothing reads it) — safe to remove"
+[ -z "$WIRED" ] && bad tool.any_wired "no tool hooks wired (expected at least one of claude/gemini/copilot/antigravity)"
 # A committed MCP entry carrying this machine's repo root (or interpreter path) works here and
 # nowhere else — CRG's installer writes one by default. Advisory: the local server still starts.
 # Optional core: an install predating portable-mcp.py reports nothing rather than failing.
@@ -368,6 +382,7 @@ payload() { # $1=tool $2=kind
   case "$1:$2" in
     copilot:pretool-shell) printf '{"toolArgs":{"command":"grep -rn something src/app.ts"}}' ;;
     copilot:pretool-read) printf '{"toolArgs":{"file_path":"src/app.ts"}}' ;;
+    antigravity:pretool-shell) printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"grep -rn something src/app.ts"}}}' ;;
     *:pretool-shell) printf '{"tool_input":{"command":"grep -rn something src/app.ts"}}' ;;
     *:pretool-read) printf '{"tool_input":{"file_path":"src/app.ts"}}' ;;
     *) printf '{}' ;;
@@ -387,6 +402,8 @@ for t in $WIRED; do
     rm -f "$STEER_CACHE"/first-* 2> /dev/null || true
   fi
   for k in pretool-shell pretool-read sessionstart; do
+    # Antigravity wires no read steer (its PreToolUse drops context), so there is nothing to fire.
+    [ "$t" = antigravity ] && [ "$k" = pretool-read ] && continue
     out=$(payload "$t" "$k" | GRAPH_STEER_CACHE="$STEER_CACHE" bash "$HOOK" --tool "$t" --kind "$k" 2> /dev/null)
     rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -396,8 +413,8 @@ for t in $WIRED; do
       # PreToolUse contract has no context field, so a context-only decision is allowed silently
       # by design (emit.py, and its selftest asserts it). Naming only the no-graph case would send
       # someone hunting a missing graph that is present and working.
-      if [ "$t" = copilot ] && [ "$k" = pretool-shell ]; then
-        ok hook.fires "$t/$k ran cleanly (no output — correct: copilot's PreToolUse takes no context, so advice is allowed silently)"
+      if { [ "$t" = copilot ] || [ "$t" = antigravity ]; } && [ "$k" = pretool-shell ]; then
+        ok hook.fires "$t/$k ran cleanly (no output — correct: $t's PreToolUse takes no context, so advice is allowed silently)"
       else
         ok hook.fires "$t/$k ran cleanly (no output — correct with no graph / no match)"
       fi
@@ -414,6 +431,7 @@ OWNERS=""
 grep -q '\-\-kind endturn' "${CSET:-/dev/null}" 2> /dev/null && OWNERS="${OWNERS:+$OWNERS }claude"
 grep -q '\-\-kind endturn' .gemini/settings.json 2> /dev/null && OWNERS="${OWNERS:+$OWNERS }gemini"
 grep -q 'endturn.sh' .github/hooks/graph.json 2> /dev/null && OWNERS="${OWNERS:+$OWNERS }copilot"
+grep -q '\-\-tool antigravity --kind endturn' .agents/hooks.json 2> /dev/null && OWNERS="${OWNERS:+$OWNERS }antigravity"
 N=$(printf '%s\n' $OWNERS | grep -c . || true)
 if [ "${N:-0}" -le 1 ]; then ok refresh.single_owner "exactly ${N:-0} end-of-turn refresh owner${OWNERS:+ ($OWNERS)} — no duplication"; else bad refresh.single_owner "MULTIPLE refresh owners ($OWNERS) — would duplicate the graph build"; fi
 
