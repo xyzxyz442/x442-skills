@@ -61,11 +61,11 @@ is wired. The warning names the replacement: re-run with `--tools antigravity` i
 - Existing `.gemini/settings.json` installs keep working unchanged. Nothing migrates them; a re-run
   with `--tools antigravity` wires Antigravity, and the user removes Gemini when ready.
 - The approve advice (ADR 0031) is wired on Antigravity, because it has an `ask` decision.
-- A claim made from Antigravity's own shell records no session, as on Copilot and Gemini, so the edit
-  gate lets the claimant through and still blocks a doc nobody holds. The stop nag fires only for a
-  lease whose claim recorded the conversation's `conversationId`, so it stays silent for such a
-  claim: the continue-once decision takes effect when `handoff claim` reads `conversationId`, which
-  is a later change.
+- A claim made from Antigravity's own shell records the conversation's `conversationId`, which agy
+  exports to the shell as `ANTIGRAVITY_CONVERSATION_ID` (a live `agy -p` run, agy 1.5.25,
+  2026-12-09). `HANDOFF_SESSION_ID` and the Claude session ids still win when set. So the edit gate
+  holds such a lease for that conversation, and the continue-once stop nag fires for it. Before this,
+  the claim recorded no session, as on Copilot and Gemini, and the nag stayed silent for it.
 - The edit matcher also names `create_file`, which the binary carries, and the edit gate refuses an
   Antigravity edit whose path it cannot read when the payload names the board. An extra tool name
   only over-matches; a missed one, or an unread path key, would leave the gate open.
@@ -75,7 +75,8 @@ is wired. The warning names the replacement: re-run with `--tools antigravity` i
 - `gemini-ask-decision` (Gemini CLI's newer `ask` decision) stays open at low priority: it concerns
   legacy Gemini only. Removing the Gemini wiring altogether is a later decision.
 - Gaps the live run did not reach: what `ask` does in `-p` mode with nobody to answer, whether
-  `SessionStart` output reaches the model, and the `edit_file` argument names. The edit matcher and
+  `SessionStart` output reaches the model, and the `edit_file` argument names. The shell variable was
+  checked in `-p` mode only, not in the IDE agent. The edit matcher and
   the path reader cover the CLI and IDE tool names the binary carries.
 - Sources: the hooks reference embedded in `agy` 1.4.7 (`# Lifecycle Hooks (hooks.json)`), and
   <https://antigravity.google/docs/hooks>.
