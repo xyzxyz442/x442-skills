@@ -458,20 +458,20 @@ here as a defect rather than an omission.
 
 **Public — set these yourself.**
 
-| Name                       | Overrides                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------- |
-| `HANDOFF_BOARD_PATH`       | Which board this CLI acts on. Beats every config layer.                          |
-| `HANDOFF_BIN`              | Which `handoff` binary the dispatcher runs.                                      |
-| `HANDOFF_REPO`             | This repo's identity on the board (repo config `repo`, board config `repoName`). |
-| `HANDOFF_GROUP`            | This repo's section on a grouped board (config key `group`).                     |
-| `HANDOFF_GROUPS`           | The board's sections (board config key `groups`).                                |
-| `HANDOFF_GROUP_LAYOUT`     | `subfolder` or `prefix` (board config key `groupLayout`).                        |
-| `HANDOFF_TTL_HOURS`        | Lease lifetime (board config key `ttlHours`).                                    |
-| `HANDOFF_ALLOW_VERIFY_CMD` | Permit `release --run-verify` (board config key `allowVerifyCmd`).               |
-| `HANDOFF_ENVIRONMENTS`     | The environment ladder (board config key `environments`).                        |
-| `HANDOFF_SESSION_ID`       | Who is acting. Falls back to `CLAUDE_SESSION_ID`, then `CLAUDE_CODE_SESSION_ID`. |
-| `HANDOFF_NONINTERACTIVE`   | Never prompt. Set it in CI, where a prompt is a hang.                            |
-| `HANDOFF_ROSTER_LIMIT`     | How many roster entries a bundle prints before eliding (default 5).              |
+| Name                       | Overrides                                                                                                       |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `HANDOFF_BOARD_PATH`       | Which board this CLI acts on. Beats every config layer.                                                         |
+| `HANDOFF_BIN`              | Which `handoff` binary the dispatcher runs.                                                                     |
+| `HANDOFF_REPO`             | This repo's identity on the board (repo config `repo`, board config `repoName`).                                |
+| `HANDOFF_GROUP`            | This repo's section on a grouped board (config key `group`).                                                    |
+| `HANDOFF_GROUPS`           | The board's sections (board config key `groups`).                                                               |
+| `HANDOFF_GROUP_LAYOUT`     | `subfolder` or `prefix` (board config key `groupLayout`).                                                       |
+| `HANDOFF_TTL_HOURS`        | Lease lifetime (board config key `ttlHours`).                                                                   |
+| `HANDOFF_ALLOW_VERIFY_CMD` | Permit `release --run-verify` (board config key `allowVerifyCmd`).                                              |
+| `HANDOFF_ENVIRONMENTS`     | The environment ladder (board config key `environments`).                                                       |
+| `HANDOFF_SESSION_ID`       | Who is acting. Falls back to `CLAUDE_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, then `ANTIGRAVITY_CONVERSATION_ID`. |
+| `HANDOFF_NONINTERACTIVE`   | Never prompt. Set it in CI, where a prompt is a hang.                                                           |
+| `HANDOFF_ROSTER_LIMIT`     | How many roster entries a bundle prints before eliding (default 5).                                             |
 
 **Internal — set by the machinery. Reading them is fine; setting them is not supported.**
 
@@ -483,7 +483,7 @@ here as a defect rather than an omission.
 | `HANDOFF_NO_MAIN`      | The self-test alone, to source the CLI without running its dispatch block.                                                                                                                                                                                                  |
 | `HANDOFF_HDPATH`       | **Legacy.** The relative board path that payloads before 22 baked into each tool's hook command. `hooks.sh` still reads it so those installs keep printing the right path in a deny message; nothing sets it any more. Not a board override — that is `HANDOFF_BOARD_PATH`. |
 
-`CLAUDE_SESSION_ID` and `CLAUDE_CODE_SESSION_ID` are **vendor-owned** and read as fallbacks only.
+`CLAUDE_SESSION_ID`, `CLAUDE_CODE_SESSION_ID` and `ANTIGRAVITY_CONVERSATION_ID` are **vendor-owned** and read as fallbacks only.
 They are never renamed or aliased here, and neither is `USER`.
 
 Two more names live in the **installer**, not in this payload, and are never read by anything

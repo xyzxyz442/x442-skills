@@ -121,7 +121,7 @@
       "W1": 9
     },
     "docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md": {
-      "W1": 7
+      "W1": 6
     },
     "docs/adr/0033-the-secret-guard-hook-timeout-covers-a-stalled-machine.md": {
       "W1": 5
