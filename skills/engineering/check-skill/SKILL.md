@@ -47,15 +47,22 @@ standard module.
   branch.
 - `--all` checks every file that the config includes. It is the default mode.
 - `--all-findings` also prints the findings of a file that passes.
-- `--json` prints one JSON document instead of text. Each file and rule has a `count`, a
-  `baseline`, a `status` (`ok`, `rose` or `fell`) and a list of findings.
+- `--json` prints one JSON document instead of text. The key `result` is `pass` or `fail`. The key
+  `files` maps a path to its rules. Each rule has a `count`, a `baseline`, a `status` (`ok`, `rose`
+  or `fell`) and a list of findings. The key `stale_renames` lists each rename whose old
+  path still has a baseline entry.
 - `--root DIR` names the repo root. It defaults to the git top level of the current folder.
 
 Exit codes: 0 means pass. 1 means a count differs from the baseline. 2 means a usage or
 configuration error, such as a missing `.check-skill.json`.
 
-The check never writes a file. Only `--update-baseline` writes, and it writes only the
-`baseline` key of `.check-skill.json`.
+The check never writes a file. Only `--update-baseline` writes. It rewrites `.check-skill.json`
+with two-space indent, keeps every key except `baseline`, and replaces `baseline`. It creates the
+file with the default settings when the file is missing.
+
+In `--staged` and `--range` mode, a rename or a delete of a file in scope prints a note on stderr.
+The note does not change the exit code. Links in files outside the diff can break after a rename,
+a delete or a heading change, and these modes do not see them. Run `--all` before you push.
 
 ### The config
 
@@ -167,6 +174,11 @@ Then stage `.check-skill.json` with the commit.
 - `--staged --update-baseline` updates only the entries of the staged files.
 - `--update-baseline` does not work with `--range`.
 - The command writes the `baseline` key sorted and drops entries with a count of 0.
+- The command accepts a rise without a refusal. It prints one `accepted rise: PATH RULE OLD -> NEW`
+  line for each (file, rule) whose count grew, then a total. Read these lines before you stage.
+  A file that you did not mean to change shows here.
+- Every failure message prints the exact command for the mode in use, with the script path from
+  the repo root.
 - Write `.check-skill.json` with your `prefix` first, then run `--all --update-baseline`. With no
   config, the command writes the defaults with an empty prefix. F1 then counts a false finding
   for each skill, so set the prefix and write the baseline again.
@@ -209,6 +221,7 @@ It exits non-zero on any `[FAIL]`. With `--json` it prints every finding with a 
 | ---------------- | ---------------------------------------------------------------------- |
 | `config.present` | FAIL when `.check-skill.json` is absent                                |
 | `check.clean`    | One FAIL for each failing (file, rule), a pass when the check is clean |
+| `check.clean`    | A warning, "check skipped", when `.check-skill.json` is absent         |
 | `hook.wired`     | A warning when no hook file calls `check-skill.py`                     |
 
 ## What tier 0 does not cover yet

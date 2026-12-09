@@ -5,8 +5,8 @@ Run it as `python3 -I check-skill.py [--root DIR] [--staged | --range A..B | --a
 [--update-baseline] [--all-findings] [--json]`. Standard library only, Python 3.9 or later.
 
 Exit codes: 0 pass, 1 a (file, rule) count differs from the baseline, 2 a usage or config error.
-The check never writes in any mode except `--update-baseline`, and that writes only the `baseline`
-key of `.check-skill.json`.
+The check never writes in any mode except `--update-baseline`. That mode rewrites `.check-skill.json`:
+it keeps every other key, replaces the `baseline` key, and writes the file with two-space indent.
 """
 
 from __future__ import annotations
@@ -42,6 +42,8 @@ DEFAULT_CONFIG: Dict[str, object] = {
 
 Finding = Tuple[int, str]  # (1-based line number, message)
 
+GIT_MISSING = "git was not found on PATH; install git or fix PATH"
+
 
 class UsageError(Exception):
     """A usage or configuration error: the caller prints it and exits 2."""
@@ -53,12 +55,19 @@ class UsageError(Exception):
 
 
 def run_git(root: str, args: List[str]) -> Optional[bytes]:
-    """Run git in ROOT and return stdout, or None when git exits non-zero."""
-    proc = subprocess.run(
-        ["git", "-C", root] + args,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    """Run git in ROOT and return stdout, or None when git exits non-zero.
+
+    `--literal-pathspecs` makes a path with a glob character name only itself, so a link target
+    such as `a*.md` resolves the same way in every mode.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "--literal-pathspecs", "-C", root] + args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except FileNotFoundError:
+        raise UsageError(GIT_MISSING)
     if proc.returncode != 0:
         return None
     return proc.stdout
@@ -66,7 +75,7 @@ def run_git(root: str, args: List[str]) -> Optional[bytes]:
 
 def decode(data: bytes) -> str:
     text = data.decode("utf-8", errors="replace")
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         text = text[1:]
     return text
 
@@ -938,6 +947,19 @@ def diff_entries(root: str, args: List[str]) -> List[Tuple[str, str, Optional[st
     return entries
 
 
+RENAME_NOTE = "note: a rename or delete can break links in other files — run --all before you push"
+
+
+def moves_a_file(items: List[Item], config: dict) -> bool:
+    """True when the diff deletes or renames an in-scope file (its links may break elsewhere)."""
+    for item in items:
+        if item.renamed_from is not None:
+            return True
+        if not item.check and in_scope(item.path, config):
+            return True
+    return False
+
+
 def build_items(
     root: str, mode: str, rev_range: Optional[Tuple[str, str]], config: dict
 ) -> List[Item]:
@@ -1044,15 +1066,34 @@ def stale_renames(items: List[Item], config: dict) -> List[Dict[str, str]]:
 # --------------------------------------------------------------------------------------------
 
 
+def update_command(root: str, mode: str) -> str:
+    """The exact command that rewrites the baseline for MODE, with the script path from ROOT.
+
+    `--range` cannot update a baseline, so it names `--all`.
+    """
+    script = os.path.realpath(__file__)
+    try:
+        relative = os.path.relpath(script, os.path.realpath(root))
+    except ValueError:
+        relative = script
+    if relative.startswith(".."):
+        relative = script
+    flag = "--staged" if mode == "staged" else "--all"
+    return "python3 -I %s %s --update-baseline" % (relative, flag)
+
+
 def print_text(
-    results: List[FileResult], all_findings: bool, stale: List[Dict[str, str]]
+    results: List[FileResult],
+    all_findings: bool,
+    stale: List[Dict[str, str]],
+    command: str,
 ) -> None:
     stale_new = {entry["new"] for entry in stale}
     failing_files = len(stale_new - {r.path for r in results if r.failing})
     for entry in stale:
         print(
-            "baseline names the old path %s — run --update-baseline and stage %s"
-            % (entry["old"], CONFIG_NAME)
+            "baseline names the old path %s — run %s and stage %s"
+            % (entry["old"], command, CONFIG_NAME)
         )
     for result in results:
         if result.failing:
@@ -1069,8 +1110,8 @@ def print_text(
                 )
                 if rr.status == "fell":
                     print(
-                        "  lower the baseline — run --update-baseline and stage %s"
-                        % CONFIG_NAME
+                        "  lower the baseline — run %s and stage %s"
+                        % (command, CONFIG_NAME)
                     )
     print("check-skill: %d files, %d failing" % (len(results), failing_files))
 
@@ -1108,6 +1149,27 @@ def print_json(results: List[FileResult], stale: List[Dict[str, str]]) -> None:
 # --------------------------------------------------------------------------------------------
 
 
+def accepted_rises(
+    items: List[Item], results: List[FileResult], existing: dict
+) -> List[Tuple[str, str, int, int]]:
+    """(path, rule, old count, new count) for each (file, rule) the new baseline lets grow."""
+    base_of = {item.path: item for item in items}
+    rises: List[Tuple[str, str, int, int]] = []
+    for result in results:
+        item = base_of.get(result.path)
+        old_rules = existing.get(item.base_path) if item else existing.get(result.path)
+        if old_rules is None and item is not None and item.renamed_from:
+            old_rules = existing.get(item.path)
+        if not isinstance(old_rules, dict):
+            old_rules = {}
+        for rule_id, rr in result.rules.items():
+            old = old_rules.get(rule_id, 0)
+            old = old if isinstance(old, int) else 0
+            if rr.count > old:
+                rises.append((result.path, rule_id, old, rr.count))
+    return rises
+
+
 def update_baseline(
     root: str,
     mode: str,
@@ -1115,7 +1177,10 @@ def update_baseline(
     results: List[FileResult],
     view_config: dict,
 ) -> int:
-    """Rewrite only the `baseline` key of the working-tree config and return the entry count."""
+    """Rewrite the `baseline` key of the working-tree config and return the entry count.
+
+    Every other key is kept. A rise over the old baseline is accepted and printed.
+    """
     config_path = os.path.join(root, CONFIG_NAME)
     document: Dict[str, object]
     if os.path.isfile(config_path):
@@ -1131,6 +1196,11 @@ def update_baseline(
     existing = document.get("baseline", {})
     if not isinstance(existing, dict):
         existing = {}
+    rises = accepted_rises(items, results, existing)
+    for path, rule_id, old, new in rises:
+        print("accepted rise: %s %s %d -> %d" % (path, rule_id, old, new))
+    if rises:
+        print("check-skill: accepted %d rise(s) over the old baseline" % len(rises))
     counts = {
         r.path: {rid: rr.count for rid, rr in r.rules.items() if rr.count > 0}
         for r in results
@@ -1196,18 +1266,22 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def resolve_root(arg: Optional[str]) -> str:
+    """The git top level of --root (or of the current folder), so path bases never mix."""
+    if arg and not os.path.isdir(arg):
+        raise UsageError("--root %s is not a folder" % arg)
+    command = ["git", "rev-parse", "--show-toplevel"]
     if arg:
-        if not os.path.isdir(arg):
-            raise UsageError("--root %s is not a folder" % arg)
-        return os.path.abspath(arg)
-    proc = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    if proc.returncode != 0:
+        command = ["git", "-C", arg, "rev-parse", "--show-toplevel"]
+    try:
+        proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except FileNotFoundError:
+        raise UsageError(GIT_MISSING)
+    top = decode(proc.stdout).strip()
+    if proc.returncode != 0 or not top:
+        if arg:
+            raise UsageError("--root %s is not a git work tree" % arg)
         raise UsageError("not inside a git repo; pass --root")
-    return decode(proc.stdout).strip()
+    return top
 
 
 def parse_range(spec: str) -> Tuple[str, str]:
@@ -1239,14 +1313,17 @@ def run(args: argparse.Namespace) -> int:
             raise UsageError(
                 "no %s — create it with your prefix first, for example "
                 '{"prefix": "x442-"}, then run: '
-                "python3 -I check-skill.py --all --update-baseline" % CONFIG_NAME
+                "%s" % (CONFIG_NAME, update_command(root, "all"))
             )
         config = parse_config(json.dumps(DEFAULT_CONFIG))
     else:
         config = parse_config(config_text)
 
     items = build_items(root, mode, rev_range, config)
+    if mode != "all" and moves_a_file(items, config):
+        print(RENAME_NOTE, file=sys.stderr)
     results = evaluate(items, view, config)
+    command = update_command(root, mode)
 
     if args.update_baseline:
         total = update_baseline(root, mode, items, results, config)
@@ -1257,7 +1334,7 @@ def run(args: argparse.Namespace) -> int:
     if args.json:
         print_json(results, stale)
     else:
-        print_text(results, args.all_findings, stale)
+        print_text(results, args.all_findings, stale, command)
     return 1 if stale or any(r.failing for r in results) else 0
 
 

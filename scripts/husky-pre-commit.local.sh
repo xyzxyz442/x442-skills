@@ -21,8 +21,13 @@ echo "husky: verify-python-isolated"
 scripts/verify-python-isolated.sh --staged
 
 echo "husky: check-skill --staged"
-python3 -I skills/engineering/check-skill/scripts/check-skill.py --staged \
-  || fail "check-skill found a change against the baseline (see above)."
+check_status=0
+python3 -I skills/engineering/check-skill/scripts/check-skill.py --staged || check_status=$?
+case "$check_status" in
+  0) ;;
+  1) fail "check-skill found a change against the baseline (see above)." ;;
+  *) fail "check-skill could not run, exit $check_status: a usage or config error (see above)." ;;
+esac
 
 # A payload edit must move that skill's payload.version. Nothing else catches this: the fixture
 # check below compares fixtures against the payload, and no fixture carries the CLI, so a
