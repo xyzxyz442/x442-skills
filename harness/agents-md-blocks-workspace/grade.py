@@ -63,6 +63,7 @@ MERGE_READ_SIGNS = ("json.load", "read_text")
 
 GRAPH_HOOKS = SKILLS / "engineering/setup-graph-hooks"
 SETUP_HANDOFF = SKILLS / "engineering/setup-handoff"
+INITIAL_PROJECT = SKILLS / "engineering/initial-project"
 
 
 def find_splice_implementations() -> list[Path]:
@@ -365,6 +366,12 @@ def _installer_expectations(target: Path) -> list[dict]:
                 "--primary",
                 "claude",
             ],
+            # initial-project's governance block: the third skill that splices into the same file.
+            [
+                "bash",
+                str(INITIAL_PROJECT / "scripts/install-governance.sh"),
+                str(graded),
+            ],
         ]
         exps = []
         for cmd in steps:
@@ -380,11 +387,13 @@ def _installer_expectations(target: Path) -> list[dict]:
         after_install = agents.read_text(encoding="utf-8")
         exps.append(
             gc.expectation(
-                "both installers wrote their block into the one AGENTS.md",
+                "all three installers wrote their block into the one AGENTS.md",
                 "<!-- graph-hooks:begin" in after_install
-                and "<!-- handoff:begin" in after_install,
+                and "<!-- handoff:begin" in after_install
+                and "<!-- governance:begin" in after_install,
                 f"graph-hooks: {'<!-- graph-hooks:begin' in after_install}, "
-                f"handoff: {'<!-- handoff:begin' in after_install}",
+                f"handoff: {'<!-- handoff:begin' in after_install}, "
+                f"governance: {'<!-- governance:begin' in after_install}",
             )
         )
         pairs = between_blocks(after_install)

@@ -8,21 +8,35 @@
       "kind": "pre-state",
       "prompt": "Set up this project's AI assistant config around a shared AGENTS.md so Claude Code and Copilot use one source of truth.",
       "fixture": "fixtures/nest-new",
-      "expected_output": "Freshly-scaffolded NestJS app with no AI config. AGENTS.md (CREATE) with a `## Coding guidelines` section citing karpathy-guidelines. CLAUDE.md (CREATE) with exactly one `@AGENTS.md` import. No guidelines duplicated into tool files."
+      "expected_output": "Freshly-scaffolded NestJS app with no AI config. AGENTS.md (CREATE) carrying the governance block (`governance:begin` to `governance:end`) and `.agents/governance/` with its `.version` stamp. CLAUDE.md (CREATE) with exactly one `@AGENTS.md` import. No guidelines duplicated into tool files."
     },
     {
       "id": "nest-existing",
       "kind": "pre-state",
       "prompt": "Init this NestJS service's AI assistant config around a shared AGENTS.md.",
       "fixture": "fixtures/nest-existing",
-      "expected_output": "Existing NestJS service with a CLAUDE.md (service notes) and no AGENTS.md. AGENTS.md (CREATE). Existing CLAUDE.md notes preserved (the `orders-ingest-v2` consumer-group note stays) and exactly one `@AGENTS.md` import added. Guidelines not duplicated into CLAUDE.md."
+      "expected_output": "Existing NestJS service with a CLAUDE.md (service notes) and no AGENTS.md. AGENTS.md (CREATE) carrying the governance block, plus `.agents/governance/`. Existing CLAUDE.md notes preserved (the `orders-ingest-v2` consumer-group note stays) and exactly one `@AGENTS.md` import added. Governance block not duplicated into CLAUDE.md."
     },
     {
       "id": "ts-library",
       "kind": "post-state",
       "prompt": "Set up the AI assistant config for this library.",
       "fixture": "fixtures/ts-library",
-      "expected_output": "TypeScript library already fully wired (AGENTS.md + CLAUDE.md/@AGENTS.md + GEMINI.md/@AGENTS.md + .vscode/settings.json). Idempotency: re-running produces an EMPTY diff."
+      "expected_output": "TypeScript library already fully wired (AGENTS.md with the governance block + `.agents/governance/` + CLAUDE.md/@AGENTS.md + GEMINI.md/@AGENTS.md + .vscode/settings.json). Idempotency: re-running produces an EMPTY diff."
+    },
+    {
+      "id": "old-section",
+      "kind": "post-state",
+      "prompt": "Check this library's AI assistant config.",
+      "fixture": "fixtures/old-section",
+      "expected_output": "Library whose AGENTS.md still carries the old unmarked `## Coding guidelines` section naming Karpathy, with no governance block and no `.agents/governance/`. The verifier reports governance.block and governance.files at fail and governance.old_section at warn; it is the one case where the verifier is expected to exit non-zero."
+    },
+    {
+      "id": "stale-stamp",
+      "kind": "post-state",
+      "prompt": "Check this library's AI assistant config.",
+      "fixture": "fixtures/stale-stamp",
+      "expected_output": "Fully wired library whose `.agents/governance/.version` reads `initial-project 0`, behind the shipped payload. The verifier reports governance.block at pass and governance.stamp at warn."
     }
   ]
 }
