@@ -12,6 +12,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 INSTALL="$HERE/install-governance.sh"
 SPLICE="$HERE/splice-governance-block.py"
 ASSETS="$HERE/../assets/governance"
+STAMP_TEXT="$(cat "$HERE/payload.version")"
 
 # A hook (pre-commit) exports these, and they would point every scratch repo at the real one.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
@@ -67,10 +68,10 @@ R="$(new_repo)"
 "$INSTALL" "$R" > /dev/null 2>&1
 RC=$?
 chk "fresh install: exit 0" "0" "$RC"
-chk "fresh install: AGENTS.md holds the block" "1" "$(grep -c '^<!-- governance:begin initial-project 1 -->$' "$R/AGENTS.md")"
+chk "fresh install: AGENTS.md holds the block" "1" "$(grep -c -x -F "<!-- governance:begin $STAMP_TEXT -->" "$R/AGENTS.md")"
 chk "fresh install: AGENTS.md ends the block" "1" "$(grep -c '^<!-- governance:end -->$' "$R/AGENTS.md")"
 chk "fresh install: AGENTS.md starts with its heading" "# AGENTS.md" "$(head -1 "$R/AGENTS.md")"
-chk "fresh install: six payload files" "6" "$(cd "$R/.agents/governance" && find . -type f ! -name .version | wc -l | tr -d ' ')"
+chk "fresh install: every payload file but agents-block.md" "$(find "$ASSETS" -type f ! -name agents-block.md | wc -l | tr -d ' ')" "$(cd "$R/.agents/governance" && find . -type f ! -name .version | wc -l | tr -d ' ')"
 chk "fresh install: agents-block.md not copied" "no" "$([ -e "$R/.agents/governance/agents-block.md" ] && echo yes || echo no)"
 chk "fresh install: principles subfolder kept" "yes" "$([ -f "$R/.agents/governance/principles/prove-it-works.md" ] && echo yes || echo no)"
 chk "fresh install: .version equals payload.version" "$(cat "$HERE/payload.version")" "$(cat "$R/.agents/governance/.version")"
