@@ -59,12 +59,12 @@ chk_contains "a done doc cannot be closed again" "$OUT" "already done"
 chk "and its verified_by is unchanged" "B checked file.sh:1" "$(sed -n 's/^verified_by: "\(.*\)"$/\1/p' "$RLB/archive/rl-case-handoff.md")"
 # Advisory mode: a lease claimed with no session id proves nobody, so it cannot refuse anybody either.
 hb "$RL" new rl-adv --title "Advisory release" > /dev/null
-(cd "$RL" && env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID ./.agents/handoff/handoff claim rl-adv "advisory" > /dev/null 2>&1)
-OUT="$(cd "$RL" && env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID ./.agents/handoff/handoff release rl-adv --status open 2>&1)"
+(cd "$RL" && env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID -u ANTIGRAVITY_CONVERSATION_ID ./.agents/handoff/handoff claim rl-adv "advisory" > /dev/null 2>&1)
+OUT="$(cd "$RL" && env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID -u ANTIGRAVITY_CONVERSATION_ID ./.agents/handoff/handoff release rl-adv --status open 2>&1)"
 chk_contains "an advisory holder can still release their own lease" "$OUT" "Released rl-adv-handoff → open"
 # A session-less caller cannot release a lease that DOES record a session — and is told why.
 HANDOFF_SESSION_ID=sess-a hb "$RL" claim rl-adv "A" > /dev/null
-OUT="$(cd "$RL" && env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID ./.agents/handoff/handoff release rl-adv --status open 2>&1)"
+OUT="$(cd "$RL" && env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID -u ANTIGRAVITY_CONVERSATION_ID ./.agents/handoff/handoff release rl-adv --status open 2>&1)"
 chk_contains "a session-less caller is refused a session-held lease" "$OUT" "only its holder can release it"
 chk_contains "and is told how to prove ownership" "$OUT" "HANDOFF_SESSION_ID"
 HANDOFF_SESSION_ID=sess-a hb "$RL" release rl-adv --status open > /dev/null
@@ -371,6 +371,14 @@ printf '{"conversationId":"xs-other","hookEventName":"Stop","continuationActive"
   | TMPDIR="$AG_TMP3" HANDOFF_GROUP=beta bash "$XS/scripts/hooks.sh" --kind stop --tool antigravity > /dev/null 2>&1
 chk "the stop marker never writes through a planted link" "no" \
   "$([ -e "$XS/.ag-planted" ] && echo yes || echo no)"
+# A claim made from agy's own shell records ANTIGRAVITY_CONVERSATION_ID, so the stop nag reaches
+# it: continue once, then let the agent stop.
+HANDOFF_GROUP=beta "$XS/handoff" new b-agy --title "Claimed from agy" --audience acme-api > /dev/null 2>&1
+env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID ANTIGRAVITY_CONVERSATION_ID=xs-agy \
+  HANDOFF_GROUP=beta "$XS/handoff" claim b-agy "from agy" > /dev/null 2>&1
+chk "a claim from agy's shell is nagged once at stop" "continue" \
+  "$(ag_stop xs-agy | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
+chk "and the next stop in that conversation is let through" "" "$(ag_stop xs-agy)"
 chk "the session start banner rides in injectSteps" "yes" \
   "$(printf '{"conversationId":"xs-sess","hookEventName":"SessionStart"}' \
     | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind sessionstart --tool antigravity 2> /dev/null \
