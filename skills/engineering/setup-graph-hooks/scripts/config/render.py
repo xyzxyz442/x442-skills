@@ -4,8 +4,8 @@
 #   render.py --tool <claude|gemini|copilot|antigravity> --primary <tool|none>
 #
 # Prints the native config object for the tool on stdout. The installer merges it into
-# that tool's settings file (Claude/Gemini) or writes it as the whole file (Copilot/
-# Antigravity). The end-of-turn refresh (`endturn`) is emitted ONLY when this tool is the
+# that tool's settings file (Claude/Gemini/Antigravity) or writes it as the whole file
+# (Copilot). The end-of-turn refresh (`endturn`) is emitted ONLY when this tool is the
 # chosen --primary refresh owner, so multiple wired tools never duplicate the graph build.
 #
 # Per-tool config schema + event names (sources cited in SKILL.md):
@@ -13,7 +13,8 @@
 #   Gemini CLI    .gemini/settings.json   events AfterAgent / BeforeTool(regex) / SessionStart, timeouts in ms
 #   GitHub Copilot .github/hooks/graph.json version:1, events agentStop / preToolUse / sessionStart,
 #                  command hooks use a "bash" SCRIPT PATH -> per-kind wrappers in .graph-hooks/copilot/
-#   Antigravity   .agents/hooks.json  UNVERIFIED — emitted as an inert example, not activated.
+#   Antigravity   .agents/hooks.json  named entry "graph-hooks", events PreToolUse(regex) /
+#                 SessionStart / Stop, timeouts in s; merged with merge.py --entry graph-hooks
 #
 # Self-test:  python3 render.py --selftest
 import argparse
@@ -153,33 +154,32 @@ def copilot(primary: bool) -> dict:
     return {"version": 1, "hooks": hooks}
 
 
+# Antigravity runs a hook with cwd <repo>/.agents (the directory holding hooks.json), so the
+# command steps up to the repo root first. The dispatcher resolves from there as on every tool.
+AG_CD = "cd .. || exit 0; "
+
+
 def antigravity(primary: bool) -> dict:
-    # UNVERIFIED contract — emitted as an inert .example only; the installer never activates
-    # it. Best-effort mirror of the Claude/Gemini snake_case-in / permissionDecision-out shape
-    # reported by secondary sources. TODO(antigravity-hooks): confirm against a live install.
-    hooks: dict = {
-        "_UNVERIFIED": "Antigravity hook contract is not yet confirmed; do not activate as-is.",
+    # agy 1.4.7 (embedded hooks reference and a live probe, 2026-12-08): .agents/hooks.json is an
+    # object of NAMED hooks; this skill owns the one named "graph-hooks". PreToolUse is grouped by
+    # a regex on the tool name; SessionStart and Stop are flat handler lists. Timeouts in seconds.
+    # No read steer: agy's PreToolUse drops context, and the read nudge is context only, so it
+    # would cost a process on every read and never be seen. The shell steer can deny, so it stays.
+    def handler(kind: str, timeout: int = 0) -> dict:
+        h = {"type": "command", "command": AG_CD + cmd("antigravity", kind)}
+        if timeout:
+            h["timeout"] = timeout
+        return h
+
+    entry: dict = {
         "PreToolUse": [
-            {
-                "matcher": "run_command",
-                "hooks": [
-                    {"type": "command", "command": cmd("antigravity", "pretool-shell")}
-                ],
-            },
+            {"matcher": "run_command", "hooks": [handler("pretool-shell", 6)]},
         ],
-        "SessionStart": [
-            {
-                "hooks": [
-                    {"type": "command", "command": cmd("antigravity", "sessionstart")}
-                ]
-            },
-        ],
+        "SessionStart": [handler("sessionstart", 10)],
     }
     if primary:
-        hooks["Stop"] = [
-            {"hooks": [{"type": "command", "command": cmd("antigravity", "endturn")}]},
-        ]
-    return {"hooks": hooks}
+        entry["Stop"] = [handler("endturn", 5)]
+    return {"graph-hooks": entry}
 
 
 RENDERERS = {
@@ -200,6 +200,11 @@ ENDTURN_EVENT = {
 }
 
 
+def events_of(tool: str, cfg: dict) -> dict:
+    """The event map inside one tool's rendered config: Antigravity nests it in a named entry."""
+    return cfg["graph-hooks"] if tool == "antigravity" else cfg["hooks"]
+
+
 def _selftest() -> int:
     """python3 render.py --selftest
 
@@ -212,7 +217,7 @@ def _selftest() -> int:
     for tool, renderer in RENDERERS.items():
         ev = ENDTURN_EVENT[tool]
 
-        owner = renderer(True)["hooks"]
+        owner = events_of(tool, renderer(True))
         assert (
             ev in owner and owner[ev]
         ), f"{tool} as primary must own the end-of-turn refresh"
@@ -220,7 +225,7 @@ def _selftest() -> int:
             owner[ev]
         ), f"{tool} primary {ev} must run the endturn kind"
 
-        bystander = renderer(False)["hooks"]
+        bystander = events_of(tool, renderer(False))
         assert not bystander.get(
             ev
         ), f"{tool} not primary must NOT own the end-of-turn refresh"
@@ -228,13 +233,13 @@ def _selftest() -> int:
             bystander
         ), f"{tool} not primary must emit no endturn hook anywhere ({ev} is not the only way in)"
 
-        # The read-side hooks are cheap and every wired tool gets them, primary or not — dropping
-        # them for bystanders would silently un-steer every tool but one.
         # Every wired tool keeps the cheap read-side hooks whether or not it owns the refresh;
-        # dropping them for bystanders would silently un-steer every tool but one. (Only the
-        # shell + session hooks are universal — antigravity has no read matcher — and the
-        # equality below covers the rest.)
-        for kind in ("pretool-shell", "sessionstart"):
+        # dropping them for bystanders would silently un-steer every tool but one. Antigravity has
+        # no read steer at all: its PreToolUse drops context (see antigravity() above).
+        kinds = ["pretool-shell", "pretool-read", "sessionstart"]
+        if tool == "antigravity":
+            kinds.remove("pretool-read")
+        for kind in kinds:
             assert kind in json.dumps(
                 bystander
             ), f"{tool} not primary still needs {kind}"
@@ -250,6 +255,26 @@ def _selftest() -> int:
     for primary in ("none", "not-a-tool", ""):
         owners = [t for t in RENDERERS if primary == t]
         assert owners == [], f"--primary {primary!r} must name no owner, got {owners}"
+
+    # Antigravity: .agents/hooks.json is an object of NAMED hooks, and this skill owns exactly
+    # one, "graph-hooks". A top-level "hooks" key is the Claude shape, which agy reads as a hook
+    # named "hooks" -- never emit it. Hooks run with cwd <repo>/.agents, so every command first
+    # steps up to the repo root. SessionStart and Stop are flat handler lists, not groups.
+    cfg = antigravity(False)
+    assert list(cfg) == ["graph-hooks"], list(cfg)
+    assert "hooks" not in cfg
+    entry = cfg["graph-hooks"]
+    commands = [h["command"] for g in entry["PreToolUse"] for h in g["hooks"]]
+    commands += [h["command"] for h in entry["SessionStart"]]
+    commands += [h["command"] for h in antigravity(True)["graph-hooks"]["Stop"]]
+    assert commands and all(
+        c.startswith("cd .. || exit 0; ") for c in commands
+    ), commands
+    assert all(
+        "hooks" not in h and h["type"] == "command" for h in entry["SessionStart"]
+    )
+    # Shell only: agy's PreToolUse drops context, and the read nudge is context only.
+    assert {g["matcher"] for g in entry["PreToolUse"]} == {"run_command"}
 
     print("render (graph-hooks config) selftest OK")
     return 0

@@ -60,20 +60,31 @@ hooks are per-tool, and the user chooses which one tool gets **hard** enforcemen
 
 ### Per-tool support
 
-| Tool           | Config file                  | Pre-tool (deny) | Session        | Post-tool      | End-of-turn   |
-| -------------- | ---------------------------- | --------------- | -------------- | -------------- | ------------- |
-| Claude Code    | `.claude/settings.json`      | `PreToolUse`    | `SessionStart` | `PostToolUse`  | `Stop`        |
-| Gemini CLI     | `.gemini/settings.json`      | `BeforeTool`*   | `SessionStart` | `AfterTool`*   | `AfterAgent`* |
-| GitHub Copilot | `.github/hooks/handoff.json` | `preToolUse`*   | `sessionStart` | `postToolUse`* | `agentStop`*  |
+| Tool                | Config file                  | Pre-tool (deny) | Session        | Post-tool      | End-of-turn   |
+| ------------------- | ---------------------------- | --------------- | -------------- | -------------- | ------------- |
+| Claude Code         | `.claude/settings.json`      | `PreToolUse`    | `SessionStart` | `PostToolUse`  | `Stop`        |
+| Gemini CLI (legacy) | `.gemini/settings.json`      | `BeforeTool`*   | `SessionStart` | `AfterTool`*   | `AfterAgent`* |
+| GitHub Copilot      | `.github/hooks/handoff.json` | `preToolUse`*   | `sessionStart` | `postToolUse`* | `agentStop`*  |
+| Antigravity         | `.agents/hooks.json`         | `PreToolUse`    | `SessionStart` | `PostToolUse`  | `Stop`        |
 
 Claude Code's contract is wired precisely and verified. Gemini/Copilot event names (`*`) follow
 their documented hook references but are wired best-effort; for those, the AGENTS.md routing block
 is the behavioral guarantee. Sources: [Claude Code hooks](https://code.claude.com/docs/en/hooks.md),
 [Gemini CLI hooks](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md),
-[Copilot hooks](https://docs.github.com/en/copilot/reference/hooks-reference).
+[Copilot hooks](https://docs.github.com/en/copilot/reference/hooks-reference),
+[Antigravity hooks](https://antigravity.google/docs/hooks). The Antigravity contract was checked
+against `agy` 1.4.7 (its embedded hooks reference and a live run, 2026-12-08). The live run did not reach every part of it; [ADR 0032](../../../docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md) lists
+the gaps (`ask` with nobody to answer, `injectSteps` reaching the model, the `edit_file` argument
+names, `conversationId` in the agent's shell).
 
-**The approve advice (`pretool-shell`) is wired on Claude Code and Copilot only.** It answers
-"ask" on the `PreToolUse` / `preToolUse` shell tool (`Bash` / `bash`). Gemini CLI's `BeforeTool`
+**Gemini CLI is legacy** ([ADR 0032](../../../docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md)).
+Consumer Gemini CLI no longer serves requests, and Antigravity replaces it. The Gemini wiring stays
+and still works for the tiers that run it, but the installer warns whenever a run wires gemini or
+finds a `.gemini/` folder, and the verifier reports `gemini.legacy` when gemini is wired. To switch,
+re-run with `--tools antigravity` in place of `gemini`; remove the Gemini wiring when you are ready.
+
+**The approve advice (`pretool-shell`) is wired on Claude Code, Copilot and Antigravity.** It
+answers "ask" on the shell tool (`Bash` / `bash` / `run_command`). Gemini CLI's `BeforeTool`
 has no "ask" decision, only allow or deny, so Gemini gets no shell hook; there the key touch is the
 only prompt. Where nobody can answer a prompt (`claude -p` with no permission host, the Copilot
 cloud agent, Copilot autopilot), the tool turns "ask" into a deny, and the agent reads the reason.
@@ -83,9 +94,9 @@ cloud agent, Copilot autopilot), the tool turns "ask" into a deny, and the agent
 each live lease the session holds, that handoff's Current state, Verify, Decisions, and Ruled out —
 about 2,000 characters per doc and 6,000 in total, with anything cut pointing at
 `handoff show <id> --section <name>`. It reports lease expiry and never extends the lease. **On
-Gemini CLI and Copilot CLI held-lease context is not restored after compaction:** Gemini's
+Gemini CLI, Copilot CLI and Antigravity held-lease context is not restored after compaction:** Gemini's
 `PreCompress` is advisory and cannot inject, its `SessionStart` has no compaction trigger, and
-Copilot has no compaction event. The `run-handoff` skill tells agents there to re-read their held
+Copilot and Antigravity have no compaction event. The `run-handoff` skill tells agents there to re-read their held
 handoffs with `handoff show` when they notice a compaction.
 
 ### VS Code chat and the Copilot surfaces
@@ -122,6 +133,22 @@ wired Claude and Copilot
   match `write_file|replace`. Gemini tests a matcher as a case-sensitive regular expression against
   its own tool names, so the Claude names never fire there. The gate reads `tool_input.file_path`,
   relative to the session's `cwd`, and refuses with a top-level `decision`.
+- **Antigravity's file holds named hooks, and this skill owns the one named `handoff`.**
+  `.agents/hooks.json` is an object of named hooks; setup-graph-hooks owns `graph-hooks` in the same
+  file, and every other key is yours and is kept as it is. A top-level `"hooks"` key is the Claude
+  shape, which Antigravity reads as one hook named `hooks`: it is kept, and the verifier warns
+  `antigravity.claude_shape`. A hook runs with `.agents/` as its working directory, so each command
+  starts with `cd ..`. The edit hooks match the CLI tools `write_file|edit_file|create_file` and the
+  IDE tools `write_to_file|replace_file_content|multi_replace_file_content`; the gate reads
+  `toolCall.args.Path`, `TargetFile` or `AbsolutePath`, relative to the payload `cwd`, and refuses
+  with a top-level `decision`. An edit whose path it cannot read is refused when the payload names
+  the board. The session is the payload `conversationId`; a claim made from the
+  agent's own shell records no session, so the gate lets the claimant through and still blocks a doc
+  nobody holds. The stop nag continues the agent **once** per conversation with the release
+  reminder, then lets it stop: Antigravity's `continuationActive`, or a marker file in `$TMPDIR`,
+  keeps it from looping. The nag fires only for a lease whose claim recorded that
+  `conversationId`. A claim made from the agent's own shell records none, so today the nag stays
+  silent for it; `claim` reading `conversationId` is a later change.
 - **The verifier fails `vscode.copilot_off_uncovered`** when `.github/hooks/handoff.json` is switched off in VS Code but
   the committed Claude-format file does not cover it. That combination silently removes these hooks
   for every teammate in VS Code chat.
@@ -167,7 +194,8 @@ REPO="$(git rev-parse --show-toplevel)"
 ### 2. Detect tools, and ask which to wire
 
 Mirror `initial-project`. Detect by marker — Claude (`.claude/`, `CLAUDE.md`), Gemini (`.gemini/`,
-`GEMINI.md`), Copilot (`.github/copilot-instructions.md`). Present them with `AskUserQuestion`
+`GEMINI.md`), Copilot (`.github/copilot-instructions.md`), Antigravity (`ANTIGRAVITY.md`,
+`.antigravity/`, `.agents/hooks.json`). Present them with `AskUserQuestion`
 (`multiSelect: true`), pre-selecting the detected ones. The universal payload installs regardless.
 
 ### 3. Pick the primary (hard-enforcement) tool — REQUIRED
@@ -309,7 +337,7 @@ committing a path outside itself. Without it such a repo gets two tracked files 
 `../`, which have to be reverted by hand after every install — a step that gets skipped once and
 committed forever. The cost is real and worth stating: with no routing block, an agent in that
 repo does not learn the protocol from `AGENTS.md`, so the board's own `README.md` becomes the
-only place it is written down. Gemini and Copilot have no uncommitted config location, so
+only place it is written down. Gemini, Copilot and Antigravity have no uncommitted config location, so
 `--local-wiring` skips them with a notice instead of writing a file it promised not to touch.
 
 ### 7. Verify it fires

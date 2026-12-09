@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Handoff hooks — makes the claim/release protocol self-enforcing.
 # Wired into each tool's hook config by setup-handoff (see the skill).
-# Usage: hooks.sh --kind sessionstart|pretool-edit|pretool-shell|posttool-edit|stop [--tool claude|gemini|copilot] [--repo <name>] [--project-dir <path>]
+# Usage: hooks.sh --kind sessionstart|pretool-edit|pretool-shell|posttool-edit|stop [--tool claude|gemini|copilot|antigravity] [--repo <name>] [--project-dir <path>]
 #
 # Every kind reads the hook's JSON payload on stdin. Identity is the payload's
 # session_id, which `handoff claim` records verbatim into .locks/<id>/owner as
@@ -72,8 +72,9 @@ done
 # `handoff approve`, and says nothing otherwise. It never denies, and any failure means no answer.
 # It runs before the board setup below because it fires on every shell command and needs no board.
 # Gemini has no "ask" decision, so it is never wired there and answers nothing if wired by hand.
+# Antigravity has one: its run_command sends the command as toolCall.args.CommandLine.
 if [ "$KIND" = pretool-shell ]; then
-  case "$TOOL" in claude | copilot) ;; *) exit 0 ;; esac
+  case "$TOOL" in claude | copilot | antigravity) ;; *) exit 0 ;; esac
   command -v python3 > /dev/null 2>&1 || exit 0
   # The payload goes in as argv: a `python3 -` program would take stdin, where the payload arrives.
   python3 -I -c '
@@ -84,9 +85,11 @@ try:
     ti = d.get("tool_input")
     if ti is None:
         ti = d.get("toolArgs")
+    if ti is None and isinstance(d.get("toolCall"), dict):
+        ti = d["toolCall"].get("args")
     if isinstance(ti, str):
         ti = json.loads(ti)
-    cmd = ti.get("command") if isinstance(ti, dict) else None
+    cmd = (ti.get("command") or ti.get("CommandLine")) if isinstance(ti, dict) else None
 except Exception:
     sys.exit(0)
 if not isinstance(cmd, str) or not re.search(
@@ -100,6 +103,8 @@ out = {"hookSpecificOutput": {"hookEventName": event,
     "permissionDecision": "ask", "permissionDecisionReason": reason}}
 if tool == "copilot":  # the hooks reference documents top-level fields
     out = {"permissionDecision": "ask", "permissionDecisionReason": reason, **out}
+elif tool == "antigravity":  # agy reads a top-level decision and reason
+    out = {"decision": "ask", "reason": reason}
 print(json.dumps(out))
 ' "$TOOL" "$(cat)" 2> /dev/null
   exit 0
@@ -361,7 +366,7 @@ lock_live() { [ -d "$LOCKS/$1" ] && [ "$(date +%s)" -lt "$(lock_expires "$1")" ]
 is_archived() { [ -f "$(arch_file "$1")" ]; }
 
 # --- payload field extraction: python3 first (repo standard), sed fallback ------------
-py_field() { # $1 = session|path|paths|source|tool|parses
+py_field() { # $1 = session|path|paths|source|tool|parses|continuation
   printf '%s' "$PAYLOAD" | python3 -I -c '
 import json, os, re, sys
 try:
@@ -372,13 +377,17 @@ w = sys.argv[1]
 if w == "parses":
     print("1" if isinstance(d, dict) else "")
 elif w == "tool":
-    print(d.get("tool_name") or d.get("toolName") or "")
+    tc = d.get("toolCall") if isinstance(d.get("toolCall"), dict) else {}
+    print(d.get("tool_name") or d.get("toolName") or tc.get("name") or "")
 elif w == "session":
-    print(d.get("session_id") or d.get("sessionId") or "")
+    print(d.get("session_id") or d.get("sessionId") or d.get("conversationId") or "")
 elif w == "source":
     print(d.get("source") or "")
+elif w == "continuation":  # 0, not empty, when it parsed: field() must not fall back to sed
+    print("1" if isinstance(d, dict) and d.get("continuationActive") is True else "0")
 else:
-    ti = d.get("tool_input") or d.get("toolArgs") or {}
+    tc = d.get("toolCall") if isinstance(d.get("toolCall"), dict) else {}
+    ti = d.get("tool_input") or d.get("toolArgs") or tc.get("args") or {}
     if isinstance(ti, str):  # Copilot can send toolArgs as a JSON string, or as raw patch text
         try:
             ti = json.loads(ti)
@@ -389,8 +398,9 @@ else:
         tr = {}
     found, texts = [], []
     if isinstance(ti, dict):
-        # The Copilot edit and create tools name the file `path`.
-        for k in ("file_path", "filePath", "path"):
+        # The Copilot edit and create tools name the file `path`. The Antigravity write_file and
+        # edit_file send Path, the IDE edit tools TargetFile, and view_file AbsolutePath.
+        for k in ("Path", "TargetFile", "AbsolutePath", "file_path", "filePath", "path"):
             v = ti.get(k)
             if isinstance(v, str) and v:
                 found.append(v)
@@ -415,11 +425,12 @@ else:
     print("\n".join(out) if w == "paths" else (out[0] if out else ""))
 ' "$1" 2> /dev/null
 }
-sed_field() { # $1 = session|path|source|tool  (best-effort, no python3)
+sed_field() { # $1 = session|path|source|tool|continuation  (best-effort, no python3)
   case "$1" in
+    continuation) case "$PAYLOAD" in *'"continuationActive":true'* | *'"continuationActive": true'*) echo 1 ;; *) echo 0 ;; esac ;;
     tool) printf '%s' "$PAYLOAD" | sed -n 's/.*"tool_\{0,1\}[nN]ame"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
     source) printf '%s' "$PAYLOAD" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
-    session) printf '%s' "$PAYLOAD" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
+    session) printf '%s' "$PAYLOAD" | sed -n -e 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' -e 's/.*"conversationId"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
     path | paths) printf '%s' "$PAYLOAD" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1 ;;
   esac
 }
@@ -455,7 +466,7 @@ _emit() { # $1 = mode (deny|context|stop)  $2 = payload string  ($TOOL from env)
 import json, sys
 tool, mode, s = sys.argv[1], sys.argv[2], sys.argv[3]
 if mode == "deny":
-    if tool == "gemini":
+    if tool in ("gemini", "antigravity"):
         o = {"decision": "deny", "reason": s}
     elif tool == "copilot":
         # The hooks reference documents top-level fields; the wrapper is kept for older runtimes.
@@ -466,8 +477,13 @@ if mode == "deny":
         o = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
              "permissionDecision": "deny", "permissionDecisionReason": s}}
 elif mode == "context":
-    ev = "sessionStart" if tool == "copilot" else "SessionStart"
-    o = {"hookSpecificOutput": {"hookEventName": ev, "additionalContext": s}}
+    if tool == "antigravity":
+        o = {"injectSteps": [{"systemMessage": {"systemMessage": s}}]}
+    else:
+        ev = "sessionStart" if tool == "copilot" else "SessionStart"
+        o = {"hookSpecificOutput": {"hookEventName": ev, "additionalContext": s}}
+elif tool == "antigravity":  # stop: "continue" re-enters the agent loop with the reason
+    o = {"decision": "continue", "reason": s}
 else:  # stop
     o = {"systemMessage": s}
 print(json.dumps(o))
@@ -916,14 +932,19 @@ Re-run setup-handoff to update it, or fix config.json if it exists but is malfor
     if [ -z "$paths" ]; then
       # A payload python3 parsed but that names no file is not a file edit -- a terminal call
       # reaching this gate under VS Code, say, whose command may well name the board (ADR 0024).
-      if command -v python3 > /dev/null 2>&1 && [ "$(py_field parses)" = 1 ]; then
+      # Not on Antigravity: its matcher sends only edit tools, so a parsed payload with no path
+      # key this hook knows is an edit it cannot read, and it falls through to the fail-safe.
+      if [ "$TOOL" != antigravity ] && command -v python3 > /dev/null 2>&1 && [ "$(py_field parses)" = 1 ]; then
         exit 0
       fi
       # FAIL-SAFE: couldn't parse the path. Only refuse if the payload clearly targets
       # the handoff dir — never block ordinary files over a broken parser.
+      why="could not parse the hook payload — is python3 present?"
+      [ "$TOOL" = antigravity ] && why="could not read a file path from this edit"
+      # A repo-relative path reads `".agents/handoff/...` in the payload: a quote, not a slash.
       case "$PAYLOAD" in
-        *"$DIR"* | */.agents/handoff/*)
-          deny "Cannot verify handoff-lease ownership (could not parse the hook payload — is python3 present?). Refusing this edit to fail safe. Fix the toolchain, or claim the handoff first."
+        *"$DIR"* | */.agents/handoff/* | *'".agents/handoff/'*)
+          deny "Cannot verify handoff-lease ownership (${why}). Refusing this edit to fail safe. Fix the toolchain, or claim the handoff first."
           ;;
         *) exit 0 ;;
       esac
@@ -969,6 +990,18 @@ EOF
     done
     [ -z "$held" ] && exit 0
     held="${held% }"
+    # Antigravity's stop nag continues the agent ONCE per conversation (owner's call, 2026-12-08):
+    # agy's own continuationActive, or a marker this hook leaves, lets every later stop through,
+    # so the nag cannot loop even when a release fails. The marker is never deleted here.
+    if [ "$TOOL" = antigravity ]; then
+      [ "$(field continuation)" = 1 ] && exit 0
+      case "$session" in "" | */* | *..*) exit 0 ;; esac
+      marker="${TMPDIR:-/tmp}/handoff-stop-nag-$session"
+      # The temp dir can be a shared /tmp: a link planted at the marker's name, dangling or not,
+      # is never written through. noclobber creates with O_EXCL, which refuses any existing name.
+      { [ -e "$marker" ] || [ -L "$marker" ]; } && exit 0
+      (set -C && : > "$marker") 2> /dev/null || exit 0
+    fi
     _emit stop "⚠️  You still hold handoff lease(s): ${held}
 Release so others are not blocked: ${hd}/handoff release <id> --status open|blocked|done"
     ;;

@@ -120,6 +120,9 @@
     "docs/adr/0031-an-approval-is-signed-by-a-hardware-key-and-gates-nothing.md": {
       "W1": 9
     },
+    "docs/adr/0032-antigravity-replaces-gemini-cli-as-the-third-tool.md": {
+      "W1": 7
+    },
     "docs/adr/0033-the-secret-guard-hook-timeout-covers-a-stalled-machine.md": {
       "W1": 5
     },
@@ -180,6 +183,9 @@
     "docs/superpowers/plans/2026-12-07-approval-advice-hook.md": {
       "W1": 8
     },
+    "docs/superpowers/plans/2026-12-08-antigravity-tool.md": {
+      "W1": 15
+    },
     "docs/superpowers/plans/2026-12-08-governance-check-skill.md": {
       "L3": 2,
       "W1": 10
@@ -206,6 +212,9 @@
     "docs/superpowers/specs/2026-12-07-approval-advice-hook-design.md": {
       "W1": 6
     },
+    "docs/superpowers/specs/2026-12-08-antigravity-tool-design.md": {
+      "W1": 16
+    },
     "docs/superpowers/specs/2026-12-08-governance-check-skill-design.md": {
       "L3": 1,
       "W2": 1
@@ -224,7 +233,7 @@
       "W1": 23
     },
     "docs/usage/graph-hooks.md": {
-      "W1": 1
+      "W1": 2
     },
     "docs/usage/handoff-team-and-personal-boards.md": {
       "W1": 1
@@ -276,7 +285,7 @@
       "W1": 84
     },
     "skills/engineering/setup-graph-hooks/SKILL.md": {
-      "W1": 38,
+      "W1": 41,
       "W2": 1
     },
     "skills/engineering/setup-handoff/SKILL.md": {

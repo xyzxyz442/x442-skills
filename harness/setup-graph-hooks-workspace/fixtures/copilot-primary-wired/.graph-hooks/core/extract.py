@@ -8,8 +8,10 @@
 # cores consume without knowing which tool produced it.
 #
 # The container of tool arguments differs by tool:
-#   Claude / Gemini / Antigravity -> "tool_input"   (snake_case)
+#   Claude / Gemini               -> "tool_input"   (snake_case)
 #   GitHub Copilot                -> "toolArgs"      (camelCase)
+#   Antigravity                   -> "toolCall.args" (PascalCase keys: CommandLine, Path,
+#                                    AbsolutePath; agy 1.4.7, live probe 2026-12-08)
 #   VS Code chat (Claude format)  -> "tool_input", but a file read's path is "filePath"
 # Extraction is shape-tolerant (it tries both, then top level), so a contract drift in
 # one tool degrades to "no match" rather than a crash. --tool is accepted for clarity
@@ -24,8 +26,8 @@ import sys
 def args_container(payload):
     """The dict holding a tool's arguments, or None when the payload has no usable shape.
 
-    The fallback ORDER is the contract: `tool_input` before `toolArgs` before the payload
-    itself. A Copilot payload carries only `toolArgs`, so reversing these two would read a
+    The fallback ORDER is the contract: `tool_input` before `toolArgs` before Antigravity's
+    `toolCall.args` before the payload itself. A Copilot payload carries only `toolArgs`, so reversing these two would read a
     Claude payload's arguments out of the wrong key and silently extract nothing.
     """
     if not isinstance(payload, dict):
@@ -34,6 +36,10 @@ def args_container(payload):
         v = payload.get(key)
         if v is not None:
             return v if isinstance(v, dict) else None
+    if "toolCall" in payload:
+        call = payload.get("toolCall")
+        args = call.get("args") if isinstance(call, dict) else None
+        return args if isinstance(args, dict) else None
     return payload
 
 
@@ -47,10 +53,16 @@ def extract(payload, field: str) -> str:
     if ti is None:
         return ""
     if field == "command":
-        return ti.get("command", "") or ""
+        return ti.get("command") or ti.get("CommandLine") or ""
     if field == "readtarget":
         parts = [
-            str(ti.get("file_path") or ti.get("filePath") or ""),
+            str(
+                ti.get("file_path")
+                or ti.get("filePath")
+                or ti.get("Path")
+                or ti.get("AbsolutePath")
+                or ""
+            ),
             str(ti.get("pattern") or ""),
             str(ti.get("path") or ""),
         ]
@@ -132,6 +144,32 @@ def _selftest() -> int:
     # An unknown field is "" too, not a KeyError -- --field is choices-constrained at the CLI,
     # but the cores import this module directly.
     assert extract(claude, "nonesuch") == ""
+
+    # Antigravity (agy 1.4.7, probe 2026-12-08): arguments ride in toolCall.args, with
+    # PascalCase keys. run_command sends CommandLine; read_file / view_file send Path (or
+    # AbsolutePath). A null args object degrades to "", like every other shape.
+    ag_shell = {
+        "toolCall": {
+            "name": "run_command",
+            "args": {"CommandLine": "grep -rn foo src/"},
+        }
+    }
+    assert extract(ag_shell, "command") == "grep -rn foo src/"
+    ag_read = {"toolCall": {"name": "read_file", "args": {"Path": "/r/a.ts"}}}
+    assert extract(ag_read, "readtarget") == "/r/a.ts"
+    ag_view = {"toolCall": {"name": "view_file", "args": {"AbsolutePath": "/r/b.ts"}}}
+    assert extract(ag_view, "readtarget") == "/r/b.ts"
+    assert extract(ag_shell, "readtarget") == "", "shell call must not look like a read"
+    assert (
+        extract(ag_read, "command") == ""
+    ), "file read must not look like a shell command"
+    for payload in (
+        {"toolCall": {"args": None}},
+        {"toolCall": None},
+        {"toolCall": {"args": []}},
+    ):
+        assert extract(payload, "command") == "", repr(payload)
+        assert extract(payload, "readtarget") == "", repr(payload)
 
     print("extract.py selftest: OK")
     return 0
