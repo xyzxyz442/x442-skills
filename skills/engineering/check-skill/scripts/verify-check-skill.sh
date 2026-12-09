@@ -11,7 +11,8 @@
 # names the CHECK; `level` carries the outcome (pass, warn, fail).
 #
 #   config.present  .check-skill.json exists at the repo root (FAIL when absent)
-#   check.clean     check-skill.py --all passes; one FAIL per failing (file, rule)
+#   check.clean     check-skill.py --all passes; one FAIL per failing (file, rule); a warn when
+#                   the check is skipped because the config is missing
 #   hook.wired      a hook file calls check-skill.py (warn when none does)
 set -uo pipefail
 
@@ -32,6 +33,12 @@ cd "$TARGET" 2> /dev/null || {
 }
 ROOT=$(git rev-parse --show-toplevel 2> /dev/null) || ROOT="$PWD"
 cd "$ROOT"
+
+# The exact command that rewrites the baseline, with the script path from the repo root.
+case "$CHECK" in
+  "$ROOT"/*) UPDATE_CMD="python3 -I ${CHECK#"$ROOT"/} --all --update-baseline" ;;
+  *) UPDATE_CMD="python3 -I $CHECK --all --update-baseline" ;;
+esac
 
 P=0
 F=0
@@ -81,7 +88,7 @@ if [ -f .check-skill.json ]; then
   ok config.present ".check-skill.json present at repo root"
   HAVE_CONFIG=1
 else
-  bad config.present ".check-skill.json missing — create it with your prefix first, for example {\"prefix\": \"x442-\"}, then run: python3 -I $CHECK --all --update-baseline"
+  bad config.present ".check-skill.json missing — create it with your prefix first, for example {\"prefix\": \"x442-\"}, then run: $UPDATE_CMD"
 fi
 
 section "2. The check"
@@ -109,7 +116,7 @@ PY
     if [ -s "$FAILING" ]; then
       while IFS="$(printf '\t')" read -r path rule count base status; do
         if [ "$status" = fell ]; then
-          bad check.clean "$path $rule count $count, baseline $base — lower the baseline: run --update-baseline and stage .check-skill.json"
+          bad check.clean "$path $rule count $count, baseline $base — lower the baseline: run $UPDATE_CMD and stage .check-skill.json"
         else
           bad check.clean "$path $rule count $count, baseline $base — run check-skill.py --all --all-findings to list them"
         fi

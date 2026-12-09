@@ -47,6 +47,15 @@ mk_skill() {
   } > "$1/skills/$2/SKILL.md"
 }
 
+# has TEXT NEEDLE : yes when TEXT contains NEEDLE. A helper, because a case statement inside a
+# command substitution does not parse on bash 3.2.
+has() {
+  case "$1" in
+    *"$2"*) echo yes ;;
+    *) echo no ;;
+  esac
+}
+
 # write_config DIR [BASELINE_JSON] [EXCLUDE_JSON]
 write_config() {
   local b="${2:-}" e="${3:-}"
@@ -273,7 +282,7 @@ g "$R" mv skills/demo skills/moved/demo
 msg="$(out "$R" --staged)"
 stale=no
 case "$msg" in
-  *'baseline names the old path skills/demo/SKILL.md — run --update-baseline and stage .check-skill.json'*) stale=yes ;;
+  *'baseline names the old path skills/demo/SKILL.md — run python3 -I '*'check-skill.py --staged --update-baseline and stage .check-skill.json'*) stale=yes ;;
 esac
 chk "rename with a stale baseline entry: --staged exits 1 and names the old path" "rc=1 line=yes" \
   "rc=$(rc "$R" --staged) line=$stale"
@@ -669,6 +678,122 @@ R="$SCRATCH/allow-f2"
 new_repo "$R"
 printf -- '---\nname: x442-demo\n# check-skill: allow F2\ndescription: Use when X: Y\n---\nbody\n' > "$R/$SKILL"
 chk "an allow marker applies to a frontmatter rule" "rc=0 F2=none" "rc=$(rc "$R") F2=$(jstat "$R" "$SKILL" F2)"
+
+echo "== the update command in messages (A1)"
+
+R="$SCRATCH/a1-fell"
+new_repo "$R"
+mk_skill "$R" demo x442-demo "Use when testing" 500
+write_config "$R" '{"skills/demo/SKILL.md": {"F4": 1}}'
+msg="$(out "$R")"
+full=no
+case "$msg" in *'run python3 -I '*'check-skill.py --all --update-baseline and stage .check-skill.json'*) full=yes ;; esac
+chk "fell message prints the full command for --all mode" yes "$full"
+mk_skill "$R" demo x442-demo "Use when testing" 500
+g "$R" add -A
+msg="$(out "$R" --staged)"
+full=no
+case "$msg" in *'run python3 -I '*'check-skill.py --staged --update-baseline and stage'*) full=yes ;; esac
+# The staged run sees no change (nothing staged), so use a staged fall instead.
+mk_skill "$R" demo x442-demo "Use when testing" 3
+g "$R" add -A
+msg="$(out "$R" --staged)"
+case "$msg" in *'run python3 -I '*'check-skill.py --staged --update-baseline and stage'*) full=yes ;; esac
+chk "fell message prints the full command for --staged mode" yes "$full"
+
+R="$SCRATCH/a1-rise"
+new_repo "$R"
+mk_skill "$R" demo x442-demo "Use when testing" 501
+msg="$(out "$R" --all --update-baseline)"
+rise=no
+case "$msg" in *'accepted rise: skills/demo/SKILL.md F4 0 -> 1'*) rise=yes ;; esac
+chk "update-baseline prints each accepted rise" "rc=0 rise=yes" "rc=$(rc "$R" --all --update-baseline) rise=$rise"
+mk_skill "$R" demo x442-demo "Use when testing" 3
+msg="$(out "$R" --all --update-baseline)"
+quiet=yes
+case "$msg" in *'accepted rise'*) quiet=no ;; esac
+chk "update-baseline prints no rise line for a fall" yes "$quiet"
+
+echo "== the rename or delete note (A2)"
+
+NOTE_TEXT='a rename or delete can break links in other files'
+R="$SCRATCH/a2-rename"
+new_repo "$R"
+mkdir -p "$R/skills/moved"
+g "$R" mv skills/demo skills/moved/demo
+msg="$(out "$R" --staged)"
+got=no
+case "$msg" in *"$NOTE_TEXT"*'run --all before you push'*) got=yes ;; esac
+chk "a staged rename prints the note and exits 0" "rc=0 note=yes" "rc=$(rc "$R" --staged) note=$got"
+
+R="$SCRATCH/a2-delete"
+new_repo "$R"
+g "$R" rm -q skills/demo/SKILL.md
+msg="$(out "$R" --staged)"
+got=no
+case "$msg" in *"$NOTE_TEXT"*) got=yes ;; esac
+chk "a staged delete prints the note" yes "$got"
+
+R="$SCRATCH/a2-range"
+new_repo "$R"
+g "$R" rm -q skills/demo/SKILL.md
+g "$R" commit -q -m del
+msg="$(out "$R" --range HEAD~1..HEAD)"
+got=no
+case "$msg" in *"$NOTE_TEXT"*) got=yes ;; esac
+chk "a ranged delete prints the note" yes "$got"
+
+R="$SCRATCH/a2-none"
+new_repo "$R"
+mk_skill "$R" demo x442-demo "Use when testing" 4
+g "$R" add -A
+msg="$(out "$R" --staged)"
+got=no
+case "$msg" in *"$NOTE_TEXT"*) got=yes ;; esac
+chk "a plain edit prints no note" no "$got"
+
+echo "== the root (B1)"
+
+NOGIT="$SCRATCH/not-a-repo"
+mkdir -p "$NOGIT"
+msg="$(out "$NOGIT")"
+chk "a --root that is not a git work tree exits 2 with a message" "rc=2 msg=yes" \
+  "rc=$(rc "$NOGIT") msg=$(has "$msg" 'not a git work tree')"
+
+R="$SCRATCH/b1-sub"
+new_repo "$R"
+mkdir -p "$R/skills/demo/deep"
+chk "a --root that names a subfolder resolves to the git top level" "rc=0 F4=none" \
+  "rc=$(rc "$R/skills/demo/deep") F4=$(jstat "$R/skills/demo/deep" "$SKILL" F4)"
+mk_skill "$R" demo x442-demo "Use when testing" 501
+chk "a --root subfolder finds the same findings as the top level" "rc=1 F4=rose" \
+  "rc=$(rc "$R/skills/demo/deep") F4=$(jstat "$R/skills/demo/deep" "$SKILL" F4)"
+
+R="$SCRATCH/b1-nogit"
+new_repo "$R"
+PYBIN="$(command -v python3)"
+msg="$(PATH=/nonexistent "$PYBIN" -I "$CHECK" --root "$R" 2>&1)"
+code=$?
+chk "a missing git binary exits 2 with a message and no traceback" "rc=2 msg=yes tb=no" \
+  "rc=$code msg=$(has "$msg" 'git was not found') tb=$(has "$msg" Traceback)"
+
+echo "== literal pathspecs (B3)"
+
+R="$SCRATCH/b3-glob"
+new_repo "$R"
+printf '# Real\n' > "$R/skills/demo/real.md"
+printf '# Star\n' > "$R/skills/demo/lit*.md"
+printf '[a](re*.md) [b](lit*.md)\n' | note "$R"
+g "$R" add -A
+g "$R" commit -q -m glob
+chk "all: a glob character names no file but itself" "L1=rose count=1" \
+  "L1=$(jstat "$R" "$NOTES" L1 --all) count=$(jcount "$R" "$NOTES" L1 --all)"
+printf '[a](re*.md) [b](lit*.md) more\n' | note "$R"
+g "$R" add -A
+chk "staged: the same target set gives the same L1 count" "1" "$(jcount "$R" "$NOTES" L1 --staged)"
+printf '\n' >> "$R/$NOTES"
+g "$R" commit -q -am more
+chk "range: the same target set gives the same L1 count" "1" "$(jcount "$R" "$NOTES" L1 --range HEAD~1..HEAD)"
 
 echo "== verify-check-skill.sh"
 
