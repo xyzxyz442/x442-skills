@@ -29,7 +29,11 @@ step() { # label dir command...
   (cd "$ROOT/$dir" && "$@")
 }
 
-job_standalone() { step "verify-standalone" . bash scripts/verify-standalone.sh; }
+job_standalone() {
+  step "verify-standalone.selftest" . bash scripts/verify-standalone.selftest.sh || return 1
+  step "verify-standalone" . bash scripts/verify-standalone.sh || return 1
+  step "verify-standalone --messages" . bash scripts/verify-standalone.sh --messages
+}
 
 job_no_rm() { step "verify-no-rm" . bash scripts/verify-no-rm.sh; }
 

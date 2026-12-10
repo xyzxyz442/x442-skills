@@ -29,14 +29,29 @@ fixture, and commit the _skill_ improvement, not the _install output_.
 
 ## What the check enforces
 
-[`scripts/verify-standalone.sh`](../scripts/verify-standalone.sh) is read-only and runs three
-passes over git-tracked text files.
+[`scripts/verify-standalone.sh`](../scripts/verify-standalone.sh) is read-only and runs four
+passes over git-tracked text files. The `names` and `paths` passes also run over commit
+messages.
 
-| Check      | Fails on                                                                                  | Rationale                                                               |
-| ---------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `wiring`   | any `../` inside `.claude/`, `.gemini/`, `.vscode/`, `.husky/`, `.github/hooks/`          | tool config is executed; it must never reach outside the repo           |
-| `escaping` | a `..`-relative path whose first segment names nothing anywhere in this repo              | an intra-repo relative path always resolves to a name the repo contains |
-| `names`    | any identifier in [`scripts/standalone-denylist.txt`](../scripts/standalone-denylist.txt) | pins names that have actually leaked before so they cannot return       |
+| Check      | Fails on                                                                         | Rationale                                                               |
+| ---------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `wiring`   | any `../` inside `.claude/`, `.gemini/`, `.vscode/`, `.husky/`, `.github/hooks/` | tool config is executed; it must never reach outside the repo           |
+| `escaping` | a `..`-relative path whose first segment names nothing anywhere in this repo     | an intra-repo relative path always resolves to a name the repo contains |
+| `names`    | any identifier on the denylist, which lives outside the repo (see below)         | pins names that have actually leaked before so they cannot return       |
+| `paths`    | `/Users/NAME` or `/home/NAME` where NAME is not a known placeholder              | a home path names one machine and its owner                             |
+
+### Where the denylist lives
+
+The names the check forbids are themselves the leak, so the list is never committed. The
+script reads it from the first of these that exists:
+
+1. `STANDALONE_DENYLIST`, one name per line or comma-separated. CI reads it from the repository
+   secret of the same name.
+2. `<git-common-dir>/info/standalone-denylist.txt` in your clone. Git never commits this file,
+   and every worktree of the clone shares it.
+
+With neither, the `names` check is skipped and the run says so. The other checks still run.
+When you remove a name from the repo, add it to both places, so it cannot come back.
 
 The `escaping` check needs no list to maintain: `../lib/grade_common.py` passes because `lib`
 exists in the tree, and a path naming a repo this tree does not contain fails because it does
@@ -45,27 +60,35 @@ not. Build output (`../coverage`) and elided paths (`../.../handoff`) are exempt
 ## Running it
 
 ```text
-scripts/verify-standalone.sh                 # every tracked file
-scripts/verify-standalone.sh --staged        # only staged files (what pre-commit runs)
-scripts/verify-standalone.sh docs/foo.md     # specific paths
+scripts/verify-standalone.sh                    # every tracked file
+scripts/verify-standalone.sh --staged           # only staged files (what pre-commit runs)
+scripts/verify-standalone.sh --message FILE     # one commit message (what commit-msg runs)
+scripts/verify-standalone.sh --messages         # every commit message reachable from HEAD
+scripts/verify-standalone.sh docs/foo.md        # specific paths
 ```
 
-It runs automatically in two places:
+It runs automatically in three places:
 
-- **`pre-commit`**, via [`scripts/husky.sh`](../scripts/husky.sh), on staged files only.
+- **`pre-commit`**, via [`scripts/husky-pre-commit.local.sh`](../scripts/husky-pre-commit.local.sh),
+  on staged files only.
+- **`commit-msg`**, via [`scripts/husky-commit-msg.local.sh`](../scripts/husky-commit-msg.local.sh),
+  on the message before the commit exists. A pushed message can only be taken back with a
+  history rewrite.
 - **CI**, via [`.github/workflows/standalone.yml`](../.github/workflows/standalone.yml), on the
-  full tree for every push to `main`. Before a merge, `pnpm run ci` runs the same check locally.
+  full tree and every commit message for every push to `main`. Before a merge, `pnpm run ci`
+  runs the same checks locally.
 
 ## Writing examples that pass
 
 Use neutral placeholders. The repo already uses these; stay consistent with them.
 
-| Instead of                 | Write                                 |
-| -------------------------- | ------------------------------------- |
-| a real repo name           | `acme-api`, `acme-lib`, `svc-billing` |
-| a real workspace path      | `../workspace/src`, `../acme-lib`     |
-| a real group or team name  | `acme`, `platform`, `<group>`         |
-| a real service description | "billing usage ingest"                |
+| Instead of                 | Write                                     |
+| -------------------------- | ----------------------------------------- |
+| a real repo name           | `acme-api`, `acme-lib`, `svc-billing`     |
+| a real workspace path      | `../workspace/src`, `../acme-lib`         |
+| a real group or team name  | `acme`, `platform`, `<group>`             |
+| a real service description | "billing usage ingest"                    |
+| a path on your machine     | `~/src/acme-api`, `$HOME`, `/Users/alice` |
 
 ## The escape hatch
 

@@ -115,9 +115,11 @@ so the default install stays safe to run on any checkout.
   team, service, group, or product names in docs, examples, or fixtures. That includes wiring
   this repo into a dedicated board, graph, or workspace owned elsewhere — install those _from_ here,
   do not commit the result _into_ here. Examples use neutral placeholders (`acme-api`,
-  `acme-lib`, `svc-a`, `../workspace/src`). Enforced by
-  [`scripts/verify-standalone.sh`](scripts/verify-standalone.sh), which runs on `pre-commit`
-  and in CI — see [docs/standalone-rule.md](docs/standalone-rule.md) for the escape hatch.
+  `acme-lib`, `svc-a`, `../workspace/src`). The same holds for commit messages, and for paths on
+  your machine (`/Users/NAME/...`). Enforced by
+  [`scripts/verify-standalone.sh`](scripts/verify-standalone.sh), which runs on `pre-commit`, on
+  `commit-msg` and in CI. Its denylist lives outside the repo — see
+  [docs/standalone-rule.md](docs/standalone-rule.md) for where, and for the escape hatch.
 
 ## Domain language
 

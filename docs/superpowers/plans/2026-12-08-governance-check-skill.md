@@ -20,7 +20,7 @@ the existing harness (`harness/lib/`), GitHub Actions through `scripts/ci.sh`.
 [docs/superpowers/specs/2026-12-08-governance-check-skill-design.md](../specs/2026-12-08-governance-check-skill-design.md).
 Read it before any task. This plan does not repeat its reasons.
 
-**Worktree:** `../x442-skills-governance`, branch
+**Worktree:** a separate git worktree of this repo, on branch
 `feature/governance-check-skill`. All paths below are relative to it.
 
 ## Global constraints

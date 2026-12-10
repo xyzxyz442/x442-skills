@@ -6,25 +6,38 @@
 # here into other repos; the result of such an install must never be committed back *into*
 # here — that is how `../<someone>/...` hook paths and real service names leak in.
 #
-# Three checks, all read-only:
+# Four checks, all read-only:
 #   wiring    a `../` path in tool-config that would execute or read outside the repo
 #   escaping  a `../SEGMENT` path whose first segment names nothing in this repo
-#   names     an identifier listed in scripts/standalone-denylist.txt
+#   names     an identifier on the denylist (see below)
+#   paths     a home directory (/Users/NAME, /home/NAME) whose NAME is not a known placeholder
+#
+# The denylist is kept OUT of the repo, because the names it forbids are themselves the leak:
+# STANDALONE_DENYLIST (the CI secret; one name per line, or comma-separated) wins, then the
+# clone's own <git-common-dir>/info/standalone-denylist.txt, which git never commits and every
+# worktree of the clone shares. With neither, the names check is skipped and says so.
 #
 # Escape hatch: put `standalone-ok` in a comment on the offending line, or
 # `standalone-ok-next-line` on the line above it (the prettier-safe form for markdown). Use it
 # for prose that must quote a real name (a cited vendor doc) — never to re-wire.
 #
-# Usage: scripts/verify-standalone.sh [--staged] [PATH...]
-#   --staged     check only files staged for commit (what the pre-commit hook runs)
-#   PATH...      check only these paths
-#   (no args)    check every git-tracked file
+# Usage: scripts/verify-standalone.sh [--staged | --message FILE | --messages | PATH...]
+#   --staged        check only files staged for commit (what the pre-commit hook runs)
+#   --message FILE  check one commit message (what the commit-msg hook runs); `#` lines ignored
+#   --messages      check the message of every commit reachable from HEAD (what CI runs)
+#   PATH...         check only these paths
+#   (no args)       check every git-tracked file
 #
 # Exit 0 clean, 1 on any violation.
 
 set -euo pipefail
 
-DENYLIST="scripts/standalone-denylist.txt"
+DENYLIST_FILE_NAME="standalone-denylist.txt"
+
+# Home directories that stand in for "some user" in tests and examples. Anything else under
+# /Users/ or /home/ is a real machine's path. A variable or placeholder form ($HOME, <name>) never
+# matches the name pattern, so it needs no entry here.
+HOME_PLACEHOLDERS='^(u|id|me|you|user|users|alice|alice2|bob|carol|other|someone|someone-else|dev-a|dev-b|mr-test-home|runner|example|name|test)$'
 
 # Tool-config directories: a `../` here is wiring, and wiring never legitimately leaves the
 # repo. Kept separate from the escaping check because the bar is absolute, not heuristic.
@@ -146,10 +159,22 @@ check_escaping() {
   done < <(grep -noE -- '\.\./[A-Za-z0-9._-]+' "$@" /dev/null)
 }
 
+denylist_pattern() {
+  # One alternation from the list, wherever it lives; empty when there is no list.
+  local text="" file
+  if [ -n "${STANDALONE_DENYLIST:-}" ]; then
+    text="$STANDALONE_DENYLIST"
+  else
+    file="$(git rev-parse --git-common-dir)/info/$DENYLIST_FILE_NAME"
+    [ -f "$file" ] && text="$(cat "$file")"
+  fi
+  printf '%s\n' "$text" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' \
+    | { grep -vE '^(#|$)' || true; } | paste -sd'|' -
+}
+
 check_names() {
   # One alternation built from the denylist, matched on word boundaries.
-  local pattern
-  pattern="$(grep -vE '^\s*(#|$)' "$DENYLIST" | paste -sd'|' -)"
+  local pattern="$NAME_PATTERN"
   [ -n "$pattern" ] || return 0
 
   local hit
@@ -166,11 +191,95 @@ check_names() {
   done < <(grep -niE "(^|[^A-Za-z0-9_-])($pattern)([^A-Za-z0-9_-]|\$)" "$@" /dev/null)
 }
 
+check_paths() {
+  # A home directory with a real-looking user name is one machine's path, and names its owner.
+  local hit file line name
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    file="${hit%%:*}"
+    line="$(cut -d: -f2 <<< "$hit")"
+    is_hatched "$file" "$line" && continue
+    name="${hit#*:*:}"
+    name="${name#/Users/}"
+    name="${name#/home/}"
+    [[ "$name" =~ $HOME_PLACEHOLDERS ]] && continue
+    report "$file" "$line" paths \
+      "a machine path under a real home directory — use \$HOME, ~, or a placeholder such as /Users/alice"
+  done < <(grep -noE -- '/(Users|home)/[a-z0-9][A-Za-z0-9._-]*' "$@" /dev/null)
+}
+
+# section: commit messages
+# A message is checked like a file: the names and paths checks, with git's comment lines removed.
+# The label stands in for the file name in the report, so a hit reads `commit abc1234:3`.
+check_message_file() { # label message-file
+  local text
+  text="$(mktemp)"
+  grep -v '^#' "$2" > "$text" || true
+  local label="$1" hit why
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    why="a machine path under a real home directory"
+    [ "${hit#*:}" = names ] && why="names a denied identifier — replace it with a neutral placeholder"
+    report "$label" "${hit%%:*}" "${hit#*:}" "$why"
+  done < <(
+    if [ -n "$NAME_PATTERN" ]; then
+      grep -niE "(^|[^A-Za-z0-9_-])($NAME_PATTERN)([^A-Za-z0-9_-]|\$)" "$text" | cut -d: -f1 | sed 's/$/:names/'
+    fi
+    grep -noE -- '/(Users|home)/[a-z0-9][A-Za-z0-9._-]*' "$text" | while IFS= read -r m; do
+      n="${m#*:}"
+      n="${n#/Users/}"
+      n="${n#/home/}"
+      [[ "$n" =~ $HOME_PLACEHOLDERS ]] || echo "${m%%:*}:paths"
+    done
+  )
+  rm -f "$text"
+}
+
+check_messages() { # [--message FILE | --messages]
+  local count=0 sha msg
+  if [ "$1" = --message ]; then
+    [ -f "${2:-}" ] || fail "--message expects the commit message file (the commit-msg hook passes it)."
+    check_message_file "commit message" "$2"
+    count=1
+  else
+    msg="$(mktemp)"
+    while IFS= read -r sha; do
+      git log -1 --format=%B "$sha" > "$msg"
+      check_message_file "commit $(git rev-parse --short "$sha")" "$msg"
+      count=$((count + 1))
+    done < <(git rev-list HEAD)
+    rm -f "$msg"
+  fi
+  finish "$count commit message(s)"
+}
+
+finish() { # what-was-checked
+  if [ -z "$NAME_PATTERN" ]; then
+    echo "[skip] names check skipped: no denylist. Set STANDALONE_DENYLIST, or create" \
+      "$(git rev-parse --git-common-dir)/info/$DENYLIST_FILE_NAME (one name per line)." >&2
+  fi
+  if [ "$violations" -gt 0 ]; then
+    echo "" >&2
+    echo "[FAIL] $violations standalone-rule violation(s) in $1." >&2
+    echo "       This repo must not reference any project, team or machine other than its own." >&2
+    echo "       See the 'Standalone repo' house rule in AGENTS.md and docs/standalone-rule.md." >&2
+    return 1
+  fi
+  echo "[PASS] standalone rule: no foreign-project references in $1."
+}
+
 # section: execution
 main() {
   git rev-parse --show-toplevel > /dev/null 2>&1 || fail "not inside a git repository."
   cd "$(git rev-parse --show-toplevel)"
-  [ -f "$DENYLIST" ] || fail "missing denylist: $DENYLIST"
+  NAME_PATTERN="$(denylist_pattern)"
+
+  case "${1:-}" in
+    --message | --messages)
+      check_messages "$@"
+      return
+      ;;
+  esac
 
   SEGMENTS_FILE="$(mktemp)"
   trap 'rm -f "$SEGMENTS_FILE"' EXIT
@@ -181,15 +290,15 @@ main() {
   while IFS= read -r file; do
     [ -n "$file" ] || continue
     [[ "$file" =~ $EXCLUDE ]] && continue
-    # The rule's own definition and denylist must be able to spell the words they forbid.
-    case "$file" in "$DENYLIST" | scripts/verify-standalone.sh) continue ;; esac
+    # The rule's own definition must be able to spell the patterns it forbids.
+    case "$file" in scripts/verify-standalone.sh | scripts/verify-standalone.selftest.sh) continue ;; esac
     is_text_file "$file" || continue
     files+=("$file")
   done < <(select_files "$@")
 
   if [ "${#files[@]}" -eq 0 ]; then
-    echo "[PASS] standalone rule: no files to check."
-    return 0
+    finish "0 files"
+    return
   fi
 
   HATCH_FILE="$(mktemp)"
@@ -199,15 +308,9 @@ main() {
   check_wiring "${files[@]}"
   check_escaping "${files[@]}"
   check_names "${files[@]}"
+  check_paths "${files[@]}"
 
-  if [ "$violations" -gt 0 ]; then
-    echo "" >&2
-    echo "[FAIL] $violations standalone-rule violation(s) in ${#files[@]} file(s)." >&2
-    echo "       This repo must not reference any project other than itself." >&2
-    echo "       See the 'Standalone repo' house rule in AGENTS.md and docs/standalone-rule.md." >&2
-    return 1
-  fi
-  echo "[PASS] standalone rule: no foreign-project references in ${#files[@]} file(s)."
+  finish "${#files[@]} file(s)"
 }
 
 main "$@"

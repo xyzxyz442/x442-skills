@@ -2,8 +2,8 @@ name: standalone
 
 # This repo is the source of agent skills, not a participant in anyone's fleet. A committed
 # reference to another project breaks on every machine but the author's, and leaks internal
-# names into a public history. The pre-commit hook catches it locally; this catches it when
-# the hook was bypassed or never installed.
+# names into a public history. The pre-commit and commit-msg hooks catch it locally; this
+# catches it when a hook was bypassed or never installed.
 #
 # Rule: AGENTS.md, House rules. Rationale and escape hatch: docs/standalone-rule.md.
 
@@ -25,9 +25,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The check reads `git ls-files` to learn which path segments this repo contains,
-          # so it needs the tree — but no history.
-          fetch-depth: 1
+          # The tree for `git ls-files`, and the whole history for the commit-message pass.
+          fetch-depth: 0
 
       - name: Verify the standalone rule
+        # The names to forbid are confidential, so they live in a repository secret, never in
+        # the repo. Without the secret the names check is skipped and the log says so.
+        env:
+          STANDALONE_DENYLIST: ${{ secrets.STANDALONE_DENYLIST }}
         run: scripts/ci.sh standalone
