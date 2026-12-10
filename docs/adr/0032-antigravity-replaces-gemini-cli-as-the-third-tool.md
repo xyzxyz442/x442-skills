@@ -61,11 +61,16 @@ is wired. The warning names the replacement: re-run with `--tools antigravity` i
 - Existing `.gemini/settings.json` installs keep working unchanged. Nothing migrates them; a re-run
   with `--tools antigravity` wires Antigravity, and the user removes Gemini when ready.
 - The approve advice (ADR 0031) is wired on Antigravity, because it has an `ask` decision.
-- A claim made from Antigravity's own shell records the conversation's `conversationId`, which agy
-  exports to the shell as `ANTIGRAVITY_CONVERSATION_ID` (a live `agy -p` run, agy 1.5.25,
-  2026-12-09). `HANDOFF_SESSION_ID` and the Claude session ids still win when set. So the edit gate
-  holds such a lease for that conversation, and the continue-once stop nag fires for it. Before this,
-  the claim recorded no session, as on Copilot and Gemini, and the nag stayed silent for it.
+- A claim made from Antigravity's own shell records the `conversationId`, which agy exports to the
+  shell as `ANTIGRAVITY_CONVERSATION_ID`. Two live `agy -p` runs (agy 1.5.25, 2026-12-09) showed
+  this. In the second run, the shell variable, the `PreToolUse` and `Stop` hook payloads'
+  `conversationId`, and the CLI's `conversation_id` were the same value. `HANDOFF_SESSION_ID` and
+  the Claude session ids still win when set. So the lease belongs to that conversation: the edit
+  gate refuses other conversations, only the holder can release, `checkpoint` and `move` recognize
+  the holder, and the continue-once stop nag fires for it. A conversation that comes back with a
+  new `conversationId` is a new session, as with Claude Code: it waits for the lease to expire.
+  Before this, the claim recorded no session, as on Copilot and Gemini, and the nag stayed silent
+  for it.
 - The edit matcher also names `create_file`, which the binary carries, and the edit gate refuses an
   Antigravity edit whose path it cannot read when the payload names the board. An extra tool name
   only over-matches; a missed one, or an unread path key, would leave the gate open.
