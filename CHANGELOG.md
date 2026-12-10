@@ -4,116 +4,116 @@
 
 ### 🚀 Features
 
-- **feature:** add handoff approve to sign an approval ([fd041be](https://github.com/xyzxyz442/x442-skills/commit/fd041be724253aa654188edcfdd78ca509fc5e87))
-- **feature:** add handoff verify-approval with a presence check ([4f6a7cb](https://github.com/xyzxyz442/x442-skills/commit/4f6a7cb58168450c85a290ccef57258d20e423bf))
-- **feature:** ask before an agent session runs handoff approve ([c6fc58b](https://github.com/xyzxyz442/x442-skills/commit/c6fc58b31f997306e835bd8c1178e6c38a209c81))
-- **feature:** check the signers file and document approvals ([72aba12](https://github.com/xyzxyz442/x442-skills/commit/72aba1203af83067066d0d45ba4907001d6850c6))
-- **feature:** show approval status in list and the session banner ([446b43d](https://github.com/xyzxyz442/x442-skills/commit/446b43d76c98cc0535292de939e501daef625b24))
-- **feature:** wire the approve advice hook for claude and copilot ([4140f88](https://github.com/xyzxyz442/x442-skills/commit/4140f8897cbc26c1b849efaa16012bad3c318fd6))
+- **feature:** add handoff approve to sign an approval ([1fc6e1b](https://github.com/xyzxyz442/x442-skills/commit/1fc6e1b61ff799f8a4e7d65d262205df3371cfb4))
+- **feature:** add handoff verify-approval with a presence check ([8668a12](https://github.com/xyzxyz442/x442-skills/commit/8668a12850c6b13c34b8fae9330a613c69ccbeb7))
+- **feature:** ask before an agent session runs handoff approve ([b52898c](https://github.com/xyzxyz442/x442-skills/commit/b52898c1da135ec5e7cff74400707bee03b931d0))
+- **feature:** check the signers file and document approvals ([dc8ce60](https://github.com/xyzxyz442/x442-skills/commit/dc8ce60c0528b646624b23593e9fa987c702f35f))
+- **feature:** show approval status in list and the session banner ([43d5494](https://github.com/xyzxyz442/x442-skills/commit/43d5494c704650468f024602bba8a79ae0666ebd))
+- **feature:** wire the approve advice hook for claude and copilot ([1f00ad1](https://github.com/xyzxyz442/x442-skills/commit/1f00ad1c7188a48913d5e715928bd7bc2616298b))
 
 ### 🐞 Bug Fixes
 
-- **bug:** ask on a quoted handoff approve command ([82b954f](https://github.com/xyzxyz442/x442-skills/commit/82b954f30fbd899e9a8e311496a772da2424c2d0))
-- **bug:** carry older unpushed board commits onto the remote's tip ([88288da](https://github.com/xyzxyz442/x442-skills/commit/88288daf499c7057372720e16958b64b22f1d872))
-- **bug:** close four approval holes found in branch review ([cde5f20](https://github.com/xyzxyz442/x442-skills/commit/cde5f20d42f0594bd78b4caefa025eb0e270a8ce))
-- **bug:** close the review findings on signed approvals ([1a86725](https://github.com/xyzxyz442/x442-skills/commit/1a86725ae759a55b7b2fdc8df8b1ac97d6812157))
-- **bug:** restore the setup-handoff prefix on the payload stamp ([1d5a30b](https://github.com/xyzxyz442/x442-skills/commit/1d5a30bb6b8f348f362e33f638d0ab7480167991))
-- **bug:** run shipped python3 one-liners in isolated mode ([e3871ae](https://github.com/xyzxyz442/x442-skills/commit/e3871ae55054d0eb00bc640fc185da7ff8bc4cda))
-- **bug:** stop handoff hooks failing when the shared board is not cloned ([fce3ad3](https://github.com/xyzxyz442/x442-skills/commit/fce3ad309deafa01ad6e3027f2ba96c0530e1ba4))
+- **bug:** ask on a quoted handoff approve command ([28518a4](https://github.com/xyzxyz442/x442-skills/commit/28518a4671f6c9f72df7edfce4fab0bca55620f5))
+- **bug:** carry older unpushed board commits onto the remote's tip ([b9a84d5](https://github.com/xyzxyz442/x442-skills/commit/b9a84d502825df5cc0f5c5ffc931da41956daeba))
+- **bug:** close four approval holes found in branch review ([c89870b](https://github.com/xyzxyz442/x442-skills/commit/c89870bee22d1f83edd59be8d069522e69830f70))
+- **bug:** close the review findings on signed approvals ([6d0d14f](https://github.com/xyzxyz442/x442-skills/commit/6d0d14f4ed523154d6dd379ccadf84e1b4b1ddc7))
+- **bug:** restore the setup-handoff prefix on the payload stamp ([b8143d3](https://github.com/xyzxyz442/x442-skills/commit/b8143d3f399ebb56bd9f8ca8c580e8960cb84ff0))
+- **bug:** run shipped python3 one-liners in isolated mode ([0d8db82](https://github.com/xyzxyz442/x442-skills/commit/0d8db823a7cc828c7f8d97cb8108e2462d033497))
+- **bug:** stop handoff hooks failing when the shared board is not cloned ([afb9822](https://github.com/xyzxyz442/x442-skills/commit/afb98225cae51c042d3a0262e519e336032d25dc))
 
 ### 📚 Documentation
 
-- **docs:** accept adr 0031 for signed approvals on the handoff board ([a529971](https://github.com/xyzxyz442/x442-skills/commit/a529971086e5732f27c3c569f1368f95fab4c14c))
-- **docs:** add the implementation plan for signed approvals ([d1a4d56](https://github.com/xyzxyz442/x442-skills/commit/d1a4d566de3c4dda615700f840f4972e930b88ae))
-- **docs:** design the approval advice hook ([7107b93](https://github.com/xyzxyz442/x442-skills/commit/7107b93f0a7c7c09aa73a96db9ac75ae333a2955))
-- **docs:** document the approve advice hook ([9228ff7](https://github.com/xyzxyz442/x442-skills/commit/9228ff785f50d6e4b8d58c5fe9c2b5a51e62946e))
-- **docs:** drop machine paths and a team name from two plans ([0b1415c](https://github.com/xyzxyz442/x442-skills/commit/0b1415c61b4b69fc7a7cb5acfdb58b03059c7845))
-- **docs:** plan the approval advice hook ([7c3ea9a](https://github.com/xyzxyz442/x442-skills/commit/7c3ea9aa7d6aecfa1ec1778ae1048306486da07a))
-- **docs:** point changelog commit links at the rewritten history ([f9102f9](https://github.com/xyzxyz442/x442-skills/commit/f9102f91ecc35ebfa5eec98558613640f968d3c2))
-- **docs:** use neutral paths in a plan and a resolver comment ([15472da](https://github.com/xyzxyz442/x442-skills/commit/15472dac4cf56e043b75348bb32da0fee36fc6fa))
+- **docs:** accept adr 0031 for signed approvals on the handoff board ([ceba96b](https://github.com/xyzxyz442/x442-skills/commit/ceba96ba3d93da6a430cf8d83af164ff7ef8dce3))
+- **docs:** add the implementation plan for signed approvals ([fa0d88a](https://github.com/xyzxyz442/x442-skills/commit/fa0d88a081e14d0742e044c502d9fe23a0dedf76))
+- **docs:** design the approval advice hook ([60c893d](https://github.com/xyzxyz442/x442-skills/commit/60c893d1845ecf18312357365e4e97d1203f10ea))
+- **docs:** document the approve advice hook ([4d572c4](https://github.com/xyzxyz442/x442-skills/commit/4d572c4c805fca532835c958b5dba841d0391a56))
+- **docs:** drop machine paths and a team name from two plans ([37189f6](https://github.com/xyzxyz442/x442-skills/commit/37189f662d1d2232d07f58713d5b6b1831b98185))
+- **docs:** plan the approval advice hook ([fd91c6b](https://github.com/xyzxyz442/x442-skills/commit/fd91c6b39b2e3b48398a5ba0a94915c117527f1b))
+- **docs:** point changelog commit links at the rewritten history ([d7df314](https://github.com/xyzxyz442/x442-skills/commit/d7df31455c33a1e169bf0c5aaa0c7800c6519b30))
+- **docs:** use neutral paths in a plan and a resolver comment ([d4fd6fa](https://github.com/xyzxyz442/x442-skills/commit/d4fd6fa188ad469f3ba43c38fc33a11f3f924230))
 
 ### 🧪 Tests
 
-- **test:** add security-key approval fixtures and presence cases ([cee3577](https://github.com/xyzxyz442/x442-skills/commit/cee3577309505830b24082d74034b62e13f20c80))
+- **test:** add security-key approval fixtures and presence cases ([bef93bc](https://github.com/xyzxyz442/x442-skills/commit/bef93bce3dabc30b45d4f0c11498a873e073ef44))
 
 ### 🔁 CI/CD
 
-- **ci:** refuse python3 one-liners that run without -I ([d3285a3](https://github.com/xyzxyz442/x442-skills/commit/d3285a3699acd19fb61af2c214aef0b793f8716e))
+- **ci:** refuse python3 one-liners that run without -I ([e67aff6](https://github.com/xyzxyz442/x442-skills/commit/e67aff6c0a8819fd0d5a3cbdea14cde0e2870e6e))
 
 ## [0.24.0](https://github.com/xyzxyz442/x442-skills/compare/v0.23.1...v0.24.0) (2026-12-03)
 
 ### 🚀 Features
 
-- **feature:** run a repo-owned pre-commit hook before lint-staged ([ef65c14](https://github.com/xyzxyz442/x442-skills/commit/ef65c146ecac3d6ba13d0db7361e3ea16c7a66c8))
+- **feature:** run a repo-owned pre-commit hook before lint-staged ([38f6070](https://github.com/xyzxyz442/x442-skills/commit/38f60700100cb445b0bc169024fc360cb767a01c))
 
 ### 🐞 Bug Fixes
 
-- **bug:** keep ci:linux from exhausting the Docker VM ([1dff2b7](https://github.com/xyzxyz442/x442-skills/commit/1dff2b742f8ba12843f853c345d4113daca3f7ba))
-- **bug:** make initialize.sh usage text match its header ([a99b9c5](https://github.com/xyzxyz442/x442-skills/commit/a99b9c51120a474878f613f83175f3ea627f8b1a))
-- **bug:** stop the delegate grader depending on the grading machine ([130e273](https://github.com/xyzxyz442/x442-skills/commit/130e273364b227937a4c7764611262895963c2ea))
+- **bug:** keep ci:linux from exhausting the Docker VM ([8c5f7a0](https://github.com/xyzxyz442/x442-skills/commit/8c5f7a0a9d2f9ae5f05e3b6ce9b349214b6227b2))
+- **bug:** make initialize.sh usage text match its header ([cd86502](https://github.com/xyzxyz442/x442-skills/commit/cd86502d06b094f8d55d0968c86a3cb48068869c))
+- **bug:** stop the delegate grader depending on the grading machine ([c19cdd1](https://github.com/xyzxyz442/x442-skills/commit/c19cdd132aa6d639c27f3b24c2000f90dd61fbe9))
 
 ### 📚 Documentation
 
-- **docs:** move setup-project-tooling module detail into references ([6fc683f](https://github.com/xyzxyz442/x442-skills/commit/6fc683fd966dc4a74d4f04ed16499f75ade0dcfe))
-- **docs:** point custom pre-commit gates at the local hook ([377e1ee](https://github.com/xyzxyz442/x442-skills/commit/377e1ee1db698cf36d1e95423bfc42b8eaa0369a))
-- **docs:** record why the tool resolvers stay self-contained ([7824b49](https://github.com/xyzxyz442/x442-skills/commit/7824b49aec02e3c9145ba3f5603723cfccc46264))
+- **docs:** move setup-project-tooling module detail into references ([3854503](https://github.com/xyzxyz442/x442-skills/commit/3854503ad798ca4750663f41accf8453e7dcd960))
+- **docs:** point custom pre-commit gates at the local hook ([bf876bc](https://github.com/xyzxyz442/x442-skills/commit/bf876bcb21953b53120ee6f4c9def5a15cf5ab17))
+- **docs:** record why the tool resolvers stay self-contained ([c26aa28](https://github.com/xyzxyz442/x442-skills/commit/c26aa28ee6df6dd16ddc5123291db2027b94c0db))
 
 ### 🧪 Tests
 
-- **test:** skip the read-only write case when the suite runs as root ([f192381](https://github.com/xyzxyz442/x442-skills/commit/f1923811de11e8c799b892daaf72f1a3b55bb72f))
+- **test:** skip the read-only write case when the suite runs as root ([6a6b967](https://github.com/xyzxyz442/x442-skills/commit/6a6b967b02d4da467db43c986d197f7af20aa601))
 
 ### 🏗️ Build System
 
-- **build:** re-sync this repo's initialize.sh with the tooling asset ([7473bfe](https://github.com/xyzxyz442/x442-skills/commit/7473bfea35b3934debb1d2891c85f8c33675476f))
-- **build:** run this repo's pre-commit gates from the local hook ([0cbad7b](https://github.com/xyzxyz442/x442-skills/commit/0cbad7b66630b477769308f805f0ef12bdc30042))
+- **build:** re-sync this repo's initialize.sh with the tooling asset ([13dd262](https://github.com/xyzxyz442/x442-skills/commit/13dd262ea8ca03a274cc99e5ba2d702ac2679249))
+- **build:** run this repo's pre-commit gates from the local hook ([bc7f152](https://github.com/xyzxyz442/x442-skills/commit/bc7f152c451f385708457711dd59e74e51365e2e))
 
 ### 🔁 CI/CD
 
-- **ci:** give the macOS handoff CLI job room to finish ([3de1590](https://github.com/xyzxyz442/x442-skills/commit/3de1590d7f26eaa3b8a25119ca0dbe61a5592f10))
-- **ci:** grade every scripted harness eval in CI ([b721d17](https://github.com/xyzxyz442/x442-skills/commit/b721d17ef8580ef7f1ee116db87d87831d2b3cf1))
-- **ci:** install what the harness graders need ([046d7e6](https://github.com/xyzxyz442/x442-skills/commit/046d7e6c089ad52537288ee0c9ef73dbe121d017))
-- **ci:** run workflows on main only and verify branches locally ([cc5670a](https://github.com/xyzxyz442/x442-skills/commit/cc5670af88a96bbf848cf95e3222abfa90b177a0))
+- **ci:** give the macOS handoff CLI job room to finish ([49cda10](https://github.com/xyzxyz442/x442-skills/commit/49cda1095293b3439dc30bc0e453cbbbab344332))
+- **ci:** grade every scripted harness eval in CI ([7c40fd2](https://github.com/xyzxyz442/x442-skills/commit/7c40fd2a2897b084d0ec8ed8a2e33b7f49be9fcb))
+- **ci:** install what the harness graders need ([c51bbd6](https://github.com/xyzxyz442/x442-skills/commit/c51bbd6363d30cf1f785aa77b41d3880ff4f5373))
+- **ci:** run workflows on main only and verify branches locally ([a9db1eb](https://github.com/xyzxyz442/x442-skills/commit/a9db1eb3363e61dfa003088a4bb9b5cba7d322b2))
 
 ## [0.23.1](https://github.com/xyzxyz442/x442-skills/compare/v0.23.0...v0.23.1) (2026-12-03)
 
 ### 🐞 Bug Fixes
 
-- **bug:** keep a literal ampersand in handoff titles and notes on bash 5.2 ([b87cea6](https://github.com/xyzxyz442/x442-skills/commit/b87cea60e993439bc9c853b5c5821e3467834b4a))
-- **bug:** keep rust edition and non-json lint-staged checks honest in setup-project-tooling ([c30e72c](https://github.com/xyzxyz442/x442-skills/commit/c30e72cf8d2e6ffda5bf88b163e6966bd0874000))
-- **bug:** refuse a shadowed code-review-graph in the setup-embeddings local provider ([e751902](https://github.com/xyzxyz442/x442-skills/commit/e751902d84f59fdd871aebb799dac603c6743bf5))
+- **bug:** keep a literal ampersand in handoff titles and notes on bash 5.2 ([72d540f](https://github.com/xyzxyz442/x442-skills/commit/72d540f1b1f108a679bcd3966f9c0e423d562d12))
+- **bug:** keep rust edition and non-json lint-staged checks honest in setup-project-tooling ([8e13434](https://github.com/xyzxyz442/x442-skills/commit/8e13434dab215b96594bb9e708165fd8c693db3e))
+- **bug:** refuse a shadowed code-review-graph in the setup-embeddings local provider ([6d36f92](https://github.com/xyzxyz442/x442-skills/commit/6d36f92fe3a67cbefcffc349e76c3d897e62dce4))
 
 ### 🧪 Tests
 
-- **test:** cover a literal ampersand in a handoff title and note ([30ee93f](https://github.com/xyzxyz442/x442-skills/commit/30ee93fa4e597db281bf35d275744aed6d1231cb))
+- **test:** cover a literal ampersand in a handoff title and note ([2618dad](https://github.com/xyzxyz442/x442-skills/commit/2618dad5e696acf1fa68e2d1843efeff460b0b4f))
 
 ## [0.23.0](https://github.com/xyzxyz442/x442-skills/compare/v0.22.1...v0.23.0) (2026-11-30)
 
 ### 🚀 Features
 
-- **feature:** add the go tool resolver and assets to setup-project-tooling ([24c0bac](https://github.com/xyzxyz442/x442-skills/commit/24c0bacc0e863b5fbe6fc27dd08aa88e958f8981))
-- **feature:** add the rust tool resolver and assets to setup-project-tooling ([f1f33d8](https://github.com/xyzxyz442/x442-skills/commit/f1f33d8c9f42bcd2d78bdb49bd7fd67816c1277f))
-- **feature:** bootstrap the rust and go toolchains in initialize.sh ([585ac06](https://github.com/xyzxyz442/x442-skills/commit/585ac064be03c86b9f5f1118bc44f2f01972938d))
-- **feature:** verify the rust and go modules and add their fixtures ([8bafa9f](https://github.com/xyzxyz442/x442-skills/commit/8bafa9fb9a2c063a932f0207525a8946249cdad7))
+- **feature:** add the go tool resolver and assets to setup-project-tooling ([c791535](https://github.com/xyzxyz442/x442-skills/commit/c79153599ca28e8c9ccc8803757c92dea9404ff8))
+- **feature:** add the rust tool resolver and assets to setup-project-tooling ([559f93f](https://github.com/xyzxyz442/x442-skills/commit/559f93faf9a1065d3d3c8620bd39bc4dc36dad34))
+- **feature:** bootstrap the rust and go toolchains in initialize.sh ([2578efe](https://github.com/xyzxyz442/x442-skills/commit/2578efe45f74c3db4457fd8e8400bef3ad6ac306))
+- **feature:** verify the rust and go modules and add their fixtures ([d6d79ea](https://github.com/xyzxyz442/x442-skills/commit/d6d79ea2b432d6457b8e4a4b2fda8fb0dab480fa))
 
 ### 🐞 Bug Fixes
 
-- **bug:** resolve the deferred review minors for the rust and go modules ([a2d5107](https://github.com/xyzxyz442/x442-skills/commit/a2d510735646f99e3fe0abad04a22d83e0b4c2c9))
-- **bug:** resolve the final review findings for the rust and go modules ([d355ced](https://github.com/xyzxyz442/x442-skills/commit/d355cedea3ef3973155e9c8bf422c1d1ec0601d6))
-- **bug:** resolve the pr review findings for the rust and go modules ([baee65f](https://github.com/xyzxyz442/x442-skills/commit/baee65fd0b44e4357d1b2b954e6c5345c8b2f52a))
-- **bug:** ship rs-tool.sh executable in setup-project-tooling ([2cd6f06](https://github.com/xyzxyz442/x442-skills/commit/2cd6f064ab7b4d5e141035893ace163ce4dcef36))
+- **bug:** resolve the deferred review minors for the rust and go modules ([8bedce9](https://github.com/xyzxyz442/x442-skills/commit/8bedce9fb3caf396d030b94bafa6b24b273f7465))
+- **bug:** resolve the final review findings for the rust and go modules ([d7c10d0](https://github.com/xyzxyz442/x442-skills/commit/d7c10d0c28bd46e46d1941b9d07814a22034486a))
+- **bug:** resolve the pr review findings for the rust and go modules ([65f7f5d](https://github.com/xyzxyz442/x442-skills/commit/65f7f5d3a269f138a225696424ef554087735b4f))
+- **bug:** ship rs-tool.sh executable in setup-project-tooling ([19f1c1b](https://github.com/xyzxyz442/x442-skills/commit/19f1c1bf38ad49a495f91d11b26ec10945c6993b))
 
 ### 📚 Documentation
 
-- **docs:** add the native language tooling design for setup-project-tooling ([995eecc](https://github.com/xyzxyz442/x442-skills/commit/995eecc445b4df8746036cf8a034ddced90fae51))
-- **docs:** add the native language tooling implementation plan ([747f286](https://github.com/xyzxyz442/x442-skills/commit/747f286cfa0a6bd432d909b89c0730915c3e4bca))
-- **docs:** bump the rust version with cargo set-version instead of the bumper plugin ([ce0fd0f](https://github.com/xyzxyz442/x442-skills/commit/ce0fd0f7fc82b84223c702c8731c4f5ac3abd5e1))
-- **docs:** document the rust and go modules of setup-project-tooling ([e899832](https://github.com/xyzxyz442/x442-skills/commit/e89983278f16e9b7c32d41b8497835adda9efa0d))
+- **docs:** add the native language tooling design for setup-project-tooling ([a25f174](https://github.com/xyzxyz442/x442-skills/commit/a25f174c4938fa62b85a153dfc31dca8b6d709b1))
+- **docs:** add the native language tooling implementation plan ([e6fd0b8](https://github.com/xyzxyz442/x442-skills/commit/e6fd0b8f10e7d2bab936853e8f0c384612d9c2fd))
+- **docs:** bump the rust version with cargo set-version instead of the bumper plugin ([56c8057](https://github.com/xyzxyz442/x442-skills/commit/56c805725725bde7662f837414743ce145db0ceb))
+- **docs:** document the rust and go modules of setup-project-tooling ([769db5e](https://github.com/xyzxyz442/x442-skills/commit/769db5eaa828ec11c51048c608feac465e8f79e7))
 
 ## [0.22.1](https://github.com/xyzxyz442/x442-skills/compare/v0.22.0...v0.22.1) (2026-11-30)
 
 ### 🐞 Bug Fixes
 
-- **bug:** tighten the uv migration checks and ask about uv before the embedding install ([6302b1c](https://github.com/xyzxyz442/x442-skills/commit/6302b1c1751e79f2d068699a04bab4cf7e3c2a88))
+- **bug:** tighten the uv migration checks and ask about uv before the embedding install ([50d429e](https://github.com/xyzxyz442/x442-skills/commit/50d429e39f6ac480acf471d9b807cf70c89a8a92))
 
 ## [0.22.0](https://github.com/xyzxyz442/x442-skills/compare/v0.21.0...v0.22.0) (2026-11-30)
 
@@ -126,944 +126,944 @@
 
 ### 🚀 Features
 
-- **build:** enforce the shipped-tooling rm exception with verify-no-rm ([9065b80](https://github.com/xyzxyz442/x442-skills/commit/9065b809f2ecef9d0f51793f8c6d4ae9b684b8f7))
-- **feature:** draft the unity module for setup-project-tooling ([006f2ec](https://github.com/xyzxyz442/x442-skills/commit/006f2ecb1709f2b812d06639338880ede4351026))
-- **feature:** install and manage the graph tools through uv instead of pipx ([7a19543](https://github.com/xyzxyz442/x442-skills/commit/7a195439466267d3b3b7408945e6d9c56eab7323))
-- **feature:** offer a uv migration for python projects in setup-project-tooling ([bec7ea8](https://github.com/xyzxyz442/x442-skills/commit/bec7ea83c67134e9335d6d9ff9c3764a6201374d))
-- **feature:** promote the unity module out of draft in setup-project-tooling ([56efdf1](https://github.com/xyzxyz442/x442-skills/commit/56efdf120f2248ea4a06b3ebb0887e2672725a06))
-- **feature:** run python tools through uv only in setup-project-tooling ([7441fef](https://github.com/xyzxyz442/x442-skills/commit/7441fefe30e697f57a32d0153ad1026888a3ec76))
+- **build:** enforce the shipped-tooling rm exception with verify-no-rm ([0c53068](https://github.com/xyzxyz442/x442-skills/commit/0c53068394c6d20d83e5a60e3a9629134c7268f7))
+- **feature:** draft the unity module for setup-project-tooling ([e77c556](https://github.com/xyzxyz442/x442-skills/commit/e77c556f74d6a054cce88b4cf987fa64ad48a214))
+- **feature:** install and manage the graph tools through uv instead of pipx ([234bbb0](https://github.com/xyzxyz442/x442-skills/commit/234bbb0e73c4b703cf167abd21ad3a335129bb2c))
+- **feature:** offer a uv migration for python projects in setup-project-tooling ([206f54e](https://github.com/xyzxyz442/x442-skills/commit/206f54e1986170549658b90f4f56bd085ca1e451))
+- **feature:** promote the unity module out of draft in setup-project-tooling ([d2a79eb](https://github.com/xyzxyz442/x442-skills/commit/d2a79eb2d8d8ae9a452b727d6683ffc2050e7264))
+- **feature:** run python tools through uv only in setup-project-tooling ([e655405](https://github.com/xyzxyz442/x442-skills/commit/e655405b50f22f4e134f713d1bf7c174433b788d))
 
 ### 🐞 Bug Fixes
 
-- **bug:** append a unity block to the graph ignore files on a unity project ([4e311cd](https://github.com/xyzxyz442/x442-skills/commit/4e311cd765554f25f7d5cff865de604d88effa56))
-- **bug:** clean up the delegate-run scan directory on every exit ([34b141a](https://github.com/xyzxyz442/x442-skills/commit/34b141a2281c71a228caa6f3dce52644d9d23f3b))
-- **bug:** close verified bundles on their last child and rebuild the root index in ci ([f7a497c](https://github.com/xyzxyz442/x442-skills/commit/f7a497c05837be6649e4328d0f15eee55ecb2259))
-- **bug:** detect packagemanager, sync uv projects, and accept jsonc in vscode files ([725d5a1](https://github.com/xyzxyz442/x442-skills/commit/725d5a1ef3fc044d59c617f089a290b6d78eba98))
-- **bug:** drop the closure's verified stamps when release reopens a done handoff ([fae4af9](https://github.com/xyzxyz442/x442-skills/commit/fae4af90ff7cee92824bc887f165dd10d2cea0c1))
-- **bug:** file a cross-repo member under its audience, not its folder name ([6da6c42](https://github.com/xyzxyz442/x442-skills/commit/6da6c42d1a12c0a3e92766979b87b616d08b1c3d))
-- **bug:** install the graph post-commit hook where git will run it ([212be1f](https://github.com/xyzxyz442/x442-skills/commit/212be1f8cfe431b30ea15c0d83f328ccfd8b7161))
-- **bug:** keep a repo id recorded only in the legacy handoff.config.json ([d5b5b36](https://github.com/xyzxyz442/x442-skills/commit/d5b5b36e253891104f14cb8e38284142c069a016))
-- **bug:** keep mirror labels within github's 50-character limit ([3a1bfc0](https://github.com/xyzxyz442/x442-skills/commit/3a1bfc0f79ae4da7c5cb934408f76d8ccdef1731))
-- **bug:** let the edit gate read a lease from the section its doc lives in ([6a636d4](https://github.com/xyzxyz442/x442-skills/commit/6a636d4a94445e96e611c2a33e6f161e570befb5))
-- **bug:** make handoff release honour the lease and claim take over expired ones ([de75937](https://github.com/xyzxyz442/x442-skills/commit/de7593749f42b3958e06da109c5f17ec7aba70d7))
-- **bug:** parse vscode settings as jsonc and format the unity template once ([167b4dc](https://github.com/xyzxyz442/x442-skills/commit/167b4dc236ec35d79644e43ac849f22a28469e8b))
-- **bug:** print usage for handoff new --help instead of filing a help doc ([61aabd7](https://github.com/xyzxyz442/x442-skills/commit/61aabd75ebc4efd3ce8b83c78e5efaa849684d42))
-- **bug:** renew a lease held in the edited doc's own section ([8a90218](https://github.com/xyzxyz442/x442-skills/commit/8a902185edddeca5a4a1eac174fbd3691c08af69))
-- **bug:** take lint tool versions from uv.lock in py-tool.sh ([5d6663b](https://github.com/xyzxyz442/x442-skills/commit/5d6663b2a5e0dc13aa24fdea449ffb177e0e0aed))
-- **test:** give the cross-section gate fixture a cli rung and make the suite hermetic ([e7af266](https://github.com/xyzxyz442/x442-skills/commit/e7af266e7d3e8657498ad375ce2120c555feeb15))
+- **bug:** append a unity block to the graph ignore files on a unity project ([47922f2](https://github.com/xyzxyz442/x442-skills/commit/47922f288c3b951b1d1a32a1a6e7af3c3739ed6a))
+- **bug:** clean up the delegate-run scan directory on every exit ([a0ee740](https://github.com/xyzxyz442/x442-skills/commit/a0ee740bd1ef94cd29f4b345512ce3f7c8f0f84c))
+- **bug:** close verified bundles on their last child and rebuild the root index in ci ([f896f93](https://github.com/xyzxyz442/x442-skills/commit/f896f93ec62d963b6bdda539e7bce740fe44c585))
+- **bug:** detect packagemanager, sync uv projects, and accept jsonc in vscode files ([99041f9](https://github.com/xyzxyz442/x442-skills/commit/99041f97db76d56c5247cd2681b122d47fcc74f8))
+- **bug:** drop the closure's verified stamps when release reopens a done handoff ([f670dde](https://github.com/xyzxyz442/x442-skills/commit/f670ddeb55b0c9da2b0c44bbe0b733a397e4f6e7))
+- **bug:** file a cross-repo member under its audience, not its folder name ([59f85ef](https://github.com/xyzxyz442/x442-skills/commit/59f85ef59297b655597a3588fbefe46c664a46fa))
+- **bug:** install the graph post-commit hook where git will run it ([0319075](https://github.com/xyzxyz442/x442-skills/commit/0319075e95359de341345db44944972d1a704214))
+- **bug:** keep a repo id recorded only in the legacy handoff.config.json ([3c3251c](https://github.com/xyzxyz442/x442-skills/commit/3c3251c9bd1c7af181dcc18436e05017aa900a18))
+- **bug:** keep mirror labels within github's 50-character limit ([d4cc256](https://github.com/xyzxyz442/x442-skills/commit/d4cc25636f6be5752021c047ee9e55cd77355885))
+- **bug:** let the edit gate read a lease from the section its doc lives in ([d179500](https://github.com/xyzxyz442/x442-skills/commit/d179500b6a86bca5c343cbfb4cdf616bfe67e7ae))
+- **bug:** make handoff release honour the lease and claim take over expired ones ([ce8ee1e](https://github.com/xyzxyz442/x442-skills/commit/ce8ee1ededa60a8156ba0a6cea1977139eb31282))
+- **bug:** parse vscode settings as jsonc and format the unity template once ([548109f](https://github.com/xyzxyz442/x442-skills/commit/548109f0f420143ad2f382cece3cbd916f988426))
+- **bug:** print usage for handoff new --help instead of filing a help doc ([b982c57](https://github.com/xyzxyz442/x442-skills/commit/b982c57b54f9f5590068285fbf3531ea3d19d1d3))
+- **bug:** renew a lease held in the edited doc's own section ([aa16633](https://github.com/xyzxyz442/x442-skills/commit/aa166338a04b9857a361568466d5964602cd25de))
+- **bug:** take lint tool versions from uv.lock in py-tool.sh ([7a37814](https://github.com/xyzxyz442/x442-skills/commit/7a37814410eb9031faf6b111e8b4cf636a0bf9b7))
+- **test:** give the cross-section gate fixture a cli rung and make the suite hermetic ([d5c213a](https://github.com/xyzxyz442/x442-skills/commit/d5c213a97501ee2c3809824ea91e4374cccf3d15))
 
 ### 📚 Documentation
 
-- **docs:** record merging the unity draft ahead of promotion ([2b58088](https://github.com/xyzxyz442/x442-skills/commit/2b580887f9e1eda2ad63b5ecb0995b1c48d28f41))
-- **docs:** say member repository in the edit-gate sentence ([41e6357](https://github.com/xyzxyz442/x442-skills/commit/41e63576cc207aab929e33aa89903fafcf937805))
-- **docs:** say member repository, never member repo ([3e24870](https://github.com/xyzxyz442/x442-skills/commit/3e248707ead91fac22c4c11c367c52db0918e1d9))
+- **docs:** record merging the unity draft ahead of promotion ([17ce660](https://github.com/xyzxyz442/x442-skills/commit/17ce6605ed80a848982e86f5312cf6630e3ab186))
+- **docs:** say member repository in the edit-gate sentence ([7e3de30](https://github.com/xyzxyz442/x442-skills/commit/7e3de309a7d273cc80da3f7160752b91e17c1305))
+- **docs:** say member repository, never member repo ([ae9db4e](https://github.com/xyzxyz442/x442-skills/commit/ae9db4e76e5cf2b7373df3698429c2ec7de0c98d))
 
 ### 🧼 Code Refactoring
 
-- **refactor:** leave temp trees for the os instead of deleting them recursively ([5b10042](https://github.com/xyzxyz442/x442-skills/commit/5b100421ef01006eb96370014d05fae5a0c0cf8f))
+- **refactor:** leave temp trees for the os instead of deleting them recursively ([7cf0698](https://github.com/xyzxyz442/x442-skills/commit/7cf0698c1db7b8f91a0aa3c614bad5c1c34d3f7b))
 
 ### 🧪 Tests
 
-- **test:** drive the member banner end to end and move the help case out of the big suite ([5dbf831](https://github.com/xyzxyz442/x442-skills/commit/5dbf831f47eded5e80d19c67f6b469c04307e7be))
-- **test:** grade the bundle closing itself in the script-behavior case ([f203563](https://github.com/xyzxyz442/x442-skills/commit/f203563142092db7470ab51ca28db7972e58ae9d))
-- **test:** grade the draft unity module with a unity-scaffolded eval ([250ac53](https://github.com/xyzxyz442/x442-skills/commit/250ac5364f9ec2400ee0cccde5dfb898924722a6))
+- **test:** drive the member banner end to end and move the help case out of the big suite ([4087490](https://github.com/xyzxyz442/x442-skills/commit/40874900bcecfb47b6a98186f11a86d5f53d07c9))
+- **test:** grade the bundle closing itself in the script-behavior case ([9b538d1](https://github.com/xyzxyz442/x442-skills/commit/9b538d1e1cf7d8a85b65565d21122b7a38daba34))
+- **test:** grade the draft unity module with a unity-scaffolded eval ([7557e31](https://github.com/xyzxyz442/x442-skills/commit/7557e314810b7b895e94c53c9cc285be0b735be8))
 
 ### 🧹 Miscellaneous Chores
 
-- **deps:** override vulnerable undici, fast-uri, basic-ftp and ip-address ([44877fa](https://github.com/xyzxyz442/x442-skills/commit/44877faa5cea157ac947aa9946c06a8105fbef0a))
+- **deps:** override vulnerable undici, fast-uri, basic-ftp and ip-address ([a6000c1](https://github.com/xyzxyz442/x442-skills/commit/a6000c1ab88445fddf7ca1dc2d5745e51b939e18))
 
 ## [0.21.0](https://github.com/xyzxyz442/x442-skills/compare/v0.20.2...v0.21.0) (2026-10-15)
 
 ### 🚀 Features
 
-- **feature:** warn when user-level predecessor graph hooks are still live ([ddcc041](https://github.com/xyzxyz442/x442-skills/commit/ddcc041e4480010af7cf649cba35c6987ef67914))
+- **feature:** warn when user-level predecessor graph hooks are still live ([1a6e4ad](https://github.com/xyzxyz442/x442-skills/commit/1a6e4adb5b6896aebf29d051eac33d4780011681))
 
 ### 🐞 Bug Fixes
 
-- **bug:** match predecessor graph hooks by their wired scripts path ([4fe22c6](https://github.com/xyzxyz442/x442-skills/commit/4fe22c69cf133a7aee26e8fbde5f93f7792d5e5d))
-- **bug:** quote the link path in link-claude-skills kept messages ([e2b4c5c](https://github.com/xyzxyz442/x442-skills/commit/e2b4c5c02c95099deef7e87c33af225a491d269f))
-- **bug:** resolve chain, marker, status and prerequisite inconsistencies ([2a6aa23](https://github.com/xyzxyz442/x442-skills/commit/2a6aa2311a9be9e3e5b18bbc2876ebbd145a57f0))
-- **bug:** say the secret guard needs --adopt only over an existing copy ([e088eff](https://github.com/xyzxyz442/x442-skills/commit/e088eff55f501e475007c6b34a66e325b329cef7))
-- **deps:** update prettier to version 3.9.10 ([df9aefd](https://github.com/xyzxyz442/x442-skills/commit/df9aefdbb5947d93abed6e8cfcc402808f197eb4))
+- **bug:** match predecessor graph hooks by their wired scripts path ([228f5ea](https://github.com/xyzxyz442/x442-skills/commit/228f5eacc787680b12674022542f1014298d08d2))
+- **bug:** quote the link path in link-claude-skills kept messages ([61cd452](https://github.com/xyzxyz442/x442-skills/commit/61cd452c1d8dd569da10746fe6bc39a617c07493))
+- **bug:** resolve chain, marker, status and prerequisite inconsistencies ([477a9b9](https://github.com/xyzxyz442/x442-skills/commit/477a9b95a8ac76c32bd8cd6c709f144cc9549b0a))
+- **bug:** say the secret guard needs --adopt only over an existing copy ([8bd1383](https://github.com/xyzxyz442/x442-skills/commit/8bd1383d1b409394144a3911893d16a62b950615))
+- **deps:** update prettier to version 3.9.10 ([b0fdc6c](https://github.com/xyzxyz442/x442-skills/commit/b0fdc6cd972544446616a5a3610bb05d67950120))
 
 ### 📚 Documentation
 
-- **docs:** add onboarding, platform, best-practice and daily-prompt guides ([f9ad8cb](https://github.com/xyzxyz442/x442-skills/commit/f9ad8cb7dd4b026e385aa9b7de121a32ea9a2af6))
+- **docs:** add onboarding, platform, best-practice and daily-prompt guides ([5062a09](https://github.com/xyzxyz442/x442-skills/commit/5062a09078d7b69207a9eafff713744b304f432e))
 
 ### 🧹 Miscellaneous Chores
 
-- **setup:** ship the commitlint relaxations in the project-tooling payload ([7a787e7](https://github.com/xyzxyz442/x442-skills/commit/7a787e7b2e77d59f185d1fbe19e26621237ae473))
-- update pnpm lockfile ([c666c89](https://github.com/xyzxyz442/x442-skills/commit/c666c89a17396e3b36d5be3d19058b44f2e6827a))
+- **setup:** ship the commitlint relaxations in the project-tooling payload ([d343e77](https://github.com/xyzxyz442/x442-skills/commit/d343e77e7e71903ae24745c0a934a5c90e54fce5))
+- update pnpm lockfile ([56cc871](https://github.com/xyzxyz442/x442-skills/commit/56cc871bf3adc2208ce223f74d9328665ca15e2f))
 
 ## [0.20.2](https://github.com/xyzxyz442/x442-skills/compare/v0.20.1...v0.20.2) (2026-10-09)
 
 ### 🐞 Bug Fixes
 
-- **bug:** clear the CodeQL quality findings in the secret-guard payload ([9d06679](https://github.com/xyzxyz442/x442-skills/commit/9d066797a1c5346cb22aabbe7b21aad11acb707f))
-- **bug:** close the files the portable-mcp selftest reads ([456fdd4](https://github.com/xyzxyz442/x442-skills/commit/456fdd4e6780d492687b2d7fe4788a8f1876ec5f))
-- **bug:** drop the backtracking anchor from the ts-library fixture's slugify ([606b9c0](https://github.com/xyzxyz442/x442-skills/commit/606b9c0a76b8aa832b050bddccaecdcfb62d028d))
-- **bug:** name the mirror loop's label once and accept a commented fetch-depth ([953289f](https://github.com/xyzxyz442/x442-skills/commit/953289f3920128216521fc53af842824316561e0))
+- **bug:** clear the CodeQL quality findings in the secret-guard payload ([6fe4acd](https://github.com/xyzxyz442/x442-skills/commit/6fe4acdee2ee2b09b16a23c7bf1f7c4ce632ec49))
+- **bug:** close the files the portable-mcp selftest reads ([e72869e](https://github.com/xyzxyz442/x442-skills/commit/e72869e3a4fff3219c86afa42669212911c63742))
+- **bug:** drop the backtracking anchor from the ts-library fixture's slugify ([c6f8f95](https://github.com/xyzxyz442/x442-skills/commit/c6f8f9596f505511b1386b79e8ba2fd849827637))
+- **bug:** name the mirror loop's label once and accept a commented fetch-depth ([a7ecce3](https://github.com/xyzxyz442/x442-skills/commit/a7ecce38dd81c828bb189c12031969e7b682e700))
 
 ### 🧪 Tests
 
-- **test:** give the sweep case's scratch board a git identity ([2e4dcf5](https://github.com/xyzxyz442/x442-skills/commit/2e4dcf5840c64477b0faaf0a9dedcc3c03734073))
+- **test:** give the sweep case's scratch board a git identity ([e8c3847](https://github.com/xyzxyz442/x442-skills/commit/e8c3847d7bfad256cfc92c65a962522906a3d9ec))
 
 ## [0.20.1](https://github.com/xyzxyz442/x442-skills/compare/v0.20.0...v0.20.1) (2026-10-09)
 
 ### 🐞 Bug Fixes
 
-- **bug:** commit only the installer's own files to the board ([678a56c](https://github.com/xyzxyz442/x442-skills/commit/678a56c25856fd28caf8b0b453550d0ec62dccd3))
-- **bug:** keep an installed mirror workflow in step with the template ([1be5e7b](https://github.com/xyzxyz442/x442-skills/commit/1be5e7be0ea75a16bf765ab466f8352babac6004))
-- **bug:** mirror a flat board once and check the board out with plain git ([3ed8f0d](https://github.com/xyzxyz442/x442-skills/commit/3ed8f0dab217aea648f98e5134b0f9c963960b87))
-- **deps:** patch the basic-ftp and fast-uri advisories ([2e19fa0](https://github.com/xyzxyz442/x442-skills/commit/2e19fa04e3e3acc4d80f62194b967b3bad2dc5df))
+- **bug:** commit only the installer's own files to the board ([54e621b](https://github.com/xyzxyz442/x442-skills/commit/54e621b0d91447690d40d8045cf033de6ec21e3c))
+- **bug:** keep an installed mirror workflow in step with the template ([3a96221](https://github.com/xyzxyz442/x442-skills/commit/3a9622111332a385922418387f5f0883d0a48d17))
+- **bug:** mirror a flat board once and check the board out with plain git ([a6602d9](https://github.com/xyzxyz442/x442-skills/commit/a6602d92dab10637913e6a96fc43a0792c632985))
+- **deps:** patch the basic-ftp and fast-uri advisories ([fdf2e1f](https://github.com/xyzxyz442/x442-skills/commit/fdf2e1f89e7f5786a506610f71b595b3bcd26eca))
 
 ### 📚 Documentation
 
-- **docs:** record the kyaml round and its cadence exception in ADR 0026 ([7ad6e75](https://github.com/xyzxyz442/x442-skills/commit/7ad6e7566499e58a31972b0c1505f1e6e4a0019d))
-- **docs:** rewrite the secret-guard usage guide for cluster reads and the guard's limits ([1702d50](https://github.com/xyzxyz442/x442-skills/commit/1702d50d429e091380797b3aaea104b7f0623234))
-- **docs:** say that a re-run keeps an installed mirror workflow in step ([ec99027](https://github.com/xyzxyz442/x442-skills/commit/ec99027e3223d31ee7c2626fe93e54a3de5c6533))
+- **docs:** record the kyaml round and its cadence exception in ADR 0026 ([3d664e7](https://github.com/xyzxyz442/x442-skills/commit/3d664e718c360dc6840692ef21a4faa8e2b0b6ca))
+- **docs:** rewrite the secret-guard usage guide for cluster reads and the guard's limits ([75b1e2c](https://github.com/xyzxyz442/x442-skills/commit/75b1e2c16bc55e7323d1f8dfe984f7c0278a16e5))
+- **docs:** say that a re-run keeps an installed mirror workflow in step ([97b4039](https://github.com/xyzxyz442/x442-skills/commit/97b4039f6616c5409cb78a6025aa5838fc71e730))
 
 ### 🧪 Tests
 
-- **test:** read redact-view output through one _view helper ([4535c09](https://github.com/xyzxyz442/x442-skills/commit/4535c090b8f5a6298f1735d429d6bb59a3ed420f))
+- **test:** read redact-view output through one _view helper ([ad42b0e](https://github.com/xyzxyz442/x442-skills/commit/ad42b0ea4276a535b462b6cfd3c2865215dd95e2))
 
 ## [0.20.0](https://github.com/xyzxyz442/x442-skills/compare/v0.19.4...v0.20.0) (2026-10-08)
 
 ### 🚀 Features
 
-- **feature:** teach redact-view kyaml and route -o kyaml like yaml ([5981e9b](https://github.com/xyzxyz442/x442-skills/commit/5981e9be601fa5fcd4cd7d9eaebc69442e85248b))
+- **feature:** teach redact-view kyaml and route -o kyaml like yaml ([c3c5156](https://github.com/xyzxyz442/x442-skills/commit/c3c51568e014802c41e6a9c8516d4db1cd14eb7a))
 
 ### 🐞 Bug Fixes
 
-- **bug:** find kyaml behind stderr noise and CRLF line endings ([0daf3df](https://github.com/xyzxyz442/x442-skills/commit/0daf3dfe5ab0108bb0fc04412c3dd80547e9d865))
-- **bug:** find kyaml documents anywhere, not only at byte 0 ([8970147](https://github.com/xyzxyz442/x442-skills/commit/8970147fb6df96d5d650af865ddcb3d33f4c5599))
-- **bug:** never let the kyaml fail-closed path redact less than before ([0cfa539](https://github.com/xyzxyz442/x442-skills/commit/0cfa5392d38c2763a91fb3125747fb867228fbbc))
+- **bug:** find kyaml behind stderr noise and CRLF line endings ([93df3a7](https://github.com/xyzxyz442/x442-skills/commit/93df3a7d75a8e468b2ad66bdedeb651953f59403))
+- **bug:** find kyaml documents anywhere, not only at byte 0 ([5a83aaf](https://github.com/xyzxyz442/x442-skills/commit/5a83aaf1477d612f5abd5546c593472a2fc1799b))
+- **bug:** never let the kyaml fail-closed path redact less than before ([7aec587](https://github.com/xyzxyz442/x442-skills/commit/7aec5875a44056d1f2ce710fca7f8a169562ef81))
 
 ### 📚 Documentation
 
-- **docs:** say where the viewer and scanner now find kyaml ([5a0342b](https://github.com/xyzxyz442/x442-skills/commit/5a0342ba4861169ddf40ca646628919f0d1d29c8))
+- **docs:** say where the viewer and scanner now find kyaml ([fad6a45](https://github.com/xyzxyz442/x442-skills/commit/fad6a45e6d977e415ce3be843e9b676300cdb75b))
 
 ## [0.19.4](https://github.com/xyzxyz442/x442-skills/compare/v0.19.3...v0.19.4) (2026-10-08)
 
 ### 🐞 Bug Fixes
 
-- **bug:** fold and supersede the legacy shell config on a board-only lift ([b64ff7b](https://github.com/xyzxyz442/x442-skills/commit/b64ff7b11f547fa4691e8cc6dc8f168d5d79f00c))
-- **bug:** read kubectl output flags the way kubectl parses them ([264b137](https://github.com/xyzxyz442/x442-skills/commit/264b13774a8a4a7f4bb7d8edaa4f01274f009342))
+- **bug:** fold and supersede the legacy shell config on a board-only lift ([3d7460d](https://github.com/xyzxyz442/x442-skills/commit/3d7460d3b08f140bb6430fa21d24eee52d70803a))
+- **bug:** read kubectl output flags the way kubectl parses them ([204863a](https://github.com/xyzxyz442/x442-skills/commit/204863ac6e9af41b8fefbee92d5a18807b3c83f3))
 
 ## [0.19.3](https://github.com/xyzxyz442/x442-skills/compare/v0.19.2...v0.19.3) (2026-10-07)
 
 ### 🐞 Bug Fixes
 
-- **bug:** close the honest-shape gaps from the v0.19.2 security reviews ([1a5d9f3](https://github.com/xyzxyz442/x442-skills/commit/1a5d9f313fe967621b1564c3a08eada98b8ceb74))
+- **bug:** close the honest-shape gaps from the v0.19.2 security reviews ([54fd77c](https://github.com/xyzxyz442/x442-skills/commit/54fd77caa98dd6fe4e44604c85355c2bec8d7305))
 
 ### 📚 Documentation
 
-- **docs:** record the guard threat model in ADR 0026 and amend ADRs 0009 and 0025 ([d509220](https://github.com/xyzxyz442/x442-skills/commit/d50922073acea8f284a0fe7bf4369a834d956085))
+- **docs:** record the guard threat model in ADR 0026 and amend ADRs 0009 and 0025 ([26450c2](https://github.com/xyzxyz442/x442-skills/commit/26450c23ec8989d6dc12ed5e03f6f333403d6814))
 
 ## [0.19.2](https://github.com/xyzxyz442/x442-skills/compare/v0.19.1...v0.19.2) (2026-10-07)
 
 ### 🐞 Bug Fixes
 
-- **bug:** route cluster-API reads through the secret guard viewer ([37218ef](https://github.com/xyzxyz442/x442-skills/commit/37218ef1c469058b23d79be1ec23aba31803ea1d))
+- **bug:** route cluster-API reads through the secret guard viewer ([7b39dee](https://github.com/xyzxyz442/x442-skills/commit/7b39dee64e6f4915dd50b022a9f7b883509ba0f2))
 
 ### 📚 Documentation
 
-- **docs:** link the team-member guide and the projection diagram ([8968491](https://github.com/xyzxyz442/x442-skills/commit/8968491495ed5e4324a6ac6782c607cdad2a90b0))
-- **docs:** record cluster-API routing in ADR 0025 and the glossary ([33bd179](https://github.com/xyzxyz442/x442-skills/commit/33bd1799a892d9903287396cca72586c3f584438))
+- **docs:** link the team-member guide and the projection diagram ([71fbab9](https://github.com/xyzxyz442/x442-skills/commit/71fbab9edee0fd47eec897a9469a55d35892e15a))
+- **docs:** record cluster-API routing in ADR 0025 and the glossary ([121940b](https://github.com/xyzxyz442/x442-skills/commit/121940b5ce4a3c38c7c7d15385c8c2dc0b3e9611))
 
 ## [0.19.1](https://github.com/xyzxyz442/x442-skills/compare/v0.19.0...v0.19.1) (2026-10-02)
 
 ### 🐞 Bug Fixes
 
-- **bug:** write board commits as Conventional Commits ([ca2a149](https://github.com/xyzxyz442/x442-skills/commit/ca2a149821f943a18571ca0efacd9035fdad673f))
+- **bug:** write board commits as Conventional Commits ([0a275da](https://github.com/xyzxyz442/x442-skills/commit/0a275daf35dd64d11fe61baeb498b5963b0845bc))
 
 ## [0.19.0](https://github.com/xyzxyz442/x442-skills/compare/v0.18.1...v0.19.0) (2026-10-02)
 
 ### 🚀 Features
 
-- **feature:** commit claude graph hooks to settings.json ([d298de1](https://github.com/xyzxyz442/x442-skills/commit/d298de1a715eb795a83d5c4632d8dd820cea515d))
-- **feature:** point vs code chat at the committed claude-format hooks ([77a65ef](https://github.com/xyzxyz442/x442-skills/commit/77a65ef6019555b5268e0677a486711b0bc4721a))
+- **feature:** commit claude graph hooks to settings.json ([9a1b00b](https://github.com/xyzxyz442/x442-skills/commit/9a1b00bbef5e59e54bf9234663a953bed821c069))
+- **feature:** point vs code chat at the committed claude-format hooks ([9e910c9](https://github.com/xyzxyz442/x442-skills/commit/9e910c977b4ff6e707c8bb313dcdd2100543bc1b))
 
 ### 🐞 Bug Fixes
 
-- **bug:** let reads and terminal calls through the handoff edit gate in vs code ([5f73c3d](https://github.com/xyzxyz442/x442-skills/commit/5f73c3d1aea63aa5594c63b67e37e8340b259f62))
-- **bug:** match read-only tool names in any naming style ([4aeab81](https://github.com/xyzxyz442/x442-skills/commit/4aeab81cc92d645b87ff99ba8cc5210c425ddf1b))
-- **bug:** resolve claude handoff hook commands without CLAUDE_PROJECT_DIR ([86cb48b](https://github.com/xyzxyz442/x442-skills/commit/86cb48b4333e60131487557c90af366df37202a5))
-- **bug:** spell the claude grep-gate deny as deny ([ce34a34](https://github.com/xyzxyz442/x442-skills/commit/ce34a341c79c2942dd8a909e533a80e6bf26df66))
+- **bug:** let reads and terminal calls through the handoff edit gate in vs code ([4eaf5c3](https://github.com/xyzxyz442/x442-skills/commit/4eaf5c33a61b9f10fc34057659fa8e37f1da3720))
+- **bug:** match read-only tool names in any naming style ([3bec144](https://github.com/xyzxyz442/x442-skills/commit/3bec14420f50cd67215a400f96813b400ea72458))
+- **bug:** resolve claude handoff hook commands without CLAUDE_PROJECT_DIR ([240187e](https://github.com/xyzxyz442/x442-skills/commit/240187ed0b4b5e1c3aa80f861b180e40261da78f))
+- **bug:** spell the claude grep-gate deny as deny ([7d363b7](https://github.com/xyzxyz442/x442-skills/commit/7d363b72abac71c814623219fa73b0652e4d8123))
 
 ### 📚 Documentation
 
-- **docs:** document where vs code and copilot run each skill's hooks ([2b1dd0b](https://github.com/xyzxyz442/x442-skills/commit/2b1dd0b89c3c7830e1f6f7386fe6a4bef8fe5e52))
-- **docs:** record that vs code runs the claude-format hooks when a repo wires claude ([52fc82d](https://github.com/xyzxyz442/x442-skills/commit/52fc82df6a6dd3687d6c2cdec5ef5b6d2cbf0961))
+- **docs:** document where vs code and copilot run each skill's hooks ([c048d92](https://github.com/xyzxyz442/x442-skills/commit/c048d92fe8e5a3fa84e8dd7eb44bdbfe63d35988))
+- **docs:** record that vs code runs the claude-format hooks when a repo wires claude ([0ff5ff8](https://github.com/xyzxyz442/x442-skills/commit/0ff5ff88552722e7f8f77a85e56e1bb1189c1de7))
 
 ### 🧹 Miscellaneous Chores
 
-- **setup:** re-run the graph and handoff installers on this repo ([a61d42f](https://github.com/xyzxyz442/x442-skills/commit/a61d42ff92e4edfe0c8b382d38111ccdaecd4131))
+- **setup:** re-run the graph and handoff installers on this repo ([7527c7c](https://github.com/xyzxyz442/x442-skills/commit/7527c7c460b3b6fd5e66984977d730f4ae585cb4))
 
 ## [0.18.1](https://github.com/xyzxyz442/x442-skills/compare/v0.18.0...v0.18.1) (2026-10-01)
 
 ### 🐞 Bug Fixes
 
-- **bug:** resolve a defaulted handoff home to its registry alias ([29a004c](https://github.com/xyzxyz442/x442-skills/commit/29a004cc0eba00eacb90cd59e5542aa45a72c167))
+- **bug:** resolve a defaulted handoff home to its registry alias ([afd548f](https://github.com/xyzxyz442/x442-skills/commit/afd548fdce0d5a61de00f9d2df030454bb6b6b27))
 
 ### 📚 Documentation
 
-- **docs:** add a team-member guide to team and personal boards ([421e550](https://github.com/xyzxyz442/x442-skills/commit/421e550d1fa96ab36428b805b16e048cdedbc396))
-- **docs:** add the delegate usage guide and its diagrams ([ea5b709](https://github.com/xyzxyz442/x442-skills/commit/ea5b70908cf4fdec392a9203e832294745fa74c2))
-- **docs:** add the handoff issue-projection diagram ([83cb4aa](https://github.com/xyzxyz442/x442-skills/commit/83cb4aa042f89bc5b3b360c9ecb4b81a1f0906d7))
+- **docs:** add a team-member guide to team and personal boards ([aa16fa2](https://github.com/xyzxyz442/x442-skills/commit/aa16fa20e326285f40e4b3aaad442bbd0bbf8c9f))
+- **docs:** add the delegate usage guide and its diagrams ([c1153f5](https://github.com/xyzxyz442/x442-skills/commit/c1153f5ae2cdb72a95d9eddca5aee37fb2f42436))
+- **docs:** add the handoff issue-projection diagram ([6e6fe93](https://github.com/xyzxyz442/x442-skills/commit/6e6fe931a378486bfaefbeec792df27d58ccc8fb))
 
 ## [0.18.0](https://github.com/xyzxyz442/x442-skills/compare/v0.17.1...v0.18.0) (2026-10-01)
 
 ### 🚀 Features
 
-- **feature:** migrate setup-project-tooling off commitizen and standard-version ([5b37d46](https://github.com/xyzxyz442/x442-skills/commit/5b37d467a953d17ecb377dd1fff9ee653a163a70))
-- **feature:** promote setup-project-tooling to beta ([ea0fc3f](https://github.com/xyzxyz442/x442-skills/commit/ea0fc3fc3a99e7841395d8a24c9c688fa099cadd))
+- **feature:** migrate setup-project-tooling off commitizen and standard-version ([bb9db28](https://github.com/xyzxyz442/x442-skills/commit/bb9db28b587fa3ecaa900fc1ec7ed9683fe532f1))
+- **feature:** promote setup-project-tooling to beta ([04e8fed](https://github.com/xyzxyz442/x442-skills/commit/04e8fed4361b5f1f071cb57e3d69f1e3188cc229))
 
 ## [0.17.1](https://github.com/xyzxyz442/x442-skills/compare/v0.17.0...v0.17.1) (2026-09-29)
 
 ### 🧹 Miscellaneous Chores
 
-- **deps:** bump dev deps and pin undici and ip-address past advisories ([24fe330](https://github.com/xyzxyz442/x442-skills/commit/24fe3304fda144cc122beff96916e3327fef8832))
+- **deps:** bump dev deps and pin undici and ip-address past advisories ([b322d51](https://github.com/xyzxyz442/x442-skills/commit/b322d51f54eb6f7da26d6e2ce847920149fa5f55))
 
 ## [0.17.0](https://github.com/xyzxyz442/x442-skills/compare/v0.16.0...v0.17.0) (2026-09-29)
 
 ### 🚀 Features
 
-- **feature:** let depends_on name another group as group/id ([3cd346f](https://github.com/xyzxyz442/x442-skills/commit/3cd346f47f603bba7c92055d2b8c88b35ad8a22f))
-- **feature:** warn before --local-board takes a checkout off the team board ([f211589](https://github.com/xyzxyz442/x442-skills/commit/f2115898a3c3d41eea18b04cd788569d7d642a69))
-- **feature:** warn when a developer's handle is not their host account ([d5ae1f6](https://github.com/xyzxyz442/x442-skills/commit/d5ae1f65fe5bd8b7995e4ce7d627d09b99c739ed))
+- **feature:** let depends_on name another group as group/id ([3971210](https://github.com/xyzxyz442/x442-skills/commit/39712101302cb5d9680723c8694408df5e0b01fb))
+- **feature:** warn before --local-board takes a checkout off the team board ([dca07ae](https://github.com/xyzxyz442/x442-skills/commit/dca07ae88d7b212a66f25f3410b5dc31a5e049f2))
+- **feature:** warn when a developer's handle is not their host account ([bc57b97](https://github.com/xyzxyz442/x442-skills/commit/bc57b977c048f0d61ba2ab11c6786407bfed66cd))
 
 ### 🐞 Bug Fixes
 
-- **bug:** close the remaining group/id folds and prefix-layout labels ([89b137c](https://github.com/xyzxyz442/x442-skills/commit/89b137ca608076476a6eeb827f5bdf625d303199))
-- **bug:** match the CLI's board key and tolerate symlinks and login case ([bd70da1](https://github.com/xyzxyz442/x442-skills/commit/bd70da19ce3755359d84ed6a631e0a3435541aa1))
-- **bug:** pass yarn 1 hook arguments through to the binary ([3795f46](https://github.com/xyzxyz442/x442-skills/commit/3795f4625ab2301a8ea78f31d77fa8faa21b54f8))
-- **bug:** print the boards-map key as host/owner/repo, never the raw remote ([e0c9fbe](https://github.com/xyzxyz442/x442-skills/commit/e0c9fbed23912c56e7d2fb37534add292cbc7d43))
-- **bug:** strip the machine-local cwd code-review-graph install writes ([442803c](https://github.com/xyzxyz442/x442-skills/commit/442803c190eed21cb66db94a48fd25244ad73e1b))
+- **bug:** close the remaining group/id folds and prefix-layout labels ([49527d8](https://github.com/xyzxyz442/x442-skills/commit/49527d8fcc8e8c6811c8b424351d5a6e60c58c08))
+- **bug:** match the CLI's board key and tolerate symlinks and login case ([b32d6c2](https://github.com/xyzxyz442/x442-skills/commit/b32d6c2eb7c45ad74aee387be86efe9d876f0ff5))
+- **bug:** pass yarn 1 hook arguments through to the binary ([7dc688d](https://github.com/xyzxyz442/x442-skills/commit/7dc688de9047712e450c793c547cf51e66f18cc6))
+- **bug:** print the boards-map key as host/owner/repo, never the raw remote ([8544157](https://github.com/xyzxyz442/x442-skills/commit/854415732c80f0ecd7b9082bd6d40eda2c4fb46c))
+- **bug:** strip the machine-local cwd code-review-graph install writes ([63139c3](https://github.com/xyzxyz442/x442-skills/commit/63139c3d098199e064a91018671b131217bb5717))
 
 ### 📚 Documentation
 
-- **docs:** correct the older-CLI claim and tighten three messages ([4164858](https://github.com/xyzxyz442/x442-skills/commit/4164858feda4eba91fcfd3a0410946c052017723))
-- **docs:** record team-scale board decisions ([3339337](https://github.com/xyzxyz442/x442-skills/commit/3339337398701e0e25c6642d10d66f138dafce5e))
-- **docs:** state only what the local-board guard and depends_on actually surface ([d377231](https://github.com/xyzxyz442/x442-skills/commit/d37723149cedd0d5b125b59da2237d5e04db7c19))
+- **docs:** correct the older-CLI claim and tighten three messages ([38a3eac](https://github.com/xyzxyz442/x442-skills/commit/38a3eacb57ebb662acc5b3a36b345fc68b90f9ca))
+- **docs:** record team-scale board decisions ([245f277](https://github.com/xyzxyz442/x442-skills/commit/245f277b6024b18e3431c4c307143efb8b712238))
+- **docs:** state only what the local-board guard and depends_on actually surface ([6abaefd](https://github.com/xyzxyz442/x442-skills/commit/6abaefde74474e0dc5a98d17a8521230abbac35a))
 
 ## [0.16.0](https://github.com/xyzxyz442/x442-skills/compare/v0.15.0...v0.16.0) (2026-09-26)
 
 ### 🚀 Features
 
-- **feature:** let a manifest register a repository without wiring it ([38085d6](https://github.com/xyzxyz442/x442-skills/commit/38085d636f44904c1e3cbe8c7a67cfb275a52ec6))
+- **feature:** let a manifest register a repository without wiring it ([0d61a27](https://github.com/xyzxyz442/x442-skills/commit/0d61a2756fd364db004ec02b1a8a00ad36c77928))
 
 ### 🐞 Bug Fixes
 
-- **bug:** let a manifest declare a flat board and never re-lay one out ([51bf83f](https://github.com/xyzxyz442/x442-skills/commit/51bf83f35e8c9af77bd228ea3e37fe87c6b7022a))
-- **bug:** stop re-writing the cross-repo block a member's prettier re-padded ([d20534b](https://github.com/xyzxyz442/x442-skills/commit/d20534b7c58cea78254090534e9f5cd9920271be))
+- **bug:** let a manifest declare a flat board and never re-lay one out ([9662b34](https://github.com/xyzxyz442/x442-skills/commit/9662b34c4943c455d7dfd9ec3a43ba508fbe4cbd))
+- **bug:** stop re-writing the cross-repo block a member's prettier re-padded ([fa691eb](https://github.com/xyzxyz442/x442-skills/commit/fa691eb546ada137842e955e7c6aec3ae7756e80))
 
 ### 📚 Documentation
 
-- **docs:** promote secret-guard, handoff suite, and release-announcement to beta ([5fc5f9c](https://github.com/xyzxyz442/x442-skills/commit/5fc5f9cbd791f6d321beab27ea81381ed87cd0a6))
+- **docs:** promote secret-guard, handoff suite, and release-announcement to beta ([fe03786](https://github.com/xyzxyz442/x442-skills/commit/fe03786f13f64a20cd87e0cdea83939a22ed9ad7))
 
 ## [0.15.0](https://github.com/xyzxyz442/x442-skills/compare/v0.14.0...v0.15.0) (2026-09-25)
 
 ### 🚀 Features
 
-- **feature:** add child boards to the move trust check ([a77c40c](https://github.com/xyzxyz442/x442-skills/commit/a77c40c5e57cfe35d89f6be8592c62d0e028a979))
-- **feature:** add the complete projection for private trackers ([cc2af85](https://github.com/xyzxyz442/x442-skills/commit/cc2af85ecb6d5c799baa7388e54113e5ca457fbe))
-- **feature:** check child-board links and per-developer keys offline ([a64fc36](https://github.com/xyzxyz442/x442-skills/commit/a64fc366d37b3d7fb3766181fb02d7f8786ed0d8))
-- **feature:** declare trackers for a whole group with a tracker rule ([0e03f97](https://github.com/xyzxyz442/x442-skills/commit/0e03f9763ad7d47a3305e96f5ea30b168d0431a6))
-- **feature:** refuse a dedicated board whose own remote is public ([f870fdb](https://github.com/xyzxyz442/x442-skills/commit/f870fdb8c91a0ac61129e629048c654b7ddf7232))
-- **feature:** refuse to mirror or export under the wrong host account ([2935761](https://github.com/xyzxyz442/x442-skills/commit/293576176f88b92bb696c8a7b824868e6e38cc23))
-- **feature:** rewrite machine references before they leave the machine ([e6a5595](https://github.com/xyzxyz442/x442-skills/commit/e6a5595247baca3b780656b55079c640c63dbbd9))
-- **feature:** route each handoff to its home repository's tracker ([a68e856](https://github.com/xyzxyz442/x442-skills/commit/a68e85624cf1882e802ae16cfa0141b1fc854389))
-- **feature:** scope lease commits to their group and retry a lost race ([6b26a0f](https://github.com/xyzxyz442/x442-skills/commit/6b26a0f816f5755a74980dc94eaeb28eb2a6aecb))
-- **feature:** show a cross-board wait's status in list ([53c57fb](https://github.com/xyzxyz442/x442-skills/commit/53c57fb73fec9277d7c745139c22883762e13a59))
-- **feature:** verify trackers and homes offline ([de47f37](https://github.com/xyzxyz442/x442-skills/commit/de47f37f397db75902035b73ef9671d0b03ff77d))
-- **setup:** keep per-repository trackers across a re-install ([948abf9](https://github.com/xyzxyz442/x442-skills/commit/948abf9cf9e396b44f266c0d0b73a3d9f668a850))
+- **feature:** add child boards to the move trust check ([1095cbf](https://github.com/xyzxyz442/x442-skills/commit/1095cbfaf2f9e4722c28c5ef1ec343f7120ed0b6))
+- **feature:** add the complete projection for private trackers ([29a6dfb](https://github.com/xyzxyz442/x442-skills/commit/29a6dfb6a137202b72dbf318e32507e9555e0704))
+- **feature:** check child-board links and per-developer keys offline ([87bb3cf](https://github.com/xyzxyz442/x442-skills/commit/87bb3cf4dfae784b0b86a8110ae959b58b1655c0))
+- **feature:** declare trackers for a whole group with a tracker rule ([c0c636b](https://github.com/xyzxyz442/x442-skills/commit/c0c636b4761180f7f95e1bfb7755396f11cfbc50))
+- **feature:** refuse a dedicated board whose own remote is public ([b957d2e](https://github.com/xyzxyz442/x442-skills/commit/b957d2e2c955d6b6e449dd6c430916fdda6b7bae))
+- **feature:** refuse to mirror or export under the wrong host account ([3e42f56](https://github.com/xyzxyz442/x442-skills/commit/3e42f56a4d82271f5c1e4332c8485a6fe303639c))
+- **feature:** rewrite machine references before they leave the machine ([84b52f2](https://github.com/xyzxyz442/x442-skills/commit/84b52f2f53bc67e088c430aa8441a5da298dbf70))
+- **feature:** route each handoff to its home repository's tracker ([775a045](https://github.com/xyzxyz442/x442-skills/commit/775a045148f15c03b7c3e012374cb42aadb04e43))
+- **feature:** scope lease commits to their group and retry a lost race ([88a5c09](https://github.com/xyzxyz442/x442-skills/commit/88a5c09d60b8b7bb8f5fa38f2daf715ff1e5ca59))
+- **feature:** show a cross-board wait's status in list ([606271e](https://github.com/xyzxyz442/x442-skills/commit/606271ef2fd8ff52920e55b6425e8870c705cc9d))
+- **feature:** verify trackers and homes offline ([78e2735](https://github.com/xyzxyz442/x442-skills/commit/78e2735f1eae2dba98c7dcf459bec1179e769c47))
+- **setup:** keep per-repository trackers across a re-install ([8b0ba79](https://github.com/xyzxyz442/x442-skills/commit/8b0ba7989e18173c29774821eeb95ae34e839655))
 
 ### 🐞 Bug Fixes
 
-- **bug:** name a handoff by its id in mirror output ([f8f36d3](https://github.com/xyzxyz442/x442-skills/commit/f8f36d37fe059e34f18801d01bc0f80514610dc5))
-- **bug:** name the tracker a refused reference belongs to ([5914e7a](https://github.com/xyzxyz442/x442-skills/commit/5914e7a8a9d9bff73ef25b9c486a8e2c3515127a))
-- **bug:** never let a derived home refuse a write ([e9faa33](https://github.com/xyzxyz442/x442-skills/commit/e9faa33f6b1a737142e4176469a8d44f0ac8b5a9))
-- **bug:** refuse a board identity a shallow clone cannot support ([d18b1ef](https://github.com/xyzxyz442/x442-skills/commit/d18b1ef8b9764f9e117d13c8816c0e0adef2c55c))
-- **bug:** stop flagging a .local filename as a local hostname ([feb2f4e](https://github.com/xyzxyz442/x442-skills/commit/feb2f4eb0c40406bbe707c1715d7db90b72903ae))
-- **config:** update args for code-review-graph to include sentence-transformers ([7586a64](https://github.com/xyzxyz442/x442-skills/commit/7586a64b1ffdf318cff559af32ab31fd54775965))
+- **bug:** name a handoff by its id in mirror output ([d6f4716](https://github.com/xyzxyz442/x442-skills/commit/d6f4716e78d9ad07ba29beb9ae4bcd66c80b6b2b))
+- **bug:** name the tracker a refused reference belongs to ([e51c9e2](https://github.com/xyzxyz442/x442-skills/commit/e51c9e2e9e23dac2e7b4508b1982ee5d0dff7b69))
+- **bug:** never let a derived home refuse a write ([96b8599](https://github.com/xyzxyz442/x442-skills/commit/96b8599ae5f2fd1f8f0f324ddd5735d25ae9edb3))
+- **bug:** refuse a board identity a shallow clone cannot support ([92e826b](https://github.com/xyzxyz442/x442-skills/commit/92e826b98fb7648c17b536d7b5e13c041fa8d8e6))
+- **bug:** stop flagging a .local filename as a local hostname ([7bc6cf5](https://github.com/xyzxyz442/x442-skills/commit/7bc6cf5907af40ec7106405185d8323d7b68a4a1))
+- **config:** update args for code-review-graph to include sentence-transformers ([aaecd0d](https://github.com/xyzxyz442/x442-skills/commit/aaecd0daf4ecab24c71718a568b4821b0526eba6))
 
 ### 📚 Documentation
 
-- **docs:** design per-repository trackers for a shared board ([520f238](https://github.com/xyzxyz442/x442-skills/commit/520f238b2e309b613c03960ee80a1549c8181dc5))
-- **docs:** document board kinds, tracker rules and machine references ([1cef72f](https://github.com/xyzxyz442/x442-skills/commit/1cef72fdf32a6f50316890f4b25083947d947bf6))
-- **docs:** plan per-repository trackers and correct the design ([7e410e2](https://github.com/xyzxyz442/x442-skills/commit/7e410e2ba82f862311e2444637230fc23facb8b8))
-- **docs:** record board kinds, lease-commit scoping, and tracker rules ([5306d32](https://github.com/xyzxyz442/x442-skills/commit/5306d3294d95f61b1a20f561842e10b503a85ef8))
-- **docs:** record per-repository trackers in ADR 0017 and the glossary ([727481a](https://github.com/xyzxyz442/x442-skills/commit/727481a4e0d4119958ddcf8c421a13156821a7cf))
-- **docs:** refresh the handoff usage guide and diagrams ([87b945e](https://github.com/xyzxyz442/x442-skills/commit/87b945eb200f64a1f523bc71e7b1cb486d735d67))
-- **docs:** stop claiming the verifier checks child-board links ([1edfed2](https://github.com/xyzxyz442/x442-skills/commit/1edfed2d9ae0527e3a1b35249f6be55a7d2ac6f7))
+- **docs:** design per-repository trackers for a shared board ([c7306cb](https://github.com/xyzxyz442/x442-skills/commit/c7306cb99d3a0c3a3bd79aa551a922cb86f0f82f))
+- **docs:** document board kinds, tracker rules and machine references ([d0e1207](https://github.com/xyzxyz442/x442-skills/commit/d0e120759148b4a25126215e6ef3ce9ef4064282))
+- **docs:** plan per-repository trackers and correct the design ([fd79fdf](https://github.com/xyzxyz442/x442-skills/commit/fd79fdfac9d1844cc327fa2376c1c8023d5a0c14))
+- **docs:** record board kinds, lease-commit scoping, and tracker rules ([a1d629f](https://github.com/xyzxyz442/x442-skills/commit/a1d629f2c25ac1eba0660e898027726469225ebb))
+- **docs:** record per-repository trackers in ADR 0017 and the glossary ([76a79c5](https://github.com/xyzxyz442/x442-skills/commit/76a79c52c15d621e4597e258c253f18863687a6f))
+- **docs:** refresh the handoff usage guide and diagrams ([afef3d3](https://github.com/xyzxyz442/x442-skills/commit/afef3d355d8759edf2597b543304ccbba2f69fc3))
+- **docs:** stop claiming the verifier checks child-board links ([d8530cf](https://github.com/xyzxyz442/x442-skills/commit/d8530cfcc98da9c143517f08a97b46f53a264c13))
 
 ### 🧼 Code Refactoring
 
-- **refactor:** share the tracker-rule helpers across the CLI ([6ad0a76](https://github.com/xyzxyz442/x442-skills/commit/6ad0a7611986a77847bd5a9575cf6b34158517e3))
-- **refactor:** use the glossary's board terms in new code ([7bc4ca6](https://github.com/xyzxyz442/x442-skills/commit/7bc4ca6c5c79278a472b795062817166d0f0189c))
+- **refactor:** share the tracker-rule helpers across the CLI ([19620ec](https://github.com/xyzxyz442/x442-skills/commit/19620ecf8e54322fda6484db0470ac10a77a049d))
+- **refactor:** use the glossary's board terms in new code ([e1b9099](https://github.com/xyzxyz442/x442-skills/commit/e1b9099fabf61b00c5030a34d5d5d75cf2680ca5))
 
 ## [0.14.0](https://github.com/xyzxyz442/x442-skills/compare/v0.13.0...v0.14.0) (2026-09-20)
 
 ### 🚀 Features
 
-- **feature:** delegate a bundle as a parent issue with child briefs (ADR 0015) ([0e8d047](https://github.com/xyzxyz442/x442-skills/commit/0e8d0474722bf178f6b7edec9ea068f8c2916ba9))
-- **feature:** hand work back for review without closing it (ADR 0015) ([0b74d85](https://github.com/xyzxyz442/x442-skills/commit/0b74d85285c5e2f63dbe2a50057acdb12ed11e82))
-- **feature:** name a reviewer and project it as a tracker assignee, schema 3 ([fc7dc30](https://github.com/xyzxyz442/x442-skills/commit/fc7dc301c44164f6a9c4080ded218a9554d1ca2d))
-- **feature:** re-cut executed_by as human-in-the-loop, not who acted (ADR 0015) ([8dca19f](https://github.com/xyzxyz442/x442-skills/commit/8dca19f9a35609cd0be44b7bf359fcf11fe693b1))
+- **feature:** delegate a bundle as a parent issue with child briefs (ADR 0015) ([81f16a2](https://github.com/xyzxyz442/x442-skills/commit/81f16a211cda111c3859496d30ad501c252976ad))
+- **feature:** hand work back for review without closing it (ADR 0015) ([a175dc5](https://github.com/xyzxyz442/x442-skills/commit/a175dc56f92f4869fe835cb76db916c5005982cd))
+- **feature:** name a reviewer and project it as a tracker assignee, schema 3 ([27d00dc](https://github.com/xyzxyz442/x442-skills/commit/27d00dc01a632fe729b4361ecc0f5ff17394ace6))
+- **feature:** re-cut executed_by as human-in-the-loop, not who acted (ADR 0015) ([9f9e71e](https://github.com/xyzxyz442/x442-skills/commit/9f9e71e3a249bd95f38a27f827a6a6bd1cdb4356))
 
 ### 🐞 Bug Fixes
 
-- **bug:** bump hooks.sh to schema 3 so the banner stops crying drift ([1c6ca89](https://github.com/xyzxyz442/x442-skills/commit/1c6ca8911ec86300a941d738d124b0e086933845))
-- **bug:** say why an ownership check refused when no session id exists ([c2a08c5](https://github.com/xyzxyz442/x442-skills/commit/c2a08c5a4d0f272053e9510f1247f5259da54362))
-- **bug:** survive an empty --tools on bash 3.2 in both installers ([d2925ef](https://github.com/xyzxyz442/x442-skills/commit/d2925ef7217dc6ed648a704b2079adcabcb6203b))
-- **docs:** escape the pipe that split the delegate-handoff table row ([0172827](https://github.com/xyzxyz442/x442-skills/commit/017282754a832de8bb47895fb87156a3e03476e7))
-- **test:** pin the selftest's session id so lease ownership is hermetic ([1f9054a](https://github.com/xyzxyz442/x442-skills/commit/1f9054a62a56e13a3bdb1e98f581e5b3e9728458))
+- **bug:** bump hooks.sh to schema 3 so the banner stops crying drift ([066155c](https://github.com/xyzxyz442/x442-skills/commit/066155c674ab0ac0f0fc9813628de52430bd69d9))
+- **bug:** say why an ownership check refused when no session id exists ([69d7334](https://github.com/xyzxyz442/x442-skills/commit/69d7334be7860663a85aa624a8d51cc233e260a1))
+- **bug:** survive an empty --tools on bash 3.2 in both installers ([ce82da1](https://github.com/xyzxyz442/x442-skills/commit/ce82da19bd30d128c88b1a8c16838aec1feaed20))
+- **docs:** escape the pipe that split the delegate-handoff table row ([2cc6356](https://github.com/xyzxyz442/x442-skills/commit/2cc6356c87f70fe0022551c79b6e162eb83ea547))
+- **test:** pin the selftest's session id so lease ownership is hermetic ([b09bdc8](https://github.com/xyzxyz442/x442-skills/commit/b09bdc8a42f0c2be88fa1981f1b3df28146f8f15))
 
 ### 📚 Documentation
 
-- **docs:** add usage guides for the handoff and secret-guard suites ([59c35cc](https://github.com/xyzxyz442/x442-skills/commit/59c35cccbe0c1279594915625519abb8f683b2a1))
-- **docs:** correct the migration count in ADR 0016 and record the outcome ([5c1294a](https://github.com/xyzxyz442/x442-skills/commit/5c1294ab26f259ea9122f4b5b947ac6e633952cc))
-- **docs:** re-cut ADR 0015's executed_by onto the human-in-the-loop axis ([cc4493a](https://github.com/xyzxyz442/x442-skills/commit/cc4493a71a12ef1c0a9fc5e053504cf5b0694053))
-- **docs:** record ADR 0015 for the review gate, bundle export, and HITL evidence ([37c5165](https://github.com/xyzxyz442/x442-skills/commit/37c5165bd76d912ed78bc8711e3787c70227a6ce))
-- **feature:** document the senior/junior loop and accept ADR 0015 ([d57dc7e](https://github.com/xyzxyz442/x442-skills/commit/d57dc7e6153f360997b41886320ec18d184509a6))
+- **docs:** add usage guides for the handoff and secret-guard suites ([756eea0](https://github.com/xyzxyz442/x442-skills/commit/756eea07cf41812b057b82db483b0da719f165a4))
+- **docs:** correct the migration count in ADR 0016 and record the outcome ([6ddae62](https://github.com/xyzxyz442/x442-skills/commit/6ddae621140660ca364d4dd642b7b854c9982547))
+- **docs:** re-cut ADR 0015's executed_by onto the human-in-the-loop axis ([c9d577a](https://github.com/xyzxyz442/x442-skills/commit/c9d577a53a69ac4e7e29a4b4afa2982e29adb800))
+- **docs:** record ADR 0015 for the review gate, bundle export, and HITL evidence ([80bfdc2](https://github.com/xyzxyz442/x442-skills/commit/80bfdc2adec8887ddd0bc37d253280e543b8269d))
+- **feature:** document the senior/junior loop and accept ADR 0015 ([c4ab3fa](https://github.com/xyzxyz442/x442-skills/commit/c4ab3fae88b864a8932d4c26157a89e401a5ae52))
 
 ### 🧪 Tests
 
-- **feature:** cover the sub-index sweep and the mirror-workflow installer ([3b5b10e](https://github.com/xyzxyz442/x442-skills/commit/3b5b10e6ecf18a2a5d4db41e0f47e0874a961eb1))
-- **test:** guard the brief against leaking the reviewer handle ([09baa3c](https://github.com/xyzxyz442/x442-skills/commit/09baa3c5b9a31595b6fcbc24cb7780b33b4f1044))
+- **feature:** cover the sub-index sweep and the mirror-workflow installer ([97039e9](https://github.com/xyzxyz442/x442-skills/commit/97039e9d42f8a05dc04ec9788d8d3fc5e799d902))
+- **test:** guard the brief against leaking the reviewer handle ([a3e0c78](https://github.com/xyzxyz442/x442-skills/commit/a3e0c78a5f9ca99373f089748b1e80ff03a0ed10))
 
 ### 🔁 CI/CD
 
-- **ci:** refuse a payload edit that does not move its payload.version ([fb7ec12](https://github.com/xyzxyz442/x442-skills/commit/fb7ec121150c91e6d49d5807690cf928fc6a82f0))
-- **ci:** run both selftests on bash 5 and bash 3.2 ([95a25ef](https://github.com/xyzxyz442/x442-skills/commit/95a25efa5af9eee212c11bb1b004f6260df35e80))
+- **ci:** refuse a payload edit that does not move its payload.version ([eb31b41](https://github.com/xyzxyz442/x442-skills/commit/eb31b41e0dd136ccc28db7a462707477ccda3982))
+- **ci:** run both selftests on bash 5 and bash 3.2 ([b5e0431](https://github.com/xyzxyz442/x442-skills/commit/b5e0431e8a01f0e8d2302d9870c770a8dc7c163a))
 
 ### 🧹 Miscellaneous Chores
 
-- **release:** bump the payload to 50 for the advisory-mode refusal fix ([518000c](https://github.com/xyzxyz442/x442-skills/commit/518000cfe3bac3f96606c13974a491e5c22dc4fb))
+- **release:** bump the payload to 50 for the advisory-mode refusal fix ([77c88f2](https://github.com/xyzxyz442/x442-skills/commit/77c88f26e245225117b7e5e8739767cbeeef1aae))
 
 ## [0.13.0](https://github.com/xyzxyz442/x442-skills/compare/v0.12.8...v0.13.0) (2026-09-18)
 
 ### 🚀 Features
 
-- **feature:** add an optional Ruled out section and release --ruled-out (ADR 0012) ([da395d5](https://github.com/xyzxyz442/x442-skills/commit/da395d53952fc2589011e6237130a0ecd99e6d93))
-- **feature:** add handoff checkpoint to publish progress without releasing ([209f516](https://github.com/xyzxyz442/x442-skills/commit/209f51609da8880eaac708b4ea31d8d991d5d344))
-- **feature:** add handoff show to read a doc by id, never by path (ADR 0012) ([9049910](https://github.com/xyzxyz442/x442-skills/commit/9049910beb879cb2b1875a6a9ad05833cad7b38e))
-- **feature:** attach an external tracker per board by reference, schema 2 ([856cdeb](https://github.com/xyzxyz442/x442-skills/commit/856cdebf96ea6aa4c4c26da7f91623d90941cf63))
-- **feature:** delegate through an issue and mirror open work into a tracker ([352f6e2](https://github.com/xyzxyz442/x442-skills/commit/352f6e25dd4739da4e8328301268b6f9be6d94e4))
-- **feature:** detect boards two parent levels up and stop on ambiguity ([a6bf9df](https://github.com/xyzxyz442/x442-skills/commit/a6bf9df9405778d17b47769990c38b586faeb8ad))
-- **feature:** detect what needs ignoring in setup and verify, and suggest only ([263ae48](https://github.com/xyzxyz442/x442-skills/commit/263ae489a3b99b4b7b347766e05c20f5fa955843))
-- **feature:** install a mirror workflow on request (ADR 0011) ([18f2d19](https://github.com/xyzxyz442/x442-skills/commit/18f2d1944e43ab4f674f3ece28f39daafc087282)), references [#11](https://github.com/xyzxyz442/x442-skills/issues/11)
-- **feature:** move a handoff between boards with a remote-based trust check ([4b32ed0](https://github.com/xyzxyz442/x442-skills/commit/4b32ed0183c15491f0991ba781bb2f7fe03214f1))
-- **feature:** project a bundle as native sub-issues (ADR 0014) ([3eebcb3](https://github.com/xyzxyz442/x442-skills/commit/3eebcb363eec29dff0b9661d369b4419bc017917))
-- **feature:** publish to a public tracker only by double opt-in (ADR 0013) ([709a968](https://github.com/xyzxyz442/x442-skills/commit/709a968cdd63c2f26b5b76c8477741996afac29c))
-- **feature:** record a developer's own board in handoff.local.json ([55cb69d](https://github.com/xyzxyz442/x442-skills/commit/55cb69d5515106544430f69a08d882bfdebdf3da))
-- **feature:** report tracker drift instead of reconciling it (ADR 0014) ([80b7e18](https://github.com/xyzxyz442/x442-skills/commit/80b7e18379d64f9b64edd657c962a56977dc9165))
-- **feature:** restore held-lease context after compaction on Claude Code (ADR 0012) ([7ff50c0](https://github.com/xyzxyz442/x442-skills/commit/7ff50c03477ce8ecbf0056617c2d2ac8343cdea6))
+- **feature:** add an optional Ruled out section and release --ruled-out (ADR 0012) ([2919853](https://github.com/xyzxyz442/x442-skills/commit/2919853b6de6a5ec86593f52e0f41384d17afbc3))
+- **feature:** add handoff checkpoint to publish progress without releasing ([fefacb8](https://github.com/xyzxyz442/x442-skills/commit/fefacb8a0e81a267eccf319dbbd314bff66c36c7))
+- **feature:** add handoff show to read a doc by id, never by path (ADR 0012) ([cf2e366](https://github.com/xyzxyz442/x442-skills/commit/cf2e36697d605c8f3ba9e99757f8a60aeb259d30))
+- **feature:** attach an external tracker per board by reference, schema 2 ([1b4ed87](https://github.com/xyzxyz442/x442-skills/commit/1b4ed87461adebacac883f67558ab7144f24c9de))
+- **feature:** delegate through an issue and mirror open work into a tracker ([f1eb27d](https://github.com/xyzxyz442/x442-skills/commit/f1eb27d7200c8704e2d8fe0dc5cd17b392231598))
+- **feature:** detect boards two parent levels up and stop on ambiguity ([812316a](https://github.com/xyzxyz442/x442-skills/commit/812316abf375341ed4faeff54523c11f8e20bcaa))
+- **feature:** detect what needs ignoring in setup and verify, and suggest only ([4ac73b9](https://github.com/xyzxyz442/x442-skills/commit/4ac73b933c6473f27b825121f52cadecebdb63bc))
+- **feature:** install a mirror workflow on request (ADR 0011) ([c7b0c31](https://github.com/xyzxyz442/x442-skills/commit/c7b0c317e06f349bbaa9dbf14d46a87e80e863b5)), references [#11](https://github.com/xyzxyz442/x442-skills/issues/11)
+- **feature:** move a handoff between boards with a remote-based trust check ([e1cedb2](https://github.com/xyzxyz442/x442-skills/commit/e1cedb244cbfb500bf582efad1f2c8eab3adf1bf))
+- **feature:** project a bundle as native sub-issues (ADR 0014) ([dc9c264](https://github.com/xyzxyz442/x442-skills/commit/dc9c264d163d52cfd8fff8a7b75b38c4bdc22d10))
+- **feature:** publish to a public tracker only by double opt-in (ADR 0013) ([8c2704a](https://github.com/xyzxyz442/x442-skills/commit/8c2704ab9c29f12a82e262105a934dcd0de5f886))
+- **feature:** record a developer's own board in handoff.local.json ([0a86072](https://github.com/xyzxyz442/x442-skills/commit/0a860728f64fa376ac66f4a9ae04dcbe39fd6d45))
+- **feature:** report tracker drift instead of reconciling it (ADR 0014) ([9018f71](https://github.com/xyzxyz442/x442-skills/commit/9018f7186d80e5ea2d3fd33a1aadbe1f3e203d9c))
+- **feature:** restore held-lease context after compaction on Claude Code (ADR 0012) ([d1a56bb](https://github.com/xyzxyz442/x442-skills/commit/d1a56bb49791dd6f719ac91040a126d998e3c752))
 
 ### 🐞 Bug Fixes
 
-- **bug:** apply the code-review decisions on board resolution and move ([fee71b9](https://github.com/xyzxyz442/x442-skills/commit/fee71b9fd305c1bd6906622dc2aa97af4ec15554))
-- **bug:** apply the code-review findings on the tracker mirror and public-repo guard ([2009c98](https://github.com/xyzxyz442/x442-skills/commit/2009c9843d0948bab6c94012066f32b13d267150))
-- **bug:** classify a split-payload board as current and count sectioned docs ([d5c2155](https://github.com/xyzxyz442/x442-skills/commit/d5c2155fbfefaddb9dfb19765fc2c5412c0607d4))
-- **bug:** close four code-review findings on board resolution and move ([b9f5709](https://github.com/xyzxyz442/x442-skills/commit/b9f5709d4568d8a607a8379a290d56121a1a5079))
-- **bug:** fix three defects found running the mirror against real GitHub ([c2c6506](https://github.com/xyzxyz442/x442-skills/commit/c2c65069ff39746bc335ddbe9f2e496eec93c232))
-- **bug:** keep a multi-id depends_on as separate ids ([ebac4a1](https://github.com/xyzxyz442/x442-skills/commit/ebac4a144b101451ddee896dbe37270498eb690b))
-- **bug:** keep board resolution inside the repo and move the location cache into the board ([78aec0f](https://github.com/xyzxyz442/x442-skills/commit/78aec0f028a66165e23af857860bd7636f976309))
-- **bug:** keep compound-command rewrites and detect credentials in jsonl strings ([139df24](https://github.com/xyzxyz442/x442-skills/commit/139df2467ec1278acf2299d35b3bfe253a9b04ef))
-- **bug:** let the fleet verifier accept a member wired with --local-wiring ([63c43cc](https://github.com/xyzxyz442/x442-skills/commit/63c43cc93308ff69bb9215d29277c0cf353a87dc))
+- **bug:** apply the code-review decisions on board resolution and move ([34a23b5](https://github.com/xyzxyz442/x442-skills/commit/34a23b56288572a1e1cb781c7265b55f3dde6fa4))
+- **bug:** apply the code-review findings on the tracker mirror and public-repo guard ([10ed918](https://github.com/xyzxyz442/x442-skills/commit/10ed918f4596e562469073d8102067a0222f9725))
+- **bug:** classify a split-payload board as current and count sectioned docs ([7594446](https://github.com/xyzxyz442/x442-skills/commit/7594446954d5bc621b08f6593fb926f1839edf0b))
+- **bug:** close four code-review findings on board resolution and move ([01d75b6](https://github.com/xyzxyz442/x442-skills/commit/01d75b6c339aa726464b8cc5ec27b67050ae5047))
+- **bug:** fix three defects found running the mirror against real GitHub ([c7edb12](https://github.com/xyzxyz442/x442-skills/commit/c7edb12676ad1c969fdb8ea0dfac516a4d655bf5))
+- **bug:** keep a multi-id depends_on as separate ids ([e6c8397](https://github.com/xyzxyz442/x442-skills/commit/e6c83975af3742f8b26c418cc56ec1d6dce96932))
+- **bug:** keep board resolution inside the repo and move the location cache into the board ([2bdaf67](https://github.com/xyzxyz442/x442-skills/commit/2bdaf67748c5dfc728670cc4bd62b63703732746))
+- **bug:** keep compound-command rewrites and detect credentials in jsonl strings ([b2c6984](https://github.com/xyzxyz442/x442-skills/commit/b2c6984059cb4ab835ab7042fef044e4c8250c34))
+- **bug:** let the fleet verifier accept a member wired with --local-wiring ([05e70ff](https://github.com/xyzxyz442/x442-skills/commit/05e70ffb015d35e008f42fc469e572d599556bf4))
 
 ### 📚 Documentation
 
-- **docs:** accept ADR 0011 ([40a59b1](https://github.com/xyzxyz442/x442-skills/commit/40a59b168d2d4d23bc7f65660d7dc483f486eb7c))
-- **docs:** keep solo session continuity off the handoff board ([cc0475e](https://github.com/xyzxyz442/x442-skills/commit/cc0475e28b4ca9e9554943fd9f76b0fb09a74d35))
-- **docs:** move the repo-location cache out of the user layer in ADR 0010 ([70cb237](https://github.com/xyzxyz442/x442-skills/commit/70cb237d400b441c0e51e1965b7889bb3379aaa8))
-- **docs:** record ADR 0014 for bundles as native sub-issues ([312848b](https://github.com/xyzxyz442/x442-skills/commit/312848bffd25dfc0ca140a8b67588f7311fa1ba8))
-- **docs:** record board resolution and tracker attachment as ADRs 0010 and 0011 ([eaa2604](https://github.com/xyzxyz442/x442-skills/commit/eaa2604f169c2eff067bb2d11bd283848b1aa025))
-- **docs:** record post-compaction context and the Ruled out section as ADR 0012 ([ec2b93f](https://github.com/xyzxyz442/x442-skills/commit/ec2b93f62b729c0dddb8d548da050b08cd226510))
-- **docs:** size bundle children as slices and confirm them before filing ([ffb25cc](https://github.com/xyzxyz442/x442-skills/commit/ffb25cc8c5556ca51da27af65216a835fc91d981))
-- **docs:** sync the catalog, README, and skill index with ADR 0012 ([6f9d99e](https://github.com/xyzxyz442/x442-skills/commit/6f9d99ee663053caabc3c4c81aa6d9f2f6ba1ebf))
-- **docs:** sync the handoff suite summaries with ADRs 0010 and 0011 ([787ff0f](https://github.com/xyzxyz442/x442-skills/commit/787ff0f00b97a690f5946c150551fe3b4e219627))
+- **docs:** accept ADR 0011 ([01a27a5](https://github.com/xyzxyz442/x442-skills/commit/01a27a548a6b8fd1ebd7e1e6df72229486fc0e46))
+- **docs:** keep solo session continuity off the handoff board ([979f7ec](https://github.com/xyzxyz442/x442-skills/commit/979f7ec023a163f0f249585e20c6961bd0348282))
+- **docs:** move the repo-location cache out of the user layer in ADR 0010 ([bc9064a](https://github.com/xyzxyz442/x442-skills/commit/bc9064a8ecc17344a509376c2f84cbb75e2e84b9))
+- **docs:** record ADR 0014 for bundles as native sub-issues ([315e77e](https://github.com/xyzxyz442/x442-skills/commit/315e77e273ce2b61e0cf2ff7dbd2cd63557c3ba6))
+- **docs:** record board resolution and tracker attachment as ADRs 0010 and 0011 ([5e2bdb3](https://github.com/xyzxyz442/x442-skills/commit/5e2bdb361ac3a2c47edf5ded9007b4a3c2fd107e))
+- **docs:** record post-compaction context and the Ruled out section as ADR 0012 ([ad70fd0](https://github.com/xyzxyz442/x442-skills/commit/ad70fd069a6801cacd62ad6bbeb0d52d46b554ed))
+- **docs:** size bundle children as slices and confirm them before filing ([65824db](https://github.com/xyzxyz442/x442-skills/commit/65824db1f76af7c64f45f3110b5f846eb8bc2756))
+- **docs:** sync the catalog, README, and skill index with ADR 0012 ([4c3497a](https://github.com/xyzxyz442/x442-skills/commit/4c3497a0e84ab8e53dc0c8b5754caa274bd0e660))
+- **docs:** sync the handoff suite summaries with ADRs 0010 and 0011 ([34f9695](https://github.com/xyzxyz442/x442-skills/commit/34f96957d1c2108a71480ed312010a4cc7f20299))
 
 ### 🧼 Code Refactoring
 
-- **refactor:** split cmd_move into steps and share one board reader ([c2299bb](https://github.com/xyzxyz442/x442-skills/commit/c2299bb5025c9b3cac67413cd15ac27baaa6c551))
+- **refactor:** split cmd_move into steps and share one board reader ([4bc836e](https://github.com/xyzxyz442/x442-skills/commit/4bc836eabf618736243a4bd7737f6779413c8eeb))
 
 ## [0.12.8](https://github.com/xyzxyz442/x442-skills/compare/v0.12.7...v0.12.8) (2026-09-16)
 
 ### 🐞 Bug Fixes
 
-- **bug:** bound a flag value at shell separators in the read guard ([a395a69](https://github.com/xyzxyz442/x442-skills/commit/a395a69da0ad2348373434637d211576b35d06b9))
+- **bug:** bound a flag value at shell separators in the read guard ([712c8a7](https://github.com/xyzxyz442/x442-skills/commit/712c8a7fa0cb4b969bc6e2badbccd6a904697067))
 
 ### 📚 Documentation
 
-- **docs:** record the read-guard backstop as ADR 0009 and wire its tests ([f1d80e2](https://github.com/xyzxyz442/x442-skills/commit/f1d80e283a0bb5cfe197c16324487f96a990307e))
+- **docs:** record the read-guard backstop as ADR 0009 and wire its tests ([8bca94e](https://github.com/xyzxyz442/x442-skills/commit/8bca94e5af29d53a865373da3d3016b447ca60d5))
 
 ## [0.12.7](https://github.com/xyzxyz442/x442-skills/compare/v0.12.6...v0.12.7) (2026-09-13)
 
 ### 🐞 Bug Fixes
 
-- **bug:** document full-path invocation and route unresolved backup reads ([a8c4ccd](https://github.com/xyzxyz442/x442-skills/commit/a8c4ccd6f835156f549fabf81781f5a2dab9272d))
-- **bug:** redact credential files whose names carry a backup suffix ([c09c4b8](https://github.com/xyzxyz442/x442-skills/commit/c09c4b8523021c13e2c4fe8168e2bb0f76ad5d05))
+- **bug:** document full-path invocation and route unresolved backup reads ([9e4e0cd](https://github.com/xyzxyz442/x442-skills/commit/9e4e0cdecc7c9fc75148ab7a62afb0fb8d7c2fb3))
+- **bug:** redact credential files whose names carry a backup suffix ([439c5fd](https://github.com/xyzxyz442/x442-skills/commit/439c5fd81a62e18182fed5acdf711a47cea0a17b))
 
 ## [0.12.6](https://github.com/xyzxyz442/x442-skills/compare/v0.12.5...v0.12.6) (2026-09-13)
 
 ### 🐞 Bug Fixes
 
-- **bug:** redact helm and kubernetes yaml and guard the read tool ([c87edb6](https://github.com/xyzxyz442/x442-skills/commit/c87edb6782aab105ee1284175afb8d07aacbf86f))
-- **docs:** say setup-handoff writes the user-level cli only under --no-vendor-cli ([10ae482](https://github.com/xyzxyz442/x442-skills/commit/10ae4827d7c9e2d4586015c09a859df3f46ddd7c))
+- **bug:** redact helm and kubernetes yaml and guard the read tool ([880ba10](https://github.com/xyzxyz442/x442-skills/commit/880ba1023ea0c495e32457fcfd2c8384bcfe8fe7))
+- **docs:** say setup-handoff writes the user-level cli only under --no-vendor-cli ([59aea46](https://github.com/xyzxyz442/x442-skills/commit/59aea4626c5b2c766994bcbf95254f53c59bc903))
 
 ## [0.12.5](https://github.com/xyzxyz442/x442-skills/compare/v0.12.4...v0.12.5) (2026-09-08)
 
 ### 🐞 Bug Fixes
 
-- **test:** give the empty-$HANDOFF_BIN regression a rung to fall through to ([192ceb4](https://github.com/xyzxyz442/x442-skills/commit/192ceb4bfb806cb80bbb2c2503f263930e361627))
+- **test:** give the empty-$HANDOFF_BIN regression a rung to fall through to ([961d6f8](https://github.com/xyzxyz442/x442-skills/commit/961d6f8b968b3173ea6008f321d3801d0a5b86d1))
 
 ## [0.12.4](https://github.com/xyzxyz442/x442-skills/compare/v0.12.3...v0.12.4) (2026-09-08)
 
 ### 🐞 Bug Fixes
 
-- **bug:** ask instead of rewriting a read inside an embedded shell ([40b32b4](https://github.com/xyzxyz442/x442-skills/commit/40b32b452fbe02c2ab47e95055cf5124bfa35b6b))
-- **bug:** recognise compose and VM shells as embedded shells ([40abb25](https://github.com/xyzxyz442/x442-skills/commit/40abb25692e1280f3992fb503d752f1938c9b535))
+- **bug:** ask instead of rewriting a read inside an embedded shell ([ac0e452](https://github.com/xyzxyz442/x442-skills/commit/ac0e4523b31e126f33612b83c9adfb374e0c17ac))
+- **bug:** recognise compose and VM shells as embedded shells ([573bfc1](https://github.com/xyzxyz442/x442-skills/commit/573bfc1107c2bb844b3b2b322487a4fb9292135d))
 
 ### 🧪 Tests
 
-- **test:** pin the embedded-shell decision table as permanent cases ([f1ef327](https://github.com/xyzxyz442/x442-skills/commit/f1ef3273c6f5f8d5da5cf8d34b0ed30daa786808))
-- **test:** stop the grader installing a CLI into the real home ([723e7d4](https://github.com/xyzxyz442/x442-skills/commit/723e7d4f5f36e24d368f9daa87c2dadb8b22b51e))
+- **test:** pin the embedded-shell decision table as permanent cases ([9b06822](https://github.com/xyzxyz442/x442-skills/commit/9b068225c4dea41e1052c335464e99e7073b55bd))
+- **test:** stop the grader installing a CLI into the real home ([134afc4](https://github.com/xyzxyz442/x442-skills/commit/134afc40db598b8d73cadae169e3e8d895ac2a15))
 
 ## [0.12.3](https://github.com/xyzxyz442/x442-skills/compare/v0.12.2...v0.12.3) (2026-09-07)
 
 ### 🐞 Bug Fixes
 
-- **test:** refresh the handoff fixture boards to payload 30 ([762373b](https://github.com/xyzxyz442/x442-skills/commit/762373be8f39019814f4fae3697b2feee3346150))
-- **test:** sync the legacy-config fixture mirrors to payload 30 ([464f4b6](https://github.com/xyzxyz442/x442-skills/commit/464f4b6ec3170caf8b3ae5085a7722691a0207fc))
+- **test:** refresh the handoff fixture boards to payload 30 ([91174c4](https://github.com/xyzxyz442/x442-skills/commit/91174c4e2787349726ebc3506bae7420f3f16e2c))
+- **test:** sync the legacy-config fixture mirrors to payload 30 ([90a4043](https://github.com/xyzxyz442/x442-skills/commit/90a40433f14bbe045f29727870ae395ebfaf2a06))
 
 ### 🔁 CI/CD
 
-- **ci:** refuse a payload bump that leaves the fixture boards behind ([c92da3a](https://github.com/xyzxyz442/x442-skills/commit/c92da3abe45e0c2d2514c239a8075d90a46fbd72))
+- **ci:** refuse a payload bump that leaves the fixture boards behind ([db843c1](https://github.com/xyzxyz442/x442-skills/commit/db843c1a51bcdc010b7c9c1650430f8fb3c564d6))
 
 ## [0.12.2](https://github.com/xyzxyz442/x442-skills/compare/v0.12.1...v0.12.2) (2026-09-07)
 
 ### 🐞 Bug Fixes
 
-- **bug:** let a board run the CLI it was installed with ([f4d5b62](https://github.com/xyzxyz442/x442-skills/commit/f4d5b624bfce6f5119d6d4497e2af703bbf6c30e))
+- **bug:** let a board run the CLI it was installed with ([eb1beeb](https://github.com/xyzxyz442/x442-skills/commit/eb1beeb91e96f386912c0f96b85d45efa84a51d2))
 
 ## [0.12.1](https://github.com/xyzxyz442/x442-skills/compare/v0.12.0...v0.12.1) (2026-09-05)
 
 ### 🐞 Bug Fixes
 
-- **bug:** stop pipefail discarding grep -q results on large docs ([aaa0937](https://github.com/xyzxyz442/x442-skills/commit/aaa0937177b650b6811b63a16ee6c24f8a2d1726))
-- **setup:** stop requiring a husky dependency nothing invokes ([c1a493f](https://github.com/xyzxyz442/x442-skills/commit/c1a493f93dd82cda2b89ccf98bf4196102552aae))
+- **bug:** stop pipefail discarding grep -q results on large docs ([a638e35](https://github.com/xyzxyz442/x442-skills/commit/a638e350b031944f6302c72dda650dfc015567ed))
+- **setup:** stop requiring a husky dependency nothing invokes ([5357029](https://github.com/xyzxyz442/x442-skills/commit/5357029c52468f1bce4c7a2acd7306a32d0ebe21))
 
 ## [0.12.0](https://github.com/xyzxyz442/x442-skills/compare/v0.11.4...v0.12.0) (2026-09-05)
 
 ### 🚀 Features
 
-- **feature:** add the credential detection and redaction engine ([e1e40e5](https://github.com/xyzxyz442/x442-skills/commit/e1e40e51f4ebadcb3ccb731c09c85cfd46351f8e))
-- **feature:** add the secret-guard AGENTS.md block and its splice ([15c0868](https://github.com/xyzxyz442/x442-skills/commit/15c0868625296963ec9248f3d01e7de0c57813c6))
-- **feature:** add the secret-guard verifier ([695ef8f](https://github.com/xyzxyz442/x442-skills/commit/695ef8f8ef1cc3dc8b2814043e7764321e31c576))
-- **feature:** add the setup-secret-guard installer and its settings merge ([129e0d8](https://github.com/xyzxyz442/x442-skills/commit/129e0d8543d3435bbf88cb015a805e3b97ae2b60))
-- **feature:** converge the consent gate onto the shared credential engine ([0d97c2f](https://github.com/xyzxyz442/x442-skills/commit/0d97c2ff0e89f5c313b9abb836ec649f616cc13a))
+- **feature:** add the credential detection and redaction engine ([4c0e3ca](https://github.com/xyzxyz442/x442-skills/commit/4c0e3cab9060d0809c67147c8d36c402a1d66c13))
+- **feature:** add the secret-guard AGENTS.md block and its splice ([4b7eeaf](https://github.com/xyzxyz442/x442-skills/commit/4b7eeafd8928533e1751bad6486f8d6235d3fcd6))
+- **feature:** add the secret-guard verifier ([6472702](https://github.com/xyzxyz442/x442-skills/commit/6472702d80b799a0a6fb4093986d1effe47e3522))
+- **feature:** add the setup-secret-guard installer and its settings merge ([76f9ff6](https://github.com/xyzxyz442/x442-skills/commit/76f9ff60046ce6b2de59225d729335b08ef5ff9f))
+- **feature:** converge the consent gate onto the shared credential engine ([53dc72d](https://github.com/xyzxyz442/x442-skills/commit/53dc72d09f753225e256e56d4f983bb48a5bfdb3))
 
 ### 🐞 Bug Fixes
 
-- **bug:** degrade the consent gate to a bash reader instead of exiting open ([7cbd37a](https://github.com/xyzxyz442/x442-skills/commit/7cbd37ad0cdf1cf866608963577c971c3f865453))
-- **bug:** let --dry-run show the whole plan and stop claiming it wired anything ([28afc16](https://github.com/xyzxyz442/x442-skills/commit/28afc1671e6d9286d25c953d99196b1f2a0a2697))
-- **bug:** make the secret-guard installer executable ([c4d4ef6](https://github.com/xyzxyz442/x442-skills/commit/c4d4ef6bcf3b1c4f0b289ff7aabf4e0511172885))
-- **bug:** ship the absolute-path deny anchors that were missing ([ad45b86](https://github.com/xyzxyz442/x442-skills/commit/ad45b86ddff6728f8f1252f7c4180c5b370d0de7))
-- **bug:** tell a command from an argument that merely looks like one ([bff4834](https://github.com/xyzxyz442/x442-skills/commit/bff48340fddf9cd0512a33734cb0e09d609829bb))
-- **graph-hooks:** stop inferring a cloud embedding provider from an ambient key ([c70e66f](https://github.com/xyzxyz442/x442-skills/commit/c70e66f935ebb985c23f69e0fb449a194503cb6b))
-- **setup:** track the git hooks so worktrees actually run them ([e225550](https://github.com/xyzxyz442/x442-skills/commit/e22555016227100caf4fe4cf7ed89702dcb7c7bc))
-- **test:** refresh the stale graph-hooks payload in every fixture ([3c71678](https://github.com/xyzxyz442/x442-skills/commit/3c716781ebdc7aec248c18b8512fa1d577a3ccb9))
+- **bug:** degrade the consent gate to a bash reader instead of exiting open ([18b4b11](https://github.com/xyzxyz442/x442-skills/commit/18b4b117316310bde0079bc615d4ed3e69f2d509))
+- **bug:** let --dry-run show the whole plan and stop claiming it wired anything ([d2440a7](https://github.com/xyzxyz442/x442-skills/commit/d2440a7b96125225f7070a3058215eabf947c092))
+- **bug:** make the secret-guard installer executable ([a6ea39d](https://github.com/xyzxyz442/x442-skills/commit/a6ea39dbbe6c6a1fc556b355395faaf988710d4b))
+- **bug:** ship the absolute-path deny anchors that were missing ([a1a0ddd](https://github.com/xyzxyz442/x442-skills/commit/a1a0dddd1f32f05a1d53943ac03f4b1e7a426012))
+- **bug:** tell a command from an argument that merely looks like one ([1d7a8df](https://github.com/xyzxyz442/x442-skills/commit/1d7a8dfe276326810512f5a5ca5fcd2645520646))
+- **graph-hooks:** stop inferring a cloud embedding provider from an ambient key ([5f54a4e](https://github.com/xyzxyz442/x442-skills/commit/5f54a4e4f7e7ecef0ba8b0a4a128783b55d01db2))
+- **setup:** track the git hooks so worktrees actually run them ([626c555](https://github.com/xyzxyz442/x442-skills/commit/626c555a81ef6ffacf604e47757f4490fb81cca1))
+- **test:** refresh the stale graph-hooks payload in every fixture ([87476f6](https://github.com/xyzxyz442/x442-skills/commit/87476f6c00a25733dcb4bd064a346c2457cd6b8e))
 
 ### 📚 Documentation
 
-- **adr:** record the upstream embedding-provider boundary as ADR 0007 ([d17e234](https://github.com/xyzxyz442/x442-skills/commit/d17e2347b55a6a5ec34a4974904da8696699b197))
-- **docs:** add secret guard, detection and redaction to the glossary ([ebea10c](https://github.com/xyzxyz442/x442-skills/commit/ebea10c37f744f2fabb41c1e81e62424988a8f73))
-- **docs:** index the setup-secret-guard skill ([8723147](https://github.com/xyzxyz442/x442-skills/commit/8723147deb9997fab528c0a8ab15fee9d9d1a953))
-- **docs:** normalise masking and scrubbing onto redaction ([7db53fa](https://github.com/xyzxyz442/x442-skills/commit/7db53fa86057913e3a511d2b6fa2159316b1b8b1))
-- **docs:** record one credential engine resolved through a cascade ([6e8f532](https://github.com/xyzxyz442/x442-skills/commit/6e8f532182529c7f63288315941ec06ebcb07173))
-- **docs:** settle outbound export as refuse, and say to rotate ([549f18a](https://github.com/xyzxyz442/x442-skills/commit/549f18a450c493f006dfb88ca61618dfec4aae15))
-- **graph-hooks:** document the providers this skill recognises but does not drive ([a9657db](https://github.com/xyzxyz442/x442-skills/commit/a9657db3f576566f67abdbe90acdffb34378ba43))
+- **adr:** record the upstream embedding-provider boundary as ADR 0007 ([d71819a](https://github.com/xyzxyz442/x442-skills/commit/d71819a668cbdaa15616591cd8f098f82ea6f738))
+- **docs:** add secret guard, detection and redaction to the glossary ([017be1a](https://github.com/xyzxyz442/x442-skills/commit/017be1acfa4d5ed41fe1d84380cf7df941aec3e5))
+- **docs:** index the setup-secret-guard skill ([34010ff](https://github.com/xyzxyz442/x442-skills/commit/34010ffbbdd9bb64d1c8873e208a76a53201e8ab))
+- **docs:** normalise masking and scrubbing onto redaction ([fa329f5](https://github.com/xyzxyz442/x442-skills/commit/fa329f58a6dce33f6aadb90739e0cd4639523a40))
+- **docs:** record one credential engine resolved through a cascade ([73e6070](https://github.com/xyzxyz442/x442-skills/commit/73e607042d75092eef1d168d8aed79e812f3e9d7))
+- **docs:** settle outbound export as refuse, and say to rotate ([11b83f7](https://github.com/xyzxyz442/x442-skills/commit/11b83f77f8db01db683815cc9963820b1b976537))
+- **graph-hooks:** document the providers this skill recognises but does not drive ([a7d233c](https://github.com/xyzxyz442/x442-skills/commit/a7d233c27638b56b7818def903af5422e698e4ec))
 
 ### 💅 Styles
 
-- **other:** apply the formatting the worktree commits skipped ([608d3d6](https://github.com/xyzxyz442/x442-skills/commit/608d3d65dffe2b24171e50ebfd717b7f649e51a1))
+- **other:** apply the formatting the worktree commits skipped ([fb43e5b](https://github.com/xyzxyz442/x442-skills/commit/fb43e5b27ce97a54046d1d00281cce9a2d5b5e09))
 
 ### 🧪 Tests
 
-- **graph-hooks:** guard the embedding-provider defects with an offline eval ([7e5f32e](https://github.com/xyzxyz442/x442-skills/commit/7e5f32ecb3b71af55a198a75dd8e5e9fbfc25ecf))
-- **test:** add the setup-secret-guard harness with leak cases ([62fc1e4](https://github.com/xyzxyz442/x442-skills/commit/62fc1e4fd21d5b7f607a30a287b843bf7992e18e))
-- **test:** assert the rewritten command actually runs and masks ([104b6bc](https://github.com/xyzxyz442/x442-skills/commit/104b6bc8385ce8aa75c910c90965d806bea71952))
-- **test:** grade the over-firing half, not only the leaks ([b69f932](https://github.com/xyzxyz442/x442-skills/commit/b69f932bad3ab33d5b473ef0c194b9e012b0b164))
-- **test:** pin the credential-read probe instead of inheriting the machine's guard ([05f914c](https://github.com/xyzxyz442/x442-skills/commit/05f914c3a43afc362fb292a34242fb93983928ce))
+- **graph-hooks:** guard the embedding-provider defects with an offline eval ([f1bab64](https://github.com/xyzxyz442/x442-skills/commit/f1bab642c31eea899ca38205065de6a43bc28c9f))
+- **test:** add the setup-secret-guard harness with leak cases ([43ad0ef](https://github.com/xyzxyz442/x442-skills/commit/43ad0ef66fe71ad534789f8082515d1dc6b76f92))
+- **test:** assert the rewritten command actually runs and masks ([9efc5e5](https://github.com/xyzxyz442/x442-skills/commit/9efc5e58db1b38704cbb80670fb8df4552a2f1e7))
+- **test:** grade the over-firing half, not only the leaks ([4a664b4](https://github.com/xyzxyz442/x442-skills/commit/4a664b475a0ac920ed8670f1a5bf6a030abd9f7d))
+- **test:** pin the credential-read probe instead of inheriting the machine's guard ([e2a0490](https://github.com/xyzxyz442/x442-skills/commit/e2a04905f8af7912065e73eaf51c1d315529a205))
 
 ### 🧹 Miscellaneous Chores
 
-- **graph-hooks:** lift this repo's own install to payload 3 ([d040025](https://github.com/xyzxyz442/x442-skills/commit/d040025c2ff63d3c995a95dfc43bc81009a2e2dc))
+- **graph-hooks:** lift this repo's own install to payload 3 ([a44cd94](https://github.com/xyzxyz442/x442-skills/commit/a44cd94488e074f97fbbce1b3dcb5935da7f5ba0))
 
 ## [0.11.4](https://github.com/xyzxyz442/x442-skills/compare/v0.11.3...v0.11.4) (2026-09-04)
 
 ### 🐞 Bug Fixes
 
-- **config:** lint-staged skipped JavaScript too ([21a864c](https://github.com/xyzxyz442/x442-skills/commit/21a864c88a69509698196999272c0d600e0a3e41))
-- **config:** stop commitlint warning about footers on ordinary prose ([09abfa8](https://github.com/xyzxyz442/x442-skills/commit/09abfa851529cf073d96320f5d48f16f600dbbfb))
+- **config:** lint-staged skipped JavaScript too ([631c6ae](https://github.com/xyzxyz442/x442-skills/commit/631c6aea713503416255c20a948fd4e60a8e7710))
+- **config:** stop commitlint warning about footers on ordinary prose ([023b8c1](https://github.com/xyzxyz442/x442-skills/commit/023b8c13a7ace694130a51fda7318d2f7973153d))
 
 ## [0.11.3](https://github.com/xyzxyz442/x442-skills/compare/v0.11.2...v0.11.3) (2026-09-04)
 
 ### 🐞 Bug Fixes
 
-- **config:** lint-staged never checked shell, the language this repo is written in ([1f67c1a](https://github.com/xyzxyz442/x442-skills/commit/1f67c1aa8ca15f2edd0e117e5363e8022ee658f5))
+- **config:** lint-staged never checked shell, the language this repo is written in ([da50085](https://github.com/xyzxyz442/x442-skills/commit/da500859dd42aeffab57c16cc76fd230dbdb9a26))
 
 ## [0.11.2](https://github.com/xyzxyz442/x442-skills/compare/v0.11.1...v0.11.2) (2026-09-04)
 
 ### 🐞 Bug Fixes
 
-- **bug:** close the unknown-flag class at its fifth site, cmd_list ([c48d045](https://github.com/xyzxyz442/x442-skills/commit/c48d04532219ccb52441661d549a465ee52cdc13))
+- **bug:** close the unknown-flag class at its fifth site, cmd_list ([a758c42](https://github.com/xyzxyz442/x442-skills/commit/a758c42cc3993d1c17e2d42acfe00cf9cda62be8))
 
 ## [0.11.1](https://github.com/xyzxyz442/x442-skills/compare/v0.11.0...v0.11.1) (2026-09-04)
 
 ### 🐞 Bug Fixes
 
-- **bug:** refuse an unknown flag instead of swallowing it ([102fc2c](https://github.com/xyzxyz442/x442-skills/commit/102fc2c9c6e36642863190c6aff598ccb6150f9b))
-- **test:** freeze the payload once per selftest run ([b185105](https://github.com/xyzxyz442/x442-skills/commit/b1851057acb20deaf401b54d0b54ba54827df484))
+- **bug:** refuse an unknown flag instead of swallowing it ([6ebbdab](https://github.com/xyzxyz442/x442-skills/commit/6ebbdab48fe0d33574047424356c4d8e734bf074))
+- **test:** freeze the payload once per selftest run ([082c204](https://github.com/xyzxyz442/x442-skills/commit/082c2042c15e60ecf1d8476d7bdc9562e86ebfd0))
 
 ### 📚 Documentation
 
-- **docs:** correct manifest naming and harness-count drift after v0.11.0 ([1fe69f6](https://github.com/xyzxyz442/x442-skills/commit/1fe69f67821263abba250c413d3150884afb2fc8))
+- **docs:** correct manifest naming and harness-count drift after v0.11.0 ([6896022](https://github.com/xyzxyz442/x442-skills/commit/6896022632a663a15cc162c1dddbf16653a0f84c))
 
 ## [0.11.0](https://github.com/xyzxyz442/x442-skills/compare/v0.10.0...v0.11.0) (2026-09-04)
 
 ### 🚀 Features
 
-- **build:** add --personal opt-in to the skill link scripts ([d903c0f](https://github.com/xyzxyz442/x442-skills/commit/d903c0f8864607b2247c954e5ea69153b443f87b))
-- **ci:** enforce the standalone rule on pre-commit and in CI ([47067a7](https://github.com/xyzxyz442/x442-skills/commit/47067a76c7a114d7716e6d9ccb2559928b5306a2))
-- **feature:** --local-wiring, for a member of a board it does not own ([bc7a015](https://github.com/xyzxyz442/x442-skills/commit/bc7a0156d52906a1b775a9727efa455c20b22e13))
-- **feature:** add a ranked agent ladder, delegation modes, and kind-based routing ([82b4574](https://github.com/xyzxyz442/x442-skills/commit/82b4574f39c5ef1c71a02bb3246d3b030afa1ec8))
-- **feature:** add handoff export for offline execution briefs ([8fc2030](https://github.com/xyzxyz442/x442-skills/commit/8fc2030a7664a3cac2bfd8f2315a768563bcabcf))
-- **feature:** add per-vendor adapters for delegated dispatch ([3e6c07e](https://github.com/xyzxyz442/x442-skills/commit/3e6c07ee7844cf38a737c7562a2c0ba9820d5218))
-- **feature:** add repair-handoff ([58e3541](https://github.com/xyzxyz442/x442-skills/commit/58e3541c84554de245b969f45c53c1d5b4925b9f))
-- **feature:** add repo identity helpers and a sourceable guard to the handoff CLI ([bcc824e](https://github.com/xyzxyz442/x442-skills/commit/bcc824eadab01178f8b79895557a196d7c7ecfa2))
-- **feature:** add run-delegate-agent skill ([b74b768](https://github.com/xyzxyz442/x442-skills/commit/b74b76816cef4d765a67984a4bd577b0366c87d2))
-- **feature:** add setup-delegate-agent skill ([5ef15cb](https://github.com/xyzxyz442/x442-skills/commit/5ef15cb4982f8a149d5fa59bbe6d6f8739e14b63))
-- **feature:** add the handoff brief template and section extraction ([2687005](https://github.com/xyzxyz442/x442-skills/commit/268700589e4bc266867f2058fafd67ac85ab602b))
-- **feature:** adopt a CLAUDE_CONFIG_DIR as a delegation backend profile ([001b694](https://github.com/xyzxyz442/x442-skills/commit/001b69444c2063edb25a42ac35600b4a6edaf9cf))
-- **feature:** document schema — typed edges, environment, role, and queryable evidence ([8e02457](https://github.com/xyzxyz442/x442-skills/commit/8e0245762a144331d88ce17c6fb6d9cbe36a95f8))
-- **feature:** enforce the no-secret rule at both dispatch boundaries ([eb4b864](https://github.com/xyzxyz442/x442-skills/commit/eb4b864058d4d4d8987540f8232d3bc8b5011cdc))
-- **feature:** gate credential exposure asymmetrically in the consent hook ([480ce96](https://github.com/xyzxyz442/x442-skills/commit/480ce96d9fcdd49099b323c0d445a60ccad8cdca))
-- **feature:** generate the orchestrator children table from child frontmatter ([40c8e6b](https://github.com/xyzxyz442/x442-skills/commit/40c8e6b1613ba48a78f2a8b07d46adbda3ecc216))
-- **feature:** install machinery and render the roster from the resolved cascade ([1100c23](https://github.com/xyzxyz442/x442-skills/commit/1100c2379a4ce1545c1c39a87f371a8acb72ef67))
-- **feature:** make the handoff board shareable — remote, root-commit identity, push-CAS leases ([b4fa5b4](https://github.com/xyzxyz442/x442-skills/commit/b4fa5b4f87a3440910197845ffb28f8e84cab99f))
-- **feature:** reach local models through copilot BYOK, and name silent tool-call failures ([fba0504](https://github.com/xyzxyz442/x442-skills/commit/fba050497f90a4c278a4d57bcb154634da4aec67))
-- **feature:** read a returned brief back onto the board without trusting its status ([6d53fe3](https://github.com/xyzxyz442/x442-skills/commit/6d53fe3a9925c92e0f2cf5a910eec760908a5258))
-- **feature:** render the schema — environment ladder, spec links, advisory backlinks ([4c7f517](https://github.com/xyzxyz442/x442-skills/commit/4c7f517c09e57db8dcc3aad93fba391efe07fb3d))
-- **feature:** resolve cross-repo brief identity from the group manifest ([48e0b28](https://github.com/xyzxyz442/x442-skills/commit/48e0b28def5bab0a11d2b0673ccbeb52207eb551))
-- **feature:** schema versioning and gated migration ([a5d0884](https://github.com/xyzxyz442/x442-skills/commit/a5d088419bd5159d8dd45bd6e4b1483967d02c14))
-- **feature:** security model — sensitivity, write-path scanning, outbound redaction ([145934e](https://github.com/xyzxyz442/x442-skills/commit/145934e01c680bb3e8159be56571a5ea27709f17))
-- **feature:** separate board from binary — dispatcher, CLI ladder, board override ([f59d6b9](https://github.com/xyzxyz442/x442-skills/commit/f59d6b97de35bb29648306a35a6a42562140a25a))
-- **feature:** show a repo provider in the brief instead of a bare host ([d049acb](https://github.com/xyzxyz442/x442-skills/commit/d049acb82955cf9aff955f3f057678072b98ab44))
-- **feature:** split the roster into register-delegate-agents ([5c1834d](https://github.com/xyzxyz442/x442-skills/commit/5c1834d736f33cebcd9c9b93f11261a82503b49c))
-- **feature:** surface delegated and review-pending handoffs in list and release ([6baac0e](https://github.com/xyzxyz442/x442-skills/commit/6baac0e96e5a0b05efccb508df6837e459348efc))
-- **feature:** verify --json — stable findings for the advisory half of the board ([448ff19](https://github.com/xyzxyz442/x442-skills/commit/448ff197bb99f764256aeddc6a042bdcd2216779))
-- **setup:** add a payload-version stamp to setup-delegate-agent ([1f6d3d3](https://github.com/xyzxyz442/x442-skills/commit/1f6d3d3b9c569c8d9d84bf07f5c8099038906e37))
-- **setup:** add the handoff config precedence resolver ([69db71d](https://github.com/xyzxyz442/x442-skills/commit/69db71d7186c2181cf93834fae400a6d2b1cd1f8))
-- **setup:** install the brief template and bump the handoff payload to 3 ([cf8ba09](https://github.com/xyzxyz442/x442-skills/commit/cf8ba09b649afe406dcf19a68a57d50c8562b894))
-- **setup:** migrate hook-command env into a repo config ([03d3d54](https://github.com/xyzxyz442/x442-skills/commit/03d3d544b745d5c2a76629b6019c8c4882a321a6))
-- **setup:** notice unhealthy board state at session start ([f69c971](https://github.com/xyzxyz442/x442-skills/commit/f69c97159072b82fd5f42c47904ed43f56586ff6))
-- **setup:** report payload drift from the verifiers ([1d48687](https://github.com/xyzxyz442/x442-skills/commit/1d48687eeb5f8dce5f29568235c2d10de7a74d45))
-- **setup:** report the effective handoff config from the verifier ([1ad01be](https://github.com/xyzxyz442/x442-skills/commit/1ad01be1b1855917aaa3b478b189e01ecf24be77))
-- **setup:** resolve hook identity from repo config, not the command line ([b249c07](https://github.com/xyzxyz442/x442-skills/commit/b249c07790e3e745d1093b60ad406ac2a50f7d05))
-- **setup:** stamp installed payloads with a version ([f2ca16f](https://github.com/xyzxyz442/x442-skills/commit/f2ca16f198ed2e6b769cf9af760855219891c1a2))
-- **test:** finish the --json rollout — all 7 verifiers now emit findings ([08a4b8f](https://github.com/xyzxyz442/x442-skills/commit/08a4b8f888710e82de52c3fe0c7fadbfe51a0746))
-- **test:** give three more verifiers a --json findings channel ([9490b09](https://github.com/xyzxyz442/x442-skills/commit/9490b094534a4e1be8353a7611dc3b29d5d39f1f))
+- **build:** add --personal opt-in to the skill link scripts ([00fc494](https://github.com/xyzxyz442/x442-skills/commit/00fc494c23a6f261b6eb2e61c14de4f7ecb5eb0f))
+- **ci:** enforce the standalone rule on pre-commit and in CI ([03b25b7](https://github.com/xyzxyz442/x442-skills/commit/03b25b7db5ad3e4dba6659600cfef442342e7e63))
+- **feature:** --local-wiring, for a member of a board it does not own ([e675117](https://github.com/xyzxyz442/x442-skills/commit/e675117afbb9bb300e60d465d3b29c89d4657a65))
+- **feature:** add a ranked agent ladder, delegation modes, and kind-based routing ([fb90f43](https://github.com/xyzxyz442/x442-skills/commit/fb90f434cee70215a8bcdbc73b0da78989390ac2))
+- **feature:** add handoff export for offline execution briefs ([958eca6](https://github.com/xyzxyz442/x442-skills/commit/958eca649d86af8706b02c9151e0dac522ac537b))
+- **feature:** add per-vendor adapters for delegated dispatch ([e6cddbf](https://github.com/xyzxyz442/x442-skills/commit/e6cddbfc36d57912fdd917ce53040f72d762c910))
+- **feature:** add repair-handoff ([25501d9](https://github.com/xyzxyz442/x442-skills/commit/25501d96a4b3b6aab500b5032b80e4823de29077))
+- **feature:** add repo identity helpers and a sourceable guard to the handoff CLI ([da05c4d](https://github.com/xyzxyz442/x442-skills/commit/da05c4da5e28f6b7116b74beceffa67460bc04c1))
+- **feature:** add run-delegate-agent skill ([d5f7204](https://github.com/xyzxyz442/x442-skills/commit/d5f72042d7703f46f2413659d56a59d4523fee3e))
+- **feature:** add setup-delegate-agent skill ([b629f57](https://github.com/xyzxyz442/x442-skills/commit/b629f57a1cb04b64eb710932ea6b2fc8e5b3088f))
+- **feature:** add the handoff brief template and section extraction ([a2ddb65](https://github.com/xyzxyz442/x442-skills/commit/a2ddb65090b0534ca542fc7039039d29063e74af))
+- **feature:** adopt a CLAUDE_CONFIG_DIR as a delegation backend profile ([e047832](https://github.com/xyzxyz442/x442-skills/commit/e047832a31c6e5d3d32d6948dd88c8d9bdcd272a))
+- **feature:** document schema — typed edges, environment, role, and queryable evidence ([22da9e9](https://github.com/xyzxyz442/x442-skills/commit/22da9e99f7a6c89c1ff82e76b351a0e22a9164c2))
+- **feature:** enforce the no-secret rule at both dispatch boundaries ([35f3649](https://github.com/xyzxyz442/x442-skills/commit/35f36492d8193fa5c0007ea4e38d504046bac294))
+- **feature:** gate credential exposure asymmetrically in the consent hook ([fd941cc](https://github.com/xyzxyz442/x442-skills/commit/fd941ccf3c0b40168461f67cd1f0bf22a5d61580))
+- **feature:** generate the orchestrator children table from child frontmatter ([676a69e](https://github.com/xyzxyz442/x442-skills/commit/676a69ea79705ff2c92d0a87a33e1db377e59c38))
+- **feature:** install machinery and render the roster from the resolved cascade ([32f7c62](https://github.com/xyzxyz442/x442-skills/commit/32f7c6274e1ffe30da172616e9f63fb8f8e741be))
+- **feature:** make the handoff board shareable — remote, root-commit identity, push-CAS leases ([f8b9dc4](https://github.com/xyzxyz442/x442-skills/commit/f8b9dc45c67b1658c93763ae266850d43f87f19e))
+- **feature:** reach local models through copilot BYOK, and name silent tool-call failures ([70d0017](https://github.com/xyzxyz442/x442-skills/commit/70d00170bdffeb3d96ccb131699162867aec64ac))
+- **feature:** read a returned brief back onto the board without trusting its status ([e7f99c4](https://github.com/xyzxyz442/x442-skills/commit/e7f99c4080633722064b1cf72704075b3bf62915))
+- **feature:** render the schema — environment ladder, spec links, advisory backlinks ([da12566](https://github.com/xyzxyz442/x442-skills/commit/da125666dcfc44ef03bcda0feb1fab0b9181f102))
+- **feature:** resolve cross-repo brief identity from the group manifest ([89f99b7](https://github.com/xyzxyz442/x442-skills/commit/89f99b7d4484a57fc5c15d4f52b2416555d697f2))
+- **feature:** schema versioning and gated migration ([38ac7d6](https://github.com/xyzxyz442/x442-skills/commit/38ac7d6969df16b5944ab9dc6aa55109de547243))
+- **feature:** security model — sensitivity, write-path scanning, outbound redaction ([f64f355](https://github.com/xyzxyz442/x442-skills/commit/f64f355c6b63261204ce03c362d4e0ce0331cd92))
+- **feature:** separate board from binary — dispatcher, CLI ladder, board override ([17a602f](https://github.com/xyzxyz442/x442-skills/commit/17a602f78fddaa4cadd16198e0efef5245e0afa6))
+- **feature:** show a repo provider in the brief instead of a bare host ([e04e86d](https://github.com/xyzxyz442/x442-skills/commit/e04e86d9824f891f5aabaef69aa09556918d54ef))
+- **feature:** split the roster into register-delegate-agents ([612f49d](https://github.com/xyzxyz442/x442-skills/commit/612f49d69e3aa1a9af277c9ecf083c5d36cbcd38))
+- **feature:** surface delegated and review-pending handoffs in list and release ([f4fe230](https://github.com/xyzxyz442/x442-skills/commit/f4fe23003e8cf79d1e01d66c011be1653b0ac314))
+- **feature:** verify --json — stable findings for the advisory half of the board ([9e73b51](https://github.com/xyzxyz442/x442-skills/commit/9e73b51fbf702620eb634037f5cad01935bf8a9b))
+- **setup:** add a payload-version stamp to setup-delegate-agent ([f22063b](https://github.com/xyzxyz442/x442-skills/commit/f22063bbdccde345b7da21460c5eb9d20e4dfb0a))
+- **setup:** add the handoff config precedence resolver ([eb5c38d](https://github.com/xyzxyz442/x442-skills/commit/eb5c38d2ef4745e3fee769a69b6dc8e543f871b2))
+- **setup:** install the brief template and bump the handoff payload to 3 ([0153a50](https://github.com/xyzxyz442/x442-skills/commit/0153a501928cef336e7f05e7a8e59a8687538872))
+- **setup:** migrate hook-command env into a repo config ([acca4e9](https://github.com/xyzxyz442/x442-skills/commit/acca4e991ef1414e83163ad52a82ca8da1226d32))
+- **setup:** notice unhealthy board state at session start ([4cb3bd0](https://github.com/xyzxyz442/x442-skills/commit/4cb3bd09cd89a24d73fd759f9a638738a74c0f28))
+- **setup:** report payload drift from the verifiers ([42f4778](https://github.com/xyzxyz442/x442-skills/commit/42f4778b627569e0fd0c52141d5ef36d3c37ec66))
+- **setup:** report the effective handoff config from the verifier ([8587b8e](https://github.com/xyzxyz442/x442-skills/commit/8587b8e48cdbe7fa4765e360ad18c6d94f24fbd7))
+- **setup:** resolve hook identity from repo config, not the command line ([46fe8fb](https://github.com/xyzxyz442/x442-skills/commit/46fe8fb2a2e1ea02ca4bc8400b49b9f9d1d95357))
+- **setup:** stamp installed payloads with a version ([3a0fdff](https://github.com/xyzxyz442/x442-skills/commit/3a0fdff3c76c1de68e06da68d4bfb51a8080777a))
+- **test:** finish the --json rollout — all 7 verifiers now emit findings ([7fb248c](https://github.com/xyzxyz442/x442-skills/commit/7fb248c26b25d4920f4eff5894ef6d67c1030c6b))
+- **test:** give three more verifiers a --json findings channel ([3932295](https://github.com/xyzxyz442/x442-skills/commit/39322956a037ed5cdf754355bda5693fcfcea487))
 
 ### 🐞 Bug Fixes
 
-- **bug:** a continue in a case arm exempted archived docs from the schema count ([a79f89d](https://github.com/xyzxyz442/x442-skills/commit/a79f89d6b80664a7ba2c023e525e5b5c490be326))
-- **bug:** claim before stamping in handoff export, guard pipe and empty REPO_DIR ([440374b](https://github.com/xyzxyz442/x442-skills/commit/440374ba22c9afe89a4442cbee1c53edbe16c7f2))
-- **bug:** clear the lease on every handoff release path ([ae2c39b](https://github.com/xyzxyz442/x442-skills/commit/ae2c39bb58edb98b59c80b20a72c09ac5ae1cf70))
-- **bug:** close frontmatter injection and delegation gaps found in whole-branch review ([0761cfc](https://github.com/xyzxyz442/x442-skills/commit/0761cfcea3f16067619d440b4418df4a4484e875))
-- **bug:** close import --result's colon-fold, secret-scan, and awk-escaping gaps ([2840f61](https://github.com/xyzxyz442/x442-skills/commit/2840f61a9ba3accc4071cd34c83ddebd3423712f))
-- **bug:** detect hook command drift, and resolve verifier helpers absolutely ([5bd102b](https://github.com/xyzxyz442/x442-skills/commit/5bd102b70814cadd1b3c64d553836fe7c6bdeae0))
-- **bug:** doc.schema.behind counted an archive that migrate cannot reach ([1e39912](https://github.com/xyzxyz442/x442-skills/commit/1e399122ddf7b64adb9284ae8e076061b82eba77))
-- **bug:** fail loudly when a done handoff cannot be archived ([994092e](https://github.com/xyzxyz442/x442-skills/commit/994092ec9a809efc42fffb6348cd326932e05b2e))
-- **bug:** honor board config for the lease TTL ([b5c65e5](https://github.com/xyzxyz442/x442-skills/commit/b5c65e5df5a96be99bcc81c215e2b0d9253cd0ff))
-- **bug:** hook merges own their groups — stop deleting each other's ([c66727d](https://github.com/xyzxyz442/x442-skills/commit/c66727d556397044230513bae4279391b88ae683))
-- **bug:** let a same-account delegate authenticate, and stop gating delegates ([6afadbe](https://github.com/xyzxyz442/x442-skills/commit/6afadbe2f32ec559f47838849425a147a48c7ef8))
-- **bug:** make a real dispatch reach the agent on a stock macOS ([544cbce](https://github.com/xyzxyz442/x442-skills/commit/544cbce129a55dfeeca7fd30a1ec10addadd4330))
-- **bug:** map copilot dispatches onto permission kinds, not tool names ([45d0602](https://github.com/xyzxyz442/x442-skills/commit/45d0602ae4fb3087e2e5f0a36c63dea564ceba5e))
-- **bug:** read board config through the resolver, not by grepping a filename ([5e4a3db](https://github.com/xyzxyz442/x442-skills/commit/5e4a3dbcc7eaf19c7fd3bbf73f938a240ce5f57b))
-- **bug:** reject a trailing or flag-shaped value in setup-handoff's arg loop ([71517c6](https://github.com/xyzxyz442/x442-skills/commit/71517c6e46e3ab3ef72aecda6c034263d18c2223))
-- **bug:** report provider unknown when a repo has no origin remote ([9ca8959](https://github.com/xyzxyz442/x442-skills/commit/9ca895964ab3568fb991c244de00b629554b656b))
-- **bug:** rewrite the AGENTS.md handoff block instead of only injecting it ([606fdd8](https://github.com/xyzxyz442/x442-skills/commit/606fdd8413643f2a04f7e2a36ae0d49b9fd3bb59))
-- **bug:** say when a grouped handoff board has no section in scope ([80180ac](https://github.com/xyzxyz442/x442-skills/commit/80180ac1352b002d0310dec3e26d29cdc621e77b))
-- **bug:** split handoff --children on commas only and resolve legacy ids ([a9b63db](https://github.com/xyzxyz442/x442-skills/commit/a9b63dbfaae464dc9e8d591acea209d506f46b43))
-- **bug:** stop eval-of-config from masking handoff_config_load failures ([645691b](https://github.com/xyzxyz442/x442-skills/commit/645691b967c754945d903667c804b61f8a43c1bf))
-- **bug:** stop export refusing on a lease the acting session already holds ([2a81f6a](https://github.com/xyzxyz442/x442-skills/commit/2a81f6a18e27e98d7bca646492bd9a3e5bbcf7c6))
-- **bug:** stop the installer rewriting tool configs that did not change ([9a196c4](https://github.com/xyzxyz442/x442-skills/commit/9a196c474664d24b1f5bd5d06048a948f686b4a5))
-- **bug:** the graph verifier spent the operator's grep allowance on itself ([d0427bb](https://github.com/xyzxyz442/x442-skills/commit/d0427bb819b97ddf8bd5ad5ee192c6c5545682c2))
-- **bug:** the legacy boardPath alias silently beat the canonical board key ([8ea6409](https://github.com/xyzxyz442/x442-skills/commit/8ea6409037642779416b6146ac519fef1ff2f51c))
-- **bug:** the verifier only found a board whose directory was named handoff ([00888c0](https://github.com/xyzxyz442/x442-skills/commit/00888c0e8ef2054d605e218066acd39fa2a34062))
-- **config:** pin fast-uri past the 4.x advisories ([81db78f](https://github.com/xyzxyz442/x442-skills/commit/81db78f896acc4abbff25754df670853f476245f))
-- **config:** point this repo's handoff board at itself ([b9eef0a](https://github.com/xyzxyz442/x442-skills/commit/b9eef0af1cc84a17f800d2bd7efa6aa9974325e6))
-- **docs:** make the orphaned-delegation check discoverable in repair-handoff ([97efdb3](https://github.com/xyzxyz442/x442-skills/commit/97efdb3085e3744f8aac975a650690ffca3d425d))
-- **docs:** remove colons from skill frontmatter values ([259d481](https://github.com/xyzxyz442/x442-skills/commit/259d48116ecda60de6427675276a6a15cf871648))
-- **docs:** replace foreign project names leaked into the config-scopes docs ([d0d6c90](https://github.com/xyzxyz442/x442-skills/commit/d0d6c9029965781ef94ec1d6bb1c083622caaf73))
-- **docs:** update generation timestamp in handoff index ([133cff3](https://github.com/xyzxyz442/x442-skills/commit/133cff3dc9c4005daf76d7336f2546a0bf2fc968))
-- **feature:** a write on a board that is behind offers the migration ([1b6394e](https://github.com/xyzxyz442/x442-skills/commit/1b6394e208fc7be0b1cc53616f4e023e47ea199c))
-- **feature:** idempotent AGENTS.md splice, claim exits 0, graders on current filenames ([856e241](https://github.com/xyzxyz442/x442-skills/commit/856e2414ea673dffa8a60469c506398fa27608ce))
-- **feature:** refuse silent downgrades — install gate and board schema gate ([5306379](https://github.com/xyzxyz442/x442-skills/commit/5306379d9360bcd7ff874fd2344ce289351f074a))
-- **feature:** the other three AGENTS.md splices, and the assertion class that hid them ([64b4332](https://github.com/xyzxyz442/x442-skills/commit/64b433264f9fcd546b879ef4407c5109fb52c710))
-- **setup:** fail closed loudly when a board has no config.sh ([ad638bf](https://github.com/xyzxyz442/x442-skills/commit/ad638bf1f07ecf5a08edb9b916325b7e5126794c))
-- **setup:** fall back to the resolved group when HANDOFF_GROUP is unset ([30442b4](https://github.com/xyzxyz442/x442-skills/commit/30442b49fc2b40c33d1d365f6f4657c42ff0b449))
-- **setup:** guard nulls and forbid silent repo-config drop without python3 ([76b099d](https://github.com/xyzxyz442/x442-skills/commit/76b099daac2fe64c39b799c9d7f5c3099f1b5f79))
-- **setup:** make the prefix-migration refusal all-or-nothing per file ([4185fb4](https://github.com/xyzxyz442/x442-skills/commit/4185fb49654bb25e5d5422ea7fd61117761a6cae))
-- **setup:** merge board config.json instead of overwriting it ([9e85911](https://github.com/xyzxyz442/x442-skills/commit/9e85911acf34678c00f9b2b994f538a060699a82))
-- **setup:** name the actual cause in the config-missing notice ([3aa7775](https://github.com/xyzxyz442/x442-skills/commit/3aa77758c610df0664ffd66cde2f3d3e964b0778))
-- **setup:** propagate the frontmatter-injection fix to every installed handoff board ([aa9d938](https://github.com/xyzxyz442/x442-skills/commit/aa9d93884ae34662151b05a761b42a0f0d2a7d46))
-- **setup:** propagate the provider frontmatter and bump the payload to 5 ([40e15a4](https://github.com/xyzxyz442/x442-skills/commit/40e15a4903c6454c4fec727858c11cbdb2481342))
-- **setup:** propagate the provider-unknown fix and bump the payload to 6 ([197f4c6](https://github.com/xyzxyz442/x442-skills/commit/197f4c699a6b2a5bb16d5626b31139a9f3f81838))
-- **setup:** refresh this repo's stale handoff wiring by re-running the installer ([56b60e5](https://github.com/xyzxyz442/x442-skills/commit/56b60e5e1a63de6eef6c7688ca10c3006ebe589d))
-- **setup:** report a malformed config.json as one FAIL, not two ([d633c78](https://github.com/xyzxyz442/x442-skills/commit/d633c78788ac9470ddb0f2d575188a2dcee7752e))
-- **setup:** stop a --kind value from swallowing the next flag in hooks.sh ([74b1776](https://github.com/xyzxyz442/x442-skills/commit/74b1776f644ca4878bc3d529066af41c931c58eb))
-- **setup:** stop the unknown-key check from PASSing on unparseable config.json ([a3aa1e9](https://github.com/xyzxyz442/x442-skills/commit/a3aa1e9b698d51c33ebb65675105dc8178426b40))
-- **setup:** stop write_board_config wiping a shared board's section config ([986e562](https://github.com/xyzxyz442/x442-skills/commit/986e562c7a5f2c0e1a3e4476d1120b1a1c2ccd31))
-- **setup:** write repo config from live env on fresh cross-repo installs ([0df58fc](https://github.com/xyzxyz442/x442-skills/commit/0df58fc9771940011f4f8e3491a9e40802648124))
-- **test:** keep case out of command substitution so prettier cannot break the selftest ([53bf6fb](https://github.com/xyzxyz442/x442-skills/commit/53bf6fb7a8ef56118b20e1cfe7cd774f9f890a1f))
-- **test:** stop the .gitignore swallowing a harness fixture ([387d623](https://github.com/xyzxyz442/x442-skills/commit/387d62363dd2119e05cfe963c3763bd8b87b5559))
-- **test:** stop the verified_at check failing on a run that crosses midnight ([54d2149](https://github.com/xyzxyz442/x442-skills/commit/54d214927a0206d4b3bb8076f9717ceb59671de3))
+- **bug:** a continue in a case arm exempted archived docs from the schema count ([0c22ee4](https://github.com/xyzxyz442/x442-skills/commit/0c22ee4bc75e7d553d29b26723c947f09ee5baeb))
+- **bug:** claim before stamping in handoff export, guard pipe and empty REPO_DIR ([ca61e30](https://github.com/xyzxyz442/x442-skills/commit/ca61e305d8cdbcc4034c1734672ba7315bf980ec))
+- **bug:** clear the lease on every handoff release path ([bf4f99b](https://github.com/xyzxyz442/x442-skills/commit/bf4f99b2687510bf52ef2c610e76ddc1cdf21f5e))
+- **bug:** close frontmatter injection and delegation gaps found in whole-branch review ([789a692](https://github.com/xyzxyz442/x442-skills/commit/789a6929ed615d4e341c1fdd8c4d2c3fe959820a))
+- **bug:** close import --result's colon-fold, secret-scan, and awk-escaping gaps ([5378a3e](https://github.com/xyzxyz442/x442-skills/commit/5378a3e503296c35b014b6d171051e73da2bce45))
+- **bug:** detect hook command drift, and resolve verifier helpers absolutely ([19902ef](https://github.com/xyzxyz442/x442-skills/commit/19902ef575a4f3359f3298388ac9dd584685205a))
+- **bug:** doc.schema.behind counted an archive that migrate cannot reach ([756f2ef](https://github.com/xyzxyz442/x442-skills/commit/756f2efb75fec3048f607c602c722f9d62a10e67))
+- **bug:** fail loudly when a done handoff cannot be archived ([e1b8c94](https://github.com/xyzxyz442/x442-skills/commit/e1b8c94b12b077b5da3e95bc25fb4c8dc13cf805))
+- **bug:** honor board config for the lease TTL ([ab6268e](https://github.com/xyzxyz442/x442-skills/commit/ab6268e9afc82d34a29574f7f860b4262abebb16))
+- **bug:** hook merges own their groups — stop deleting each other's ([9efbf93](https://github.com/xyzxyz442/x442-skills/commit/9efbf93147fabee65255180f17e17158f730b4dc))
+- **bug:** let a same-account delegate authenticate, and stop gating delegates ([e99b94c](https://github.com/xyzxyz442/x442-skills/commit/e99b94cafd1e9f8d89197dd96270c613746d2403))
+- **bug:** make a real dispatch reach the agent on a stock macOS ([4f96637](https://github.com/xyzxyz442/x442-skills/commit/4f9663726349b9e17412ca69e8369121ff836331))
+- **bug:** map copilot dispatches onto permission kinds, not tool names ([7937a73](https://github.com/xyzxyz442/x442-skills/commit/7937a730007c3f8fbc7fc97933ad7a9f3e8bdd38))
+- **bug:** read board config through the resolver, not by grepping a filename ([c21f46f](https://github.com/xyzxyz442/x442-skills/commit/c21f46fd942efcf3a0f034be431ca3164a36fcd0))
+- **bug:** reject a trailing or flag-shaped value in setup-handoff's arg loop ([2dc7e90](https://github.com/xyzxyz442/x442-skills/commit/2dc7e908b3d655f4102954fab56979e863405746))
+- **bug:** report provider unknown when a repo has no origin remote ([e87b00b](https://github.com/xyzxyz442/x442-skills/commit/e87b00b85ac2bbd7d66d38f80b2b815e065d1cd1))
+- **bug:** rewrite the AGENTS.md handoff block instead of only injecting it ([1c80868](https://github.com/xyzxyz442/x442-skills/commit/1c808680e3ce6885862c4a96f162219009e9395d))
+- **bug:** say when a grouped handoff board has no section in scope ([6a02814](https://github.com/xyzxyz442/x442-skills/commit/6a028148a7ece9314e855f3d31ed12e4bcd0597c))
+- **bug:** split handoff --children on commas only and resolve legacy ids ([1ce204c](https://github.com/xyzxyz442/x442-skills/commit/1ce204cdf6b7db6750d7fd3fd5c0c30e7617c2b1))
+- **bug:** stop eval-of-config from masking handoff_config_load failures ([11c16ec](https://github.com/xyzxyz442/x442-skills/commit/11c16ec606b0275a0f909faf4626b043cb12d279))
+- **bug:** stop export refusing on a lease the acting session already holds ([a107fa4](https://github.com/xyzxyz442/x442-skills/commit/a107fa4c300747d3d90338680708d421c90d2be4))
+- **bug:** stop the installer rewriting tool configs that did not change ([a7658c8](https://github.com/xyzxyz442/x442-skills/commit/a7658c870e0c3b10cf5a4d948e78ee57e8e0ad36))
+- **bug:** the graph verifier spent the operator's grep allowance on itself ([b47f101](https://github.com/xyzxyz442/x442-skills/commit/b47f101ed2916905c85dec23819e31d69e62893a))
+- **bug:** the legacy boardPath alias silently beat the canonical board key ([db477f4](https://github.com/xyzxyz442/x442-skills/commit/db477f4480cd78cb5ff440638e5ec5fa8f6a264c))
+- **bug:** the verifier only found a board whose directory was named handoff ([23bb73d](https://github.com/xyzxyz442/x442-skills/commit/23bb73d743e3e8d5564c9772b4f110b71ff72d8f))
+- **config:** pin fast-uri past the 4.x advisories ([84636f1](https://github.com/xyzxyz442/x442-skills/commit/84636f1838838238a60293ca16fc84e38cef2704))
+- **config:** point this repo's handoff board at itself ([97d06b4](https://github.com/xyzxyz442/x442-skills/commit/97d06b4a644c484230e414a61c3f253822e72a11))
+- **docs:** make the orphaned-delegation check discoverable in repair-handoff ([7900e7d](https://github.com/xyzxyz442/x442-skills/commit/7900e7dc73177b95afd8c5c12544f2f28fb830b6))
+- **docs:** remove colons from skill frontmatter values ([4027003](https://github.com/xyzxyz442/x442-skills/commit/4027003c827b94afa8e1bc45c725a353d90ab4d9))
+- **docs:** replace foreign project names leaked into the config-scopes docs ([f61f1ef](https://github.com/xyzxyz442/x442-skills/commit/f61f1eff212e60527ecacfdbbd7788e7294b422a))
+- **docs:** update generation timestamp in handoff index ([3fe2211](https://github.com/xyzxyz442/x442-skills/commit/3fe221166bfa84741ba4245173c0437be8aec766))
+- **feature:** a write on a board that is behind offers the migration ([82c5fc8](https://github.com/xyzxyz442/x442-skills/commit/82c5fc8365444db3cd324e8358ce124fb24a82d0))
+- **feature:** idempotent AGENTS.md splice, claim exits 0, graders on current filenames ([49e8921](https://github.com/xyzxyz442/x442-skills/commit/49e8921e1c0cf09a4f0f5a6770fbb7dcbfd7cdc9))
+- **feature:** refuse silent downgrades — install gate and board schema gate ([9b2e267](https://github.com/xyzxyz442/x442-skills/commit/9b2e267edcf5abdcf8f99a98de47a9dcb88d8df1))
+- **feature:** the other three AGENTS.md splices, and the assertion class that hid them ([cb31e7d](https://github.com/xyzxyz442/x442-skills/commit/cb31e7d4db1068e1425dbb9ddcf0bbd8d0a5202d))
+- **setup:** fail closed loudly when a board has no config.sh ([f1a39f1](https://github.com/xyzxyz442/x442-skills/commit/f1a39f1ba2f76df88a3218154a6f7d1837eed652))
+- **setup:** fall back to the resolved group when HANDOFF_GROUP is unset ([08a33b9](https://github.com/xyzxyz442/x442-skills/commit/08a33b94a82871c055e7136482dc67f080a6a195))
+- **setup:** guard nulls and forbid silent repo-config drop without python3 ([14faf55](https://github.com/xyzxyz442/x442-skills/commit/14faf55c69d312e4690d08ddbfe40afc068bdfdb))
+- **setup:** make the prefix-migration refusal all-or-nothing per file ([5f5944a](https://github.com/xyzxyz442/x442-skills/commit/5f5944accf572f98d5eb5e3cba2b203e3660b8a3))
+- **setup:** merge board config.json instead of overwriting it ([7b7afbe](https://github.com/xyzxyz442/x442-skills/commit/7b7afbe2c3806690d1eba9ca7033928a75ea0dbc))
+- **setup:** name the actual cause in the config-missing notice ([a096ce3](https://github.com/xyzxyz442/x442-skills/commit/a096ce38a5818ca5761ceda03ca5fafd24168beb))
+- **setup:** propagate the frontmatter-injection fix to every installed handoff board ([2c2dc41](https://github.com/xyzxyz442/x442-skills/commit/2c2dc4162547336e2ddb62f123468e24b267256d))
+- **setup:** propagate the provider frontmatter and bump the payload to 5 ([d71d9ef](https://github.com/xyzxyz442/x442-skills/commit/d71d9efae3c7d674384e3645c7dc70aad9658ec1))
+- **setup:** propagate the provider-unknown fix and bump the payload to 6 ([2dbae00](https://github.com/xyzxyz442/x442-skills/commit/2dbae00c986a86da0047603e59baaabdfc663eda))
+- **setup:** refresh this repo's stale handoff wiring by re-running the installer ([c29b358](https://github.com/xyzxyz442/x442-skills/commit/c29b358c4d530cebcd7a4267f1c4c9d27dffe825))
+- **setup:** report a malformed config.json as one FAIL, not two ([fdc00ca](https://github.com/xyzxyz442/x442-skills/commit/fdc00ca92b3797bb017f122bbdd5f7cafb62104a))
+- **setup:** stop a --kind value from swallowing the next flag in hooks.sh ([48131cc](https://github.com/xyzxyz442/x442-skills/commit/48131ccc4b72f126f813c857b66e1257c223d118))
+- **setup:** stop the unknown-key check from PASSing on unparseable config.json ([32afe70](https://github.com/xyzxyz442/x442-skills/commit/32afe704e32fef1aa8aa95aacdfc841b4c516dfc))
+- **setup:** stop write_board_config wiping a shared board's section config ([3386e66](https://github.com/xyzxyz442/x442-skills/commit/3386e66407ba9d6b6623f8490384ea249ce05d92))
+- **setup:** write repo config from live env on fresh cross-repo installs ([da73cde](https://github.com/xyzxyz442/x442-skills/commit/da73cde100d769cf0c903b7f9dcc5220f74c915e))
+- **test:** keep case out of command substitution so prettier cannot break the selftest ([2ad87ac](https://github.com/xyzxyz442/x442-skills/commit/2ad87ac85ccda4777c67dbe24b15869537ef0c15))
+- **test:** stop the .gitignore swallowing a harness fixture ([f07f8da](https://github.com/xyzxyz442/x442-skills/commit/f07f8da0f364b52b71c81c0bf76a2fb07449783e))
+- **test:** stop the verified_at check failing on a run that crosses midnight ([efd3ef0](https://github.com/xyzxyz442/x442-skills/commit/efd3ef0af58cd96a216f7a3fcebe80be290cb526))
 
 ### 📚 Documentation
 
-- **docs:** add an AGENTS.md block-drift probe to repair-handoff step 2 ([a287f13](https://github.com/xyzxyz442/x442-skills/commit/a287f13dfea3e109ac260f7018763d98eb6dd48a))
-- **docs:** add compaction-brief guidance to run-handoff ([72d7666](https://github.com/xyzxyz442/x442-skills/commit/72d7666c6a96b25803921713f411e52e2d30b6f2))
-- **docs:** add the delegate-handoff skill and document the delegation loop ([60f8f33](https://github.com/xyzxyz442/x442-skills/commit/60f8f333121c9ecc6dbfdc597027e016ab110cd3))
-- **docs:** archive the agents-block-drift handoff as done ([e175361](https://github.com/xyzxyz442/x442-skills/commit/e175361eaac6b8ac6e94e481e37eb0a09acd1daf))
-- **docs:** archive the hook-command-drift handoff as done ([f1b1430](https://github.com/xyzxyz442/x442-skills/commit/f1b1430d8bd937805592ed126f1cadb5586c5bb0))
-- **docs:** archive the installer-write-churn handoff as done ([63db3ba](https://github.com/xyzxyz442/x442-skills/commit/63db3ba06b59528ac0dc48f191aee918209c5ee5))
-- **docs:** catalog register-delegate-agents and restate the pair's scope ([99470ec](https://github.com/xyzxyz442/x442-skills/commit/99470ecced9a2c1ff05ae6d5d8ab267f78040915))
-- **docs:** catalog the delegate-agent skills under personal/ ([f211fc7](https://github.com/xyzxyz442/x442-skills/commit/f211fc7da410a7338ad4fa37200337d27ef80bd8))
-- **docs:** commit the ADR-0001 companion documents ([480e967](https://github.com/xyzxyz442/x442-skills/commit/480e96790b3b30d90adb67c5962a73fe2bada1ef))
-- **docs:** design offline handoff delegation via export and import ([fd0457a](https://github.com/xyzxyz442/x442-skills/commit/fd0457a0016f24f8f2879be6ea4fcbfaab12cbf2))
-- **docs:** design the handoff configuration scopes ([d060c02](https://github.com/xyzxyz442/x442-skills/commit/d060c0248a559d0b56778bd4ff6fc42567cf0b6a))
-- **docs:** document the handoff configuration scopes ([d1ed5c6](https://github.com/xyzxyz442/x442-skills/commit/d1ed5c6543fa625a7d50d9ffd6543e6cdd3bb794))
-- **docs:** file handoffs for the board version guard, env naming, and deprecations ([0edb74f](https://github.com/xyzxyz442/x442-skills/commit/0edb74fc1db2b5509f34176d89098a026ff655de))
-- **docs:** file the two handoffs deferred from the delegation review ([006f9ba](https://github.com/xyzxyz442/x442-skills/commit/006f9ba53429a6cfb3fc2c4f2b62deb8e28ae80c))
-- **docs:** fix stale handoff index and example claims found in the doc sweep ([f9f5c09](https://github.com/xyzxyz442/x442-skills/commit/f9f5c09c22fb684f68615510659f5e221b05cd37))
-- **docs:** pass HANDOFF_GROUP in the cross-repo board commands ([3bc559d](https://github.com/xyzxyz442/x442-skills/commit/3bc559da8cc2f221f76c481fd07613c48c3cf615))
-- **docs:** plan the handoff config scopes implementation ([ce4a9ec](https://github.com/xyzxyz442/x442-skills/commit/ce4a9ecc8f13a6eb6eee0c44675d7c1a9a5e937a))
-- **docs:** plan the offline handoff delegation implementation ([a1c5a91](https://github.com/xyzxyz442/x442-skills/commit/a1c5a91c1283534fabb13e88ce16bd89766ac015))
-- **docs:** record the handoff suite redesign decisions and the domain glossary ([ae8bdff](https://github.com/xyzxyz442/x442-skills/commit/ae8bdffa26062f7c1d008fa9690c959df96d1a83))
-- **docs:** record when a setup skill owes a repair sibling or a version stamp ([15bac52](https://github.com/xyzxyz442/x442-skills/commit/15bac52cfdcf8ed22990f74ebffc9f602cc9de15))
-- **docs:** settle repo vs repoName — config keys name from their own layer ([16ca627](https://github.com/xyzxyz442/x442-skills/commit/16ca627de951b94eaac6dbd166a8efc5904285d0))
-- **docs:** switch the handoff config design to JSON ([d467d79](https://github.com/xyzxyz442/x442-skills/commit/d467d792e1da51df705491bb5da27abc7193af3a))
+- **docs:** add an AGENTS.md block-drift probe to repair-handoff step 2 ([dd78900](https://github.com/xyzxyz442/x442-skills/commit/dd7890021fc82e199e58d16645f8ea0d088306b2))
+- **docs:** add compaction-brief guidance to run-handoff ([230b89f](https://github.com/xyzxyz442/x442-skills/commit/230b89f646229ee87fe6e80064de15bcecf942f2))
+- **docs:** add the delegate-handoff skill and document the delegation loop ([05a251d](https://github.com/xyzxyz442/x442-skills/commit/05a251d22e50c43fb8381efda3289688ffa8d4a3))
+- **docs:** archive the agents-block-drift handoff as done ([e27ae5f](https://github.com/xyzxyz442/x442-skills/commit/e27ae5f115c38927ebd5485d9d753afdcc13b541))
+- **docs:** archive the hook-command-drift handoff as done ([cf0a9b4](https://github.com/xyzxyz442/x442-skills/commit/cf0a9b472d502272606cfc7642a04cb6a7457369))
+- **docs:** archive the installer-write-churn handoff as done ([b770ed3](https://github.com/xyzxyz442/x442-skills/commit/b770ed37bd7b4bd712b733c66272468b182a02ba))
+- **docs:** catalog register-delegate-agents and restate the pair's scope ([99c7c51](https://github.com/xyzxyz442/x442-skills/commit/99c7c5104a8d868e816ba791a96f5199381688b8))
+- **docs:** catalog the delegate-agent skills under personal/ ([31fd3ef](https://github.com/xyzxyz442/x442-skills/commit/31fd3efacaae639efcc1679ffbe1aa8ee5e2b785))
+- **docs:** commit the ADR-0001 companion documents ([75ef862](https://github.com/xyzxyz442/x442-skills/commit/75ef862b9e5b28eac246ccd2213c6502597f6acd))
+- **docs:** design offline handoff delegation via export and import ([534779b](https://github.com/xyzxyz442/x442-skills/commit/534779b5ac32eca317bb4f4d40600d31b070b23a))
+- **docs:** design the handoff configuration scopes ([abe0841](https://github.com/xyzxyz442/x442-skills/commit/abe0841abbafecf1ae562c0afcd3bf24348025dc))
+- **docs:** document the handoff configuration scopes ([8fb370d](https://github.com/xyzxyz442/x442-skills/commit/8fb370d5e3c4bbd557ea7c43d0970776e0b29bad))
+- **docs:** file handoffs for the board version guard, env naming, and deprecations ([126bc6c](https://github.com/xyzxyz442/x442-skills/commit/126bc6c1f886ea2a9848dd3dc6fd6db2107d09cd))
+- **docs:** file the two handoffs deferred from the delegation review ([f2c8313](https://github.com/xyzxyz442/x442-skills/commit/f2c83130e805f59c29cd40fa5eafd5af89794669))
+- **docs:** fix stale handoff index and example claims found in the doc sweep ([c7e36e7](https://github.com/xyzxyz442/x442-skills/commit/c7e36e76390e9d7d1c5bd34b9807780870f6c94d))
+- **docs:** pass HANDOFF_GROUP in the cross-repo board commands ([7b699af](https://github.com/xyzxyz442/x442-skills/commit/7b699af7e8d379e99aaf3647f493ae99956fbba1))
+- **docs:** plan the handoff config scopes implementation ([2951725](https://github.com/xyzxyz442/x442-skills/commit/2951725e397f0c646b8b02340f94103dcb999ac9))
+- **docs:** plan the offline handoff delegation implementation ([9377429](https://github.com/xyzxyz442/x442-skills/commit/9377429621c1e71e84f94eb7ee8667953ebd1859))
+- **docs:** record the handoff suite redesign decisions and the domain glossary ([7c3233c](https://github.com/xyzxyz442/x442-skills/commit/7c3233ca942d4e6b9506dde1fb58125bf004163d))
+- **docs:** record when a setup skill owes a repair sibling or a version stamp ([2e0c77e](https://github.com/xyzxyz442/x442-skills/commit/2e0c77e209a578e72adb6c8902e8b44be2f7f771))
+- **docs:** settle repo vs repoName — config keys name from their own layer ([652457b](https://github.com/xyzxyz442/x442-skills/commit/652457b5b7c585dcf33e990dbba3d3a1b4c0c8ed))
+- **docs:** switch the handoff config design to JSON ([fdac7e9](https://github.com/xyzxyz442/x442-skills/commit/fdac7e9a8c97a31c090e2fe15769fb90820ad46c))
 
 ### 💅 Styles
 
-- **docs:** format the last unformatted archive doc ([862f8da](https://github.com/xyzxyz442/x442-skills/commit/862f8da554dbeddde5723e2537be256d03099807))
-- **docs:** normalise markdown and settings formatting ([7fa972e](https://github.com/xyzxyz442/x442-skills/commit/7fa972e0efb84b8b90170693ceb2e466367442c5))
-- **style:** apply black and clear the one ruff finding ([bfaeb3b](https://github.com/xyzxyz442/x442-skills/commit/bfaeb3b02f60fc230190016d3598bedc5136ff90))
-- **style:** format the last four files prettier flagged ([bfad6a2](https://github.com/xyzxyz442/x442-skills/commit/bfad6a29fc24879645f9363c192689e9a02b887c))
+- **docs:** format the last unformatted archive doc ([d6c2b6c](https://github.com/xyzxyz442/x442-skills/commit/d6c2b6cca5f37e8389caef47f835ea2219e3e25b))
+- **docs:** normalise markdown and settings formatting ([307f1cc](https://github.com/xyzxyz442/x442-skills/commit/307f1cc314d54e66a40338f27f7a1d7b34501e0c))
+- **style:** apply black and clear the one ruff finding ([9dcbca9](https://github.com/xyzxyz442/x442-skills/commit/9dcbca900c173b9d77eac414cff427aa12546783))
+- **style:** format the last four files prettier flagged ([8533af2](https://github.com/xyzxyz442/x442-skills/commit/8533af2f2c15fb9bca32030d5ccc995801e1d159))
 
 ### 🧼 Code Refactoring
 
-- **config:** one handoff.json at every layer, replacing five config filenames ([cab1cfa](https://github.com/xyzxyz442/x442-skills/commit/cab1cfa92066393285032541eecef3283ab58fef))
-- **config:** the board path is an argument, not an env var ([e81862c](https://github.com/xyzxyz442/x442-skills/commit/e81862ca677f3c955f62f0f14cc3be172b267022))
-- **feature:** resolve delegation agents from an .agents/delegate.json cascade ([9147c37](https://github.com/xyzxyz442/x442-skills/commit/9147c379e86d4e9a6edb5c0941a2b1262539d157))
+- **config:** one handoff.json at every layer, replacing five config filenames ([f15eb67](https://github.com/xyzxyz442/x442-skills/commit/f15eb67046d4e273035884bd4c48d55cdede2638))
+- **config:** the board path is an argument, not an env var ([a818d06](https://github.com/xyzxyz442/x442-skills/commit/a818d067b14c20343ad050c9f9c7bab18f13dbb7))
+- **feature:** resolve delegation agents from an .agents/delegate.json cascade ([88049f3](https://github.com/xyzxyz442/x442-skills/commit/88049f38edf6f23bcccbd250c1f06ed69be23f11))
 
 ### 🧪 Tests
 
-- **test:** add setup-delegate-agent harness workspace ([124ac65](https://github.com/xyzxyz442/x442-skills/commit/124ac654546532c337c30ffa1d9112c08ce9ed9a))
-- **test:** add the delegate-handoff eval workspace ([c981144](https://github.com/xyzxyz442/x442-skills/commit/c9811441f5b6ea46c7931a1fcbb0c9df6c5fcee0))
-- **test:** add the legacy-config migration eval and repair the suite ([05b195b](https://github.com/xyzxyz442/x442-skills/commit/05b195b248ea7e7efe455ab8d81b261aefaafee2))
-- **test:** add the repair-handoff eval workspace ([043be90](https://github.com/xyzxyz442/x442-skills/commit/043be90a13abf22c8653fd2196aa833036c07d39))
-- **test:** bring the handoff fixtures to the shipped payload version ([1e84d63](https://github.com/xyzxyz442/x442-skills/commit/1e84d63a24699ff195023f1ee728dc61df80fd76))
-- **test:** convert handoff fixtures to JSON config and resync mirrors ([4ef2a87](https://github.com/xyzxyz442/x442-skills/commit/4ef2a8738dfc28cc1fef3693dcdd63acf25fb09a))
-- **test:** give the last four shipped modules a --selftest ([a3e66d3](https://github.com/xyzxyz442/x442-skills/commit/a3e66d3d4241bed90452adc9cd2b29d74f928911))
-- **test:** grade the advisory half — evals for the checks that never fail ([02bd891](https://github.com/xyzxyz442/x442-skills/commit/02bd891a6cde7713921ae41b9564d51ba64779fa))
-- **test:** grade the schema count that under-reported for two payload versions ([a8604e7](https://github.com/xyzxyz442/x442-skills/commit/a8604e7a3a268438440e307d605b6aadeb286874))
-- **test:** rebuild the harness for the cascade and credential rules ([903200f](https://github.com/xyzxyz442/x442-skills/commit/903200faf1ffc5768355f0ad4ec6a0b31ff8e1c3))
-- **test:** refresh setup-handoff fixtures with the repo-level handoff.json ([0955f84](https://github.com/xyzxyz442/x442-skills/commit/0955f848263b98c17dbf627681a5dce05c236cec))
-- **test:** selftest the three cascade resolvers, and the containment bug they shared ([9ad7759](https://github.com/xyzxyz442/x442-skills/commit/9ad77599cb96da2513618a93649f5992e50aa885))
-- **test:** stamp wired fixtures and resync the hooks.sh mirrors ([42f4aa5](https://github.com/xyzxyz442/x442-skills/commit/42f4aa522a517e15d248313cf231dced8be0cc48))
-- **test:** the two blocked eval cases, and the ladder defect they exposed ([64adaf1](https://github.com/xyzxyz442/x442-skills/commit/64adaf1202f732d16a141313109006355780a2b7))
-- **test:** update fixture briefs to the provider frontmatter format ([18ab8d2](https://github.com/xyzxyz442/x442-skills/commit/18ab8d21e140f2f44c449af1022d09ba06785ac0))
+- **test:** add setup-delegate-agent harness workspace ([ea87931](https://github.com/xyzxyz442/x442-skills/commit/ea87931b04f08198cd4302e72e823c794bfc2ff6))
+- **test:** add the delegate-handoff eval workspace ([51f0cc0](https://github.com/xyzxyz442/x442-skills/commit/51f0cc0da47f93153d5ddc2cca5eca02efbbf4bf))
+- **test:** add the legacy-config migration eval and repair the suite ([5efc995](https://github.com/xyzxyz442/x442-skills/commit/5efc99519a2793fd0f460fa4aa611b5bd936fe3e))
+- **test:** add the repair-handoff eval workspace ([188a978](https://github.com/xyzxyz442/x442-skills/commit/188a9788596cb4b88f7a28db41c6d7b2e4022323))
+- **test:** bring the handoff fixtures to the shipped payload version ([5920ef4](https://github.com/xyzxyz442/x442-skills/commit/5920ef4c76f4ce1546105f4b766756b0a6ab10c0))
+- **test:** convert handoff fixtures to JSON config and resync mirrors ([9c3b017](https://github.com/xyzxyz442/x442-skills/commit/9c3b0177949c8d57bc3681fe8dff7491aa888ad4))
+- **test:** give the last four shipped modules a --selftest ([4a4f75c](https://github.com/xyzxyz442/x442-skills/commit/4a4f75cb25e780cc338482405c2999bc9c4192e0))
+- **test:** grade the advisory half — evals for the checks that never fail ([a506a29](https://github.com/xyzxyz442/x442-skills/commit/a506a2964aa1c5bcaa01e29d33bfbbeaff61876e))
+- **test:** grade the schema count that under-reported for two payload versions ([054e64b](https://github.com/xyzxyz442/x442-skills/commit/054e64bafe67d7f3240b754f4d559d623801da7d))
+- **test:** rebuild the harness for the cascade and credential rules ([a8c739e](https://github.com/xyzxyz442/x442-skills/commit/a8c739e22f286a585ece2dcfaafb9ecec2966442))
+- **test:** refresh setup-handoff fixtures with the repo-level handoff.json ([39078f2](https://github.com/xyzxyz442/x442-skills/commit/39078f2d6a01ea98208fe4a4b381bf20ce2a5598))
+- **test:** selftest the three cascade resolvers, and the containment bug they shared ([3b59387](https://github.com/xyzxyz442/x442-skills/commit/3b5938747a3b0b46f3602b38d0c70a26802b0a36))
+- **test:** stamp wired fixtures and resync the hooks.sh mirrors ([2249df0](https://github.com/xyzxyz442/x442-skills/commit/2249df0ddc802cae5ef36cf2b91ee534c103b60b))
+- **test:** the two blocked eval cases, and the ladder defect they exposed ([bf7dd8a](https://github.com/xyzxyz442/x442-skills/commit/bf7dd8ad221969cf58d10b61773b5a831edac108))
+- **test:** update fixture briefs to the provider frontmatter format ([1e865d5](https://github.com/xyzxyz442/x442-skills/commit/1e865d5286ebfa100b41578cd7c5cea9c437f916))
 
 ### 🏗️ Build System
 
-- **config:** lint python with a pinned toolchain, not a uv project ([77e6604](https://github.com/xyzxyz442/x442-skills/commit/77e6604d90a325a78b3e437ab5625c7e9b36deac))
+- **config:** lint python with a pinned toolchain, not a uv project ([8c0d535](https://github.com/xyzxyz442/x442-skills/commit/8c0d5351a7e2139c1b7dbbedf53d63e50878d737))
 
 ### 🧹 Miscellaneous Chores
 
-- **config:** bring this repo's own board onto the JSON config ([8b52947](https://github.com/xyzxyz442/x442-skills/commit/8b52947f7ff27bf7b6c037ce5daf588a45e87bc0))
-- **config:** exclude repair-handoff fixtures from prettier ([f78c5c5](https://github.com/xyzxyz442/x442-skills/commit/f78c5c569a232e5e8c4786af36873739bfed6094))
-- **config:** gitignore the per-machine handoff board wiring ([e81660b](https://github.com/xyzxyz442/x442-skills/commit/e81660beb766104f6b58a2d487e24c33a5a63f59))
-- **config:** gitignore the renamed per-machine board wiring ([e668f1c](https://github.com/xyzxyz442/x442-skills/commit/e668f1c99fa2aedd410291e8ee6a34db9eadc755))
-- **config:** re-sync the fixture READMEs after prettier reformatted the payload ([47dc4aa](https://github.com/xyzxyz442/x442-skills/commit/47dc4aa61f32efa3e84f677e8b454f7784a401a4))
-- **config:** remove this repo's own handoff board install ([dc9469e](https://github.com/xyzxyz442/x442-skills/commit/dc9469e4b67b50ad00206c85dea0bcd58e2a0c6d))
-- **config:** stamp this repo's own skill installs ([146e6fc](https://github.com/xyzxyz442/x442-skills/commit/146e6fc5773185ccd4892b96d5fcb3b3c779b64a))
-- **feature:** re-sync the vendored fixture payloads to v15 ([bcd7808](https://github.com/xyzxyz442/x442-skills/commit/bcd7808e506501dff090f86cde7a2bb6323f573f))
+- **config:** bring this repo's own board onto the JSON config ([7fe4560](https://github.com/xyzxyz442/x442-skills/commit/7fe456099d595606f45fa72f4101d14e13a30261))
+- **config:** exclude repair-handoff fixtures from prettier ([a161af1](https://github.com/xyzxyz442/x442-skills/commit/a161af171b801640e5f6a83cb0060703a3903bad))
+- **config:** gitignore the per-machine handoff board wiring ([192b204](https://github.com/xyzxyz442/x442-skills/commit/192b20435671ce13b0314328e8f650e05490ad1d))
+- **config:** gitignore the renamed per-machine board wiring ([589b884](https://github.com/xyzxyz442/x442-skills/commit/589b88427d46d1179e747b8683c9774d34fca897))
+- **config:** re-sync the fixture READMEs after prettier reformatted the payload ([793d438](https://github.com/xyzxyz442/x442-skills/commit/793d438d7165d55287956a00dd934befd03ca664))
+- **config:** remove this repo's own handoff board install ([a28c7d5](https://github.com/xyzxyz442/x442-skills/commit/a28c7d53d6124d8ce4cff833c3bb3348631ceffd))
+- **config:** stamp this repo's own skill installs ([0bd55c1](https://github.com/xyzxyz442/x442-skills/commit/0bd55c145842a6a6390464093db9b697f7b1e91c))
+- **feature:** re-sync the vendored fixture payloads to v15 ([3ae354a](https://github.com/xyzxyz442/x442-skills/commit/3ae354a6c8eb08754d5ab77719e0bac486292401))
 
 ## [0.10.0](https://github.com/xyzxyz442/x442-skills/compare/v0.9.0...v0.10.0) (2026-08-14)
 
 ### 🚀 Features
 
-- **feature:** detect any OpenAI-compatible embedding backend ([e942e6a](https://github.com/xyzxyz442/x442-skills/commit/e942e6a4476d5ae65cc48900830ad9b8cd0cd20a))
-- **feature:** warn on embedding-config drift at session start ([d7fc319](https://github.com/xyzxyz442/x442-skills/commit/d7fc319696b9c34743c5421f8944eefca37a0e4b))
+- **feature:** detect any OpenAI-compatible embedding backend ([ca518bd](https://github.com/xyzxyz442/x442-skills/commit/ca518bd09d93bd3b27dbb9e79241c60d4f5f1f98))
+- **feature:** warn on embedding-config drift at session start ([b6971b9](https://github.com/xyzxyz442/x442-skills/commit/b6971b9faf4099bf10829ab7742e7bf033723cd6))
 
 ### 🐞 Bug Fixes
 
-- **bug:** scope code-review-graph install to the wired tools ([ef1bfb1](https://github.com/xyzxyz442/x442-skills/commit/ef1bfb122b68b1bdc8155437afbff8893313c0a2))
-- **bug:** scope MCP re-registration in repair-graph-hooks ([9ac6ff1](https://github.com/xyzxyz442/x442-skills/commit/9ac6ff1c01e08588b67a6873883b212e243cff13))
+- **bug:** scope code-review-graph install to the wired tools ([6ee3be7](https://github.com/xyzxyz442/x442-skills/commit/6ee3be73bed4792d14a3e9f561a0e1059fec7a45))
+- **bug:** scope MCP re-registration in repair-graph-hooks ([4de7acb](https://github.com/xyzxyz442/x442-skills/commit/4de7acb25a8943e3ea58ceb45770da03184fe1ed))
 
 ### 📚 Documentation
 
-- **docs:** document backend choice, the health notice, and fix stale routing ([aac7a27](https://github.com/xyzxyz442/x442-skills/commit/aac7a272e94b647fc980bea75de152c3b39516ff))
-- **docs:** fix both duplicate-refresh-owner commands in the build guide ([94847aa](https://github.com/xyzxyz442/x442-skills/commit/94847aa4d135fa3145d83532b71c7838abf844d4))
-- **docs:** sync the engineering-suite handoff for v0.10.0 ([8d68814](https://github.com/xyzxyz442/x442-skills/commit/8d688143db320a00dc454e0c24b3b9cbce668282))
-- **docs:** sync the engineering-suite handoff for v0.9.0 ([6a85127](https://github.com/xyzxyz442/x442-skills/commit/6a851276b88b4447afc9370e145b7ade3c798757))
+- **docs:** document backend choice, the health notice, and fix stale routing ([0f01bc3](https://github.com/xyzxyz442/x442-skills/commit/0f01bc390db17468c3bb0584c4cc22236809900a))
+- **docs:** fix both duplicate-refresh-owner commands in the build guide ([28d0684](https://github.com/xyzxyz442/x442-skills/commit/28d0684575ad934b21594ca0697a868ae0ef5146))
+- **docs:** sync the engineering-suite handoff for v0.10.0 ([1c3db80](https://github.com/xyzxyz442/x442-skills/commit/1c3db8076723275f9802d1577266d88ece244995))
+- **docs:** sync the engineering-suite handoff for v0.9.0 ([fdb9af5](https://github.com/xyzxyz442/x442-skills/commit/fdb9af518087a14e3d9a43eda7b2999c6e46cf04))
 
 ### 🧪 Tests
 
-- **test:** sync graph-hooks copies with the session-context notice ([3f9d891](https://github.com/xyzxyz442/x442-skills/commit/3f9d89197cf5685607b3526538133711ab63fa4f))
-- **test:** sync graph-hooks fixtures with the new core payload ([ba4e77d](https://github.com/xyzxyz442/x442-skills/commit/ba4e77d1e032cc1266c327012ea3902df332ba13))
+- **test:** sync graph-hooks copies with the session-context notice ([be52eef](https://github.com/xyzxyz442/x442-skills/commit/be52eef125b6443404471c1e10f64c651676bbec))
+- **test:** sync graph-hooks fixtures with the new core payload ([e1d0498](https://github.com/xyzxyz442/x442-skills/commit/e1d0498c16cdc76d49140b9bc6e3867f7d82960f))
 
 ### 🧹 Miscellaneous Chores
 
-- **config:** point the graph MCP read path at lm-studio ([15de3fc](https://github.com/xyzxyz442/x442-skills/commit/15de3fcee1d3a02d4c949ba694f92187ffa26a01))
-- **deps:** bump release-it to 21.0.2 ([b078bfd](https://github.com/xyzxyz442/x442-skills/commit/b078bfd856e116ecef59bb50658cf734775c8923))
-- **deps:** update ip-address version constraints in workspace configuration ([187dfdd](https://github.com/xyzxyz442/x442-skills/commit/187dfdd5805d6e5ca364528a62a569ce54b9a0a6))
+- **config:** point the graph MCP read path at lm-studio ([58919ed](https://github.com/xyzxyz442/x442-skills/commit/58919ed912d3663133655fbb9f725c81d3e7f112))
+- **deps:** bump release-it to 21.0.2 ([9d0648e](https://github.com/xyzxyz442/x442-skills/commit/9d0648ec68179fd12691499b95f33a60ac0451c8))
+- **deps:** update ip-address version constraints in workspace configuration ([4771f26](https://github.com/xyzxyz442/x442-skills/commit/4771f26ef5ee79c45175f77d89223ed832c51990))
 
 ## [0.9.0](https://github.com/xyzxyz442/x442-skills/compare/v0.8.0...v0.9.0) (2026-08-04)
 
 ### 🚀 Features
 
-- **setup-graph-hooks:** route the graph by intent, assert one embedder owns the index ([09a544d](https://github.com/xyzxyz442/x442-skills/commit/09a544d1c0080c81068ceb55ccf09e5ebed342e5))
+- **setup-graph-hooks:** route the graph by intent, assert one embedder owns the index ([9a291f9](https://github.com/xyzxyz442/x442-skills/commit/9a291f9632c3799f4339e9a78f93e8eea939778d))
 
 ### 📚 Documentation
 
-- **docs:** sync routing docs and harness fixtures to the intent lanes ([ba9c09c](https://github.com/xyzxyz442/x442-skills/commit/ba9c09cd85d422b71231bacad0facfc692ae4e88))
-- **docs:** sync the engineering-suite handoff for v0.8.0 ([0ba6785](https://github.com/xyzxyz442/x442-skills/commit/0ba6785d874ebb0a815bf0c4600956796e0bd56b))
+- **docs:** sync routing docs and harness fixtures to the intent lanes ([e1ddb34](https://github.com/xyzxyz442/x442-skills/commit/e1ddb347cb2543331a4a72c19da3821c1da7211a))
+- **docs:** sync the engineering-suite handoff for v0.8.0 ([bc69d8d](https://github.com/xyzxyz442/x442-skills/commit/bc69d8d94cfab2c4bf92d3ba47599ca6cdd2a357))
 
 ### 🧹 Miscellaneous Chores
 
-- **config:** regenerate .gitignore from toptal with the shared AI tail ([6331963](https://github.com/xyzxyz442/x442-skills/commit/6331963de91f49d5b3357b06a18674171fa1d059))
+- **config:** regenerate .gitignore from toptal with the shared AI tail ([daf5ba6](https://github.com/xyzxyz442/x442-skills/commit/daf5ba6d155f5fa0f62769bf7611949527ef6d26))
 
 ## [0.8.0](https://github.com/xyzxyz442/x442-skills/compare/v0.7.0...v0.8.0) (2026-08-04)
 
 ### 🐞 Bug Fixes
 
-- **bug:** fold colons out of every free-text frontmatter value ([bdc6e41](https://github.com/xyzxyz442/x442-skills/commit/bdc6e417b93b462cf2dbe0eb1329f8c679ae8620))
-- **bug:** resolve --blocked-on inside the caller's board section ([781f450](https://github.com/xyzxyz442/x442-skills/commit/781f450523f66874bcd06cc3ab13d9f5250cfff4))
-- **bug:** stop graph status probes reporting live vectors as keyword mode ([01b0064](https://github.com/xyzxyz442/x442-skills/commit/01b0064ecd2904e649a0aec65dfe31a7d9406390))
-- **bug:** strip one surrounding quote pair when reading frontmatter ([c947dfa](https://github.com/xyzxyz442/x442-skills/commit/c947dfa13328d5b4b38bfb28ca4f8fcdcd98f429))
-- **bug:** treat an empty or block-list repos: as this repo's own doc ([3dff07e](https://github.com/xyzxyz442/x442-skills/commit/3dff07e9bfa70f9081cbd90c53e18e88eaef3280))
-- **bug:** write the changelog to CHANGELOG.md, not CHANGELOG ([96d29d7](https://github.com/xyzxyz442/x442-skills/commit/96d29d790bb353a428473001cfe6576a2a02f0c8))
+- **bug:** fold colons out of every free-text frontmatter value ([f59128b](https://github.com/xyzxyz442/x442-skills/commit/f59128bff568538d7a97f0da04b0cfd73ca2d7eb))
+- **bug:** resolve --blocked-on inside the caller's board section ([d33867e](https://github.com/xyzxyz442/x442-skills/commit/d33867ec70d002bd10bc3dd5912820dacb2265bf))
+- **bug:** stop graph status probes reporting live vectors as keyword mode ([a6ef781](https://github.com/xyzxyz442/x442-skills/commit/a6ef78171a308087fca0a27b7767a95face9b3ef))
+- **bug:** strip one surrounding quote pair when reading frontmatter ([5ff9e99](https://github.com/xyzxyz442/x442-skills/commit/5ff9e99bba2a95897be259673fda7f7c91516165))
+- **bug:** treat an empty or block-list repos: as this repo's own doc ([30e4e07](https://github.com/xyzxyz442/x442-skills/commit/30e4e07e3569445a9b9806ae27425cf03cc5ed15))
+- **bug:** write the changelog to CHANGELOG.md, not CHANGELOG ([182dbc5](https://github.com/xyzxyz442/x442-skills/commit/182dbc50d68e3b4e70a9a715dbd447feeddb8c6f))
 
 ### 📚 Documentation
 
-- **docs:** close the protocol bundle and retire the landed reference docs ([309f4c5](https://github.com/xyzxyz442/x442-skills/commit/309f4c59e5cf617b134468578519603ba4005536))
-- **docs:** record the multi-group cross-repo handoff install ([ee5d6ed](https://github.com/xyzxyz442/x442-skills/commit/ee5d6edf3656d4d7e37c13c6fe25c77ab9c7f00c))
-- **docs:** sync the engineering-suite handoff for unreleased main ([1adfce4](https://github.com/xyzxyz442/x442-skills/commit/1adfce4e7a0b89cb4fecb54ca50496508d22aacb))
+- **docs:** close the protocol bundle and retire the landed reference docs ([51c85eb](https://github.com/xyzxyz442/x442-skills/commit/51c85eb06d3f0e4723e6d13c9f38cf4952c3649d))
+- **docs:** record the multi-group cross-repo handoff install ([2ffaaf7](https://github.com/xyzxyz442/x442-skills/commit/2ffaaf7ee8c4aa00522135959d2aeae9835b42e3))
+- **docs:** sync the engineering-suite handoff for unreleased main ([ed46a62](https://github.com/xyzxyz442/x442-skills/commit/ed46a623d8447d76242cba78e8ac9132b306bd31))
 
 ### 🧹 Miscellaneous Chores
 
-- **deps:** upgrade release-it and add advisory overrides ([b2f2b3c](https://github.com/xyzxyz442/x442-skills/commit/b2f2b3c9c6a93accd901ef4b2459b3d33a47599f))
-- **setup:** resync the cross-repo handoff block after a group split ([8edfa9c](https://github.com/xyzxyz442/x442-skills/commit/8edfa9cd6ff0d366ac8c53c0a4b91523b14bba1e))
-- **setup:** wire this repo into a shared cross-repo handoff board ([e52fa5c](https://github.com/xyzxyz442/x442-skills/commit/e52fa5ca8c88f2f89ab13d27987a0bbe9b23e6c4))
+- **deps:** upgrade release-it and add advisory overrides ([cd1c898](https://github.com/xyzxyz442/x442-skills/commit/cd1c8981d2a79475d6ddb1e651f9b969a3aeec0a))
+- **setup:** resync the cross-repo handoff block after a group split ([252c840](https://github.com/xyzxyz442/x442-skills/commit/252c84038a8867ac6ed67ad5a81a976882c60c25))
+- **setup:** wire this repo into a shared cross-repo handoff board ([b6355f7](https://github.com/xyzxyz442/x442-skills/commit/b6355f7b1cce2c713239da311b7c1be401e63bd0))
 
 ## [0.7.0](https://github.com/xyzxyz442/x442-skills/compare/v0.6.0...v0.7.0) (2026-07-26)
 
 ### 🚀 Features
 
-- **feature:** add register-cross-repo-handoff skill ([60dee4e](https://github.com/xyzxyz442/x442-skills/commit/60dee4ec1f6a922eaae088503ac5cd98d8368d6d))
-- **feature:** give setup-project-tooling a .gitattributes baseline ([9852623](https://github.com/xyzxyz442/x442-skills/commit/985262399e623c910de1f3b0dea9b323e37c3818))
-- **feature:** multi-group sub-indexed boards in handoff payload ([091aaeb](https://github.com/xyzxyz442/x442-skills/commit/091aaebe67af18fd5c558fb37167f5c402cc992c))
-- **feature:** scaffold standalone boards and thread group identity in setup-handoff ([a326009](https://github.com/xyzxyz442/x442-skills/commit/a3260094f61ca5b4cc70d6ff7ac4c3fe17f67df2))
+- **feature:** add register-cross-repo-handoff skill ([d230f14](https://github.com/xyzxyz442/x442-skills/commit/d230f147bcc700ef5b63eca55e39c426b46a5682))
+- **feature:** give setup-project-tooling a .gitattributes baseline ([281a58e](https://github.com/xyzxyz442/x442-skills/commit/281a58ef1ec4f210885903463e7fc2e51c61c11b))
+- **feature:** multi-group sub-indexed boards in handoff payload ([39772bc](https://github.com/xyzxyz442/x442-skills/commit/39772bc9086fd2aeb8d89f313db12ed3fcbd3c05))
+- **feature:** scaffold standalone boards and thread group identity in setup-handoff ([1d76f72](https://github.com/xyzxyz442/x442-skills/commit/1d76f729259283b931bc1049d2b2b82e59765ba6))
 
 ### 🐞 Bug Fixes
 
-- **bug:** hard-fail handoff claim/release on an unresolvable id ([2eb8e99](https://github.com/xyzxyz442/x442-skills/commit/2eb8e99036abb0b64d225faf4384c8d5a9735fd4))
-- **bug:** recognize handoff hooks on any board name in merge-hooks ([4a9600c](https://github.com/xyzxyz442/x442-skills/commit/4a9600c8429e485c8dbb41b84ce169e945712876))
-- **bug:** require --kind in handoff hook discriminator to avoid stripping foreign groups ([7911584](https://github.com/xyzxyz442/x442-skills/commit/791158480b9c195710fb8a8e4db4d7905226da16))
-- **bug:** stop initialize.sh bootstrapping python in base-only repos ([aff1d6f](https://github.com/xyzxyz442/x442-skills/commit/aff1d6ffa9e3628c4438553bc8cf7e7025fdfda2))
-- **feature:** gather channel and language as multi-select in release-announcement ([b7d4a87](https://github.com/xyzxyz442/x442-skills/commit/b7d4a8761cb59c29f143e2ca2541d67993d23e99))
+- **bug:** hard-fail handoff claim/release on an unresolvable id ([42995a0](https://github.com/xyzxyz442/x442-skills/commit/42995a001e70dbcd04f1a358d53d5d69cb8fbbcf))
+- **bug:** recognize handoff hooks on any board name in merge-hooks ([9c28fa8](https://github.com/xyzxyz442/x442-skills/commit/9c28fa84274ef6fd8fd12978bf82f9e67c7d0cd1))
+- **bug:** require --kind in handoff hook discriminator to avoid stripping foreign groups ([97b43cb](https://github.com/xyzxyz442/x442-skills/commit/97b43cb53577db1e1223843e97252dda87a3bf6d))
+- **bug:** stop initialize.sh bootstrapping python in base-only repos ([79d907b](https://github.com/xyzxyz442/x442-skills/commit/79d907ba1198eb2ca7c622918eac496a9df56ffd))
+- **feature:** gather channel and language as multi-select in release-announcement ([55a383a](https://github.com/xyzxyz442/x442-skills/commit/55a383a70a3a659a7e4eeb7ca03f17c78df16e16))
 
 ### 📚 Documentation
 
-- **docs:** index register-cross-repo-handoff in AGENTS.md and skills catalog ([6a4de38](https://github.com/xyzxyz442/x442-skills/commit/6a4de3845949754bf90a8269688fd4f8b2e9c1c8))
-- **docs:** sync the engineering-suite handoff for v0.6.0 ([3e505e4](https://github.com/xyzxyz442/x442-skills/commit/3e505e46ab2e412ca72d227bf9b11a21c97a6b9f))
-- **docs:** sync the engineering-suite handoff for v0.7.0 ([9d2a3dd](https://github.com/xyzxyz442/x442-skills/commit/9d2a3dde6d2481979ba03d4151f8d4f41ad836f5))
+- **docs:** index register-cross-repo-handoff in AGENTS.md and skills catalog ([8712ad0](https://github.com/xyzxyz442/x442-skills/commit/8712ad06929a1116dc12d8c9c2a750671d6b1cbc))
+- **docs:** sync the engineering-suite handoff for v0.6.0 ([ec90a7d](https://github.com/xyzxyz442/x442-skills/commit/ec90a7d54cf739252b6b1b843e3adc32255c96a9))
+- **docs:** sync the engineering-suite handoff for v0.7.0 ([c3258a2](https://github.com/xyzxyz442/x442-skills/commit/c3258a2620dbeaa7ced9e551de2c18ed2df3ac49))
 
 ### 🧪 Tests
 
-- **test:** add register-cross-repo-handoff eval harness ([6b37d48](https://github.com/xyzxyz442/x442-skills/commit/6b37d48db9f7d8e1a78686938fdb10333b2ef069))
-- **test:** cover multi-group sub-indexed boards in setup-handoff harness ([f94d9f3](https://github.com/xyzxyz442/x442-skills/commit/f94d9f3168e6fe1b96c6aba6c1cc1656b2bc3453))
+- **test:** add register-cross-repo-handoff eval harness ([3c35b5b](https://github.com/xyzxyz442/x442-skills/commit/3c35b5b7ecc87cf6d59ed8bba6953488697e24bc))
+- **test:** cover multi-group sub-indexed boards in setup-handoff harness ([0f55db4](https://github.com/xyzxyz442/x442-skills/commit/0f55db4985745ecaa9248743758caa012f067052))
 
 ### 🧹 Miscellaneous Chores
 
-- **config:** adopt the setup-project-tooling gitattributes baseline ([0165a2d](https://github.com/xyzxyz442/x442-skills/commit/0165a2dc44f53b95aa6fe6569aa8fd62cf401c3a))
-- **setup:** adopt the workspace-bootstrap layer from setup-project-tooling ([f72209f](https://github.com/xyzxyz442/x442-skills/commit/f72209f9baa2eec4ae1d9d5aa3162c2eb71e828e))
-- **setup:** re-sync this repo's handoff board onto the current payload ([fa51b57](https://github.com/xyzxyz442/x442-skills/commit/fa51b57aa248ceb3994108554eb12d908e4e050a))
+- **config:** adopt the setup-project-tooling gitattributes baseline ([47a7eb7](https://github.com/xyzxyz442/x442-skills/commit/47a7eb7933067b2f3ca5580334d32955477cef95))
+- **setup:** adopt the workspace-bootstrap layer from setup-project-tooling ([de775a6](https://github.com/xyzxyz442/x442-skills/commit/de775a6e59e9e04a2420331303955f23fbc69d21))
+- **setup:** re-sync this repo's handoff board onto the current payload ([175b923](https://github.com/xyzxyz442/x442-skills/commit/175b923be5873a357a64bbe84d4fce728435fed7))
 
 ## [0.6.0](https://github.com/xyzxyz442/x442-skills/compare/v0.5.0...v0.6.0) (2026-07-23)
 
 ### 🚀 Features
 
-- **feature:** add the release-announcement skill and its text-output eval harness ([be61dcb](https://github.com/xyzxyz442/x442-skills/commit/be61dcba822e9a7f73052f4fac1f2e349c6c8e6d))
-- **feature:** prefer vector search with per-search tier markers in graph hooks ([aa9d449](https://github.com/xyzxyz442/x442-skills/commit/aa9d449e6c964c972a40f6c5678aca16cf2f5596))
-- **feature:** recheck and run the full setup chain from initial-project ([65ef9aa](https://github.com/xyzxyz442/x442-skills/commit/65ef9aa1977f0693a90d7d88425910c931f4c85f))
-- **feature:** replace the husky echo-fragment chain with script dispatchers ([15c39af](https://github.com/xyzxyz442/x442-skills/commit/15c39afe80a4307fc57c1cdaac66bb92dd26afe0))
-- **feature:** restructure the board and add the orchestrator handoff type ([f0eae70](https://github.com/xyzxyz442/x442-skills/commit/f0eae7099569d60a587e6ad5e7bcc97a355eba0f))
+- **feature:** add the release-announcement skill and its text-output eval harness ([859875e](https://github.com/xyzxyz442/x442-skills/commit/859875e2fdca24d110098c34fabef7025ff6229b))
+- **feature:** prefer vector search with per-search tier markers in graph hooks ([5f70270](https://github.com/xyzxyz442/x442-skills/commit/5f70270c5d7d49d4141cc7da5c8c0b57dd843c4b))
+- **feature:** recheck and run the full setup chain from initial-project ([626b978](https://github.com/xyzxyz442/x442-skills/commit/626b978cbf164ec2b5143ca3702a01917b1a9fba))
+- **feature:** replace the husky echo-fragment chain with script dispatchers ([74d782c](https://github.com/xyzxyz442/x442-skills/commit/74d782c651864b40d07f85edc5d86596a3b9be97))
+- **feature:** restructure the board and add the orchestrator handoff type ([09d72e9](https://github.com/xyzxyz442/x442-skills/commit/09d72e9c81cdd994c7612cb775ee9cda3c853024))
 
 ### 🐞 Bug Fixes
 
-- **bug:** enforce lowercase kebab-case handoff ids ([ad65169](https://github.com/xyzxyz442/x442-skills/commit/ad6516954912ed1a08f1b0fb115781658dc3e151))
-- **bug:** fold colons out of handoff titles to keep frontmatter parseable ([a6f75c9](https://github.com/xyzxyz442/x442-skills/commit/a6f75c9f537075447c2da0fd26ab40fffcce5675))
-- **bug:** re-sync the board README copies with the payload ([28cf45b](https://github.com/xyzxyz442/x442-skills/commit/28cf45b8e0315c140dd5e68f82f5ffee0b85d866))
+- **bug:** enforce lowercase kebab-case handoff ids ([c064c19](https://github.com/xyzxyz442/x442-skills/commit/c064c194c5ac4fe097d80b622c10973590d31b74))
+- **bug:** fold colons out of handoff titles to keep frontmatter parseable ([e07c745](https://github.com/xyzxyz442/x442-skills/commit/e07c74598a4f7cb9b222424d1edbd7e6dd62f0de))
+- **bug:** re-sync the board README copies with the payload ([94f1cff](https://github.com/xyzxyz442/x442-skills/commit/94f1cff1ae129920e990dcd1b0902f910c8dc4a2))
 
 ### 📚 Documentation
 
-- **docs:** close the release-announcement harness handoff as done ([4c80f14](https://github.com/xyzxyz442/x442-skills/commit/4c80f14592e9e5a918b1693b8f4fe084b2b4ece2))
-- **docs:** document the new layout, orchestrators, and the bug-filing rule ([b8ed4a0](https://github.com/xyzxyz442/x442-skills/commit/b8ed4a05ac93da728d14e4119b5909bd8b262c1e))
-- **docs:** re-audit the husky migration at full depth, 16 carriers ([ea54212](https://github.com/xyzxyz442/x442-skills/commit/ea54212a9992ab6f35b28cda58fdb6823d347b4c))
-- **docs:** record re-verification in the cross-repo eval report ([0da55cd](https://github.com/xyzxyz442/x442-skills/commit/0da55cd0a3e8e4eda63660e8414b3abc486bda59))
-- **docs:** record the husky-migration audit results on the handoff ([816b3ba](https://github.com/xyzxyz442/x442-skills/commit/816b3ba9f72b8456aea0b4709a34b62949eba628))
-- **docs:** sync graph-search-tier docs — initial-project chain note + repo AGENTS.md tier ladder ([81745ce](https://github.com/xyzxyz442/x442-skills/commit/81745ce07501587c135f04388ca1a573f6fabecc))
+- **docs:** close the release-announcement harness handoff as done ([9d39d4d](https://github.com/xyzxyz442/x442-skills/commit/9d39d4d05b6c1d0be63c9270e34955d031b0e9f4))
+- **docs:** document the new layout, orchestrators, and the bug-filing rule ([82f2854](https://github.com/xyzxyz442/x442-skills/commit/82f28549c4f9b5006309565c49900bb7e9e7a90b))
+- **docs:** re-audit the husky migration at full depth, 16 carriers ([c0d6d94](https://github.com/xyzxyz442/x442-skills/commit/c0d6d94b1da683413a2dc0bfbdf87b2ab4c71319))
+- **docs:** record re-verification in the cross-repo eval report ([ddbbb9c](https://github.com/xyzxyz442/x442-skills/commit/ddbbb9c52dda9ac4520d9a1db75089b2308aa23f))
+- **docs:** record the husky-migration audit results on the handoff ([5c00f95](https://github.com/xyzxyz442/x442-skills/commit/5c00f951531863d4beaabf6b24dfc6abd7044b36))
+- **docs:** sync graph-search-tier docs — initial-project chain note + repo AGENTS.md tier ladder ([c40e6ef](https://github.com/xyzxyz442/x442-skills/commit/c40e6efa02387406139585933aa47705a473497e))
 
 ### 🧪 Tests
 
-- **test:** cover ids, layout migration, orchestrators and release validation ([e39b1dc](https://github.com/xyzxyz442/x442-skills/commit/e39b1dcb25470af5d15cae5b392eb76ad9f9c54e))
+- **test:** cover ids, layout migration, orchestrators and release validation ([280022f](https://github.com/xyzxyz442/x442-skills/commit/280022f2d4132be2f748777cc6f8a77244112041))
 
 ### 🧹 Miscellaneous Chores
 
-- **other:** bump prettier and lint-staged ([4e3ba44](https://github.com/xyzxyz442/x442-skills/commit/4e3ba44d831e2464ffb992079d3ece511c51a2db))
-- **other:** update the handoff board ([9030671](https://github.com/xyzxyz442/x442-skills/commit/903067184c3617e3aa130f421f309461388390a5))
+- **other:** bump prettier and lint-staged ([ca5bcca](https://github.com/xyzxyz442/x442-skills/commit/ca5bcca52a9af71dfa9b6572dbe00e7dafc901da))
+- **other:** update the handoff board ([bfb9856](https://github.com/xyzxyz442/x442-skills/commit/bfb985689c818619ef156c23c4e7e3a97d64d134))
 
 ## [0.5.0](https://github.com/xyzxyz442/x442-skills/compare/v0.4.0...v0.5.0) (2026-07-20)
 
 ### 🚀 Features
 
-- **setup:** name handoff docs <id>-handoff.md, use filename as id ([86292ba](https://github.com/xyzxyz442/x442-skills/commit/86292ba6ead53c437028cd29ceb2b2ee28317a2b))
+- **setup:** name handoff docs <id>-handoff.md, use filename as id ([c2c40d8](https://github.com/xyzxyz442/x442-skills/commit/c2c40d81f1404a3b1b134ca841f6215dc2cb92ea))
 
 ### 🐞 Bug Fixes
 
-- **setup:** cross-repo shared board — per-repo identity, path substitution, topology-aware gitignore ([4907c19](https://github.com/xyzxyz442/x442-skills/commit/4907c19616be32fede0c1346e8e37ff609baa80b))
+- **setup:** cross-repo shared board — per-repo identity, path substitution, topology-aware gitignore ([c357892](https://github.com/xyzxyz442/x442-skills/commit/c3578929c059a562b34d392166e267a41c3978c1))
 
 ## [0.4.0](https://github.com/xyzxyz442/x442-skills/compare/v0.3.1...v0.4.0) (2026-07-20)
 
 ### 🚀 Features
 
-- **setup:** add run-handoff discipline skill ([eea16c9](https://github.com/xyzxyz442/x442-skills/commit/eea16c905eb82b3329fc94bcf810ec487477221a))
-- **setup:** add setup-handoff coordination skill ([7b0eaad](https://github.com/xyzxyz442/x442-skills/commit/7b0eaad42fbc2fa0c22abaab790037508a837538))
-- **setup:** add standalone handoff type (isolated, claim-exempt) + import ([344af84](https://github.com/xyzxyz442/x442-skills/commit/344af84548d893b07895571b809223c0dec20ea0))
+- **setup:** add run-handoff discipline skill ([044f75d](https://github.com/xyzxyz442/x442-skills/commit/044f75d5c92261e6dae264c7b5c5a0c84fb4b1fa))
+- **setup:** add setup-handoff coordination skill ([247a3bc](https://github.com/xyzxyz442/x442-skills/commit/247a3bc8382253f98bb68c9d15a32d7cec89c5e0))
+- **setup:** add standalone handoff type (isolated, claim-exempt) + import ([4746d95](https://github.com/xyzxyz442/x442-skills/commit/4746d9570293279ab8a44e0dbcb1a500f5d2f457))
 
 ### 📚 Documentation
 
-- **setup:** add handoff-types eval report and update the sync handoff ([a10529a](https://github.com/xyzxyz442/x442-skills/commit/a10529abd92b0affa84bf33737ff6f944bb1bdd2))
-- **setup:** index and document the handoff skills ([899187b](https://github.com/xyzxyz442/x442-skills/commit/899187b4675c7c81d23a80392ee1f669faeea696))
-- **setup:** redact secrets, suggest skills, link-don't-duplicate in handoff docs ([ea0e8fe](https://github.com/xyzxyz442/x442-skills/commit/ea0e8feee56d0d7aee80a1b9e1dd4124282ba127))
+- **setup:** add handoff-types eval report and update the sync handoff ([3ac1707](https://github.com/xyzxyz442/x442-skills/commit/3ac1707ad90c953693adea8317caa4aa0b52526b))
+- **setup:** index and document the handoff skills ([962db00](https://github.com/xyzxyz442/x442-skills/commit/962db006222a365cac06852111e26a6f79761e16))
+- **setup:** redact secrets, suggest skills, link-don't-duplicate in handoff docs ([e62781d](https://github.com/xyzxyz442/x442-skills/commit/e62781d4d8fcb1d8eeabcd0a79e9d42fc7ba024d))
 
 ### 💅 Styles
 
-- **setup:** apply prettier-sh formatting to handoff shell scripts ([9d0180c](https://github.com/xyzxyz442/x442-skills/commit/9d0180ca5037b5d8bbd2aeaf99dcc7519b9a16df))
+- **setup:** apply prettier-sh formatting to handoff shell scripts ([510482c](https://github.com/xyzxyz442/x442-skills/commit/510482cde82ec1d8481688e7f0c4e6d59bc014d8))
 
 ### 🧹 Miscellaneous Chores
 
-- **ci:** configure Dependabot for daily npm and pip updates ([2f4e2ab](https://github.com/xyzxyz442/x442-skills/commit/2f4e2ab4dcd06d52067997aa9bc6279e784bde9d))
-- **setup:** install handoff board and wire enforcement hooks ([a21645b](https://github.com/xyzxyz442/x442-skills/commit/a21645b9c781ab0d1ca5ab3cfc7068eab8cbb160))
-- **setup:** migrate reference docs into the board as standalone handoffs ([d468353](https://github.com/xyzxyz442/x442-skills/commit/d4683531bed49f2370bd4a5614b54a3ad72ffa4c))
+- **ci:** configure Dependabot for daily npm and pip updates ([7d6f684](https://github.com/xyzxyz442/x442-skills/commit/7d6f684f86fbea2a4738cfea1b1b503dc6a80efc))
+- **setup:** install handoff board and wire enforcement hooks ([7509211](https://github.com/xyzxyz442/x442-skills/commit/7509211a3799791ea64d199bb677d4eacb6e8a7b))
+- **setup:** migrate reference docs into the board as standalone handoffs ([8f35304](https://github.com/xyzxyz442/x442-skills/commit/8f353043fc8772485e441377d864cfd25eaa27a2))
 
 ## [0.3.1](https://github.com/xyzxyz442/x442-skills/compare/v0.3.0...v0.3.1) (2026-07-18)
 
 ### 🐞 Bug Fixes
 
-- **setup:** make setup-graph-hooks surface the embeddings choice reliably ([9a9804c](https://github.com/xyzxyz442/x442-skills/commit/9a9804c80c3f1313d70de66f25dda1825547dd9c))
+- **setup:** make setup-graph-hooks surface the embeddings choice reliably ([503f6db](https://github.com/xyzxyz442/x442-skills/commit/503f6dbdbd0a5f8dce50d05cfb28e5994a0906f6))
 
 ### 🏗️ Build System
 
-- **deps:** pin conventional-changelog to v8 for a correct release changelog ([12653d3](https://github.com/xyzxyz442/x442-skills/commit/12653d3e910a03c4f9a0f6cd713a6160a929d449))
+- **deps:** pin conventional-changelog to v8 for a correct release changelog ([ed0dac0](https://github.com/xyzxyz442/x442-skills/commit/ed0dac04291f9c11917d7c8d3d7dbba077366fc2))
 
 ## [0.3.0](https://github.com/xyzxyz442/x442-skills/compare/v0.2.1...v0.3.0) (2026-07-16)
 
 ### 🚀 Features
 
-- **setup:** promote repair-graph-hooks and register-cross-repo-graph to stable ([e3788ec](https://github.com/xyzxyz442/x442-skills/commit/e3788ec851272c2c3fdc8b0d114788a87a17ab10))
-- **test:** add the first deterministic A/B eval iterations ([873bcda](https://github.com/xyzxyz442/x442-skills/commit/873bcda061be78fbf7ad9c1c2a3f0faa68605833))
-- **test:** label evals pre-state/post-state and hint on raw pre-state grading ([77fc016](https://github.com/xyzxyz442/x442-skills/commit/77fc016caa9df0dae204e315058ec3c993511ec6))
-- **test:** add the setup-project-tooling eval workspace ([dba5076](https://github.com/xyzxyz442/x442-skills/commit/dba5076b58dd7252deee1eeffc363be29a811340))
-- **test:** add a skipped expectation state to the grading library ([0cbbd62](https://github.com/xyzxyz442/x442-skills/commit/0cbbd62463056ef802cc39f93b398dc4926c6e1d))
-- **test:** add the repair-graph-hooks eval workspace ([dddd647](https://github.com/xyzxyz442/x442-skills/commit/dddd6470504370b5a36673d56c0b1576ea3ba94d))
-- **test:** add the register-cross-repo-graph eval workspace ([57c1a79](https://github.com/xyzxyz442/x442-skills/commit/57c1a792de305d80e55d28f2efc3de4b4b82a99c))
-- **test:** add the setup-graph-hooks eval workspace ([54e63ee](https://github.com/xyzxyz442/x442-skills/commit/54e63ee8f7e62851766cf5f674f70a78e7d03229))
-- **test:** add the initial-project eval workspace ([b3d99d4](https://github.com/xyzxyz442/x442-skills/commit/b3d99d4ba4e6a162a11d8e7ff5f0625fd2707995))
-- **test:** add the shared skill-eval grading library ([ab7c458](https://github.com/xyzxyz442/x442-skills/commit/ab7c4581760e8fb7e7ba62dfff7c5ce0f0119114))
+- **setup:** promote repair-graph-hooks and register-cross-repo-graph to stable ([5d04839](https://github.com/xyzxyz442/x442-skills/commit/5d04839986b71f9e8e1e549d3e190ba2d2d46fcf))
+- **test:** add the first deterministic A/B eval iterations ([7003716](https://github.com/xyzxyz442/x442-skills/commit/700371698e11b6a94e2bb61ec48375c3c565e3cc))
+- **test:** label evals pre-state/post-state and hint on raw pre-state grading ([25587f9](https://github.com/xyzxyz442/x442-skills/commit/25587f9073166c40b3c695a793fbd4196bf26760))
+- **test:** add the setup-project-tooling eval workspace ([b5eeaaa](https://github.com/xyzxyz442/x442-skills/commit/b5eeaaab88163fa756fca53d5fd449c99d091023))
+- **test:** add a skipped expectation state to the grading library ([ab937ed](https://github.com/xyzxyz442/x442-skills/commit/ab937edde53ff20ff93df246de5cbb47689f51b8))
+- **test:** add the repair-graph-hooks eval workspace ([7ed36d3](https://github.com/xyzxyz442/x442-skills/commit/7ed36d303c0cf4dce4589225f92b419d55317a7c))
+- **test:** add the register-cross-repo-graph eval workspace ([158aa12](https://github.com/xyzxyz442/x442-skills/commit/158aa125a1c41fcd8b10816621cccad52b987547))
+- **test:** add the setup-graph-hooks eval workspace ([b3e1120](https://github.com/xyzxyz442/x442-skills/commit/b3e1120e7bd6e793525c6238655a39810e9c36e0))
+- **test:** add the initial-project eval workspace ([0c1079b](https://github.com/xyzxyz442/x442-skills/commit/0c1079beda4e88e1b0f4ff1a82e2723ff6747ad2))
+- **test:** add the shared skill-eval grading library ([f6b5317](https://github.com/xyzxyz442/x442-skills/commit/f6b53176e9152fd5c867ca76713ebfbe9279dcfe))
 
 ### 🐞 Bug Fixes
 
-- **test:** keep prettier off generated benchmarks for byte-idempotent re-runs ([dcb1556](https://github.com/xyzxyz442/x442-skills/commit/dcb1556487d911d7a2eda41a8ea1096a1fa94948))
-- **test:** isolate the initial-project grader from the outer repo ([6124f6a](https://github.com/xyzxyz442/x442-skills/commit/6124f6aede990f0a905cfc8d9d1153e95d68bde1))
-- **test:** make the cross-repo grader's tool dependencies explicit ([28d4a58](https://github.com/xyzxyz442/x442-skills/commit/28d4a58af28a2f77a0ad037fae9d7afd0d1237ac))
-- **setup:** exit 0 when cross-repo access is not configured ([097075a](https://github.com/xyzxyz442/x442-skills/commit/097075af66375a125727e25db918c8c611953b6c))
-- **test:** grade fixtures in isolation from the outer repo ([2e8f9c0](https://github.com/xyzxyz442/x442-skills/commit/2e8f9c09b383db344568f2984a59d35153bc0a40))
-- **setup:** close the sibling-refresh loop in cross-repo scope ([c76d5e5](https://github.com/xyzxyz442/x442-skills/commit/c76d5e574e9695a8ed6c496846224f91f894dd5e))
-- **test:** regenerate wired graph-hooks fixtures against the current skill ([0960cab](https://github.com/xyzxyz442/x442-skills/commit/0960caba949a0f2c6aa1d70368172fff22ff00e5))
-- **setup:** freshness-gate cross-repo greps and answer with call sites ([82a40d9](https://github.com/xyzxyz442/x442-skills/commit/82a40d98d9476dce9949f8df1e3f5cc24f7f8c70))
-- **test:** regenerate the wired graph-hooks fixtures against the current skill ([b5a1ada](https://github.com/xyzxyz442/x442-skills/commit/b5a1ada0f02f4829484113e1ef2821739bd85050))
-- **setup:** teach the graph hooks about in-scope sibling repos ([073f545](https://github.com/xyzxyz442/x442-skills/commit/073f545dee50d0da73dbfc8c290daffc6a00784c))
-- **setup:** repair the malformed cross-repo routing table template ([26a708d](https://github.com/xyzxyz442/x442-skills/commit/26a708d97e743f4a617a8a3636d8669351942262))
-- **docs:** drop the stale CI claim from commitlint enforcement ([ab0e207](https://github.com/xyzxyz442/x442-skills/commit/ab0e20723e9b436da0316f67dc856c0d82d1fdf3))
-- **setup:** mark the shipped commit-msg hook payload executable ([7468e84](https://github.com/xyzxyz442/x442-skills/commit/7468e84b6b7640b9537a6e4b63c6335f28713467))
+- **test:** keep prettier off generated benchmarks for byte-idempotent re-runs ([f1fa1c8](https://github.com/xyzxyz442/x442-skills/commit/f1fa1c8c264354346d5a58329e14175c13ebe4ec))
+- **test:** isolate the initial-project grader from the outer repo ([a74f35d](https://github.com/xyzxyz442/x442-skills/commit/a74f35d5b2550b838df44155daa3fe160bf3f8a4))
+- **test:** make the cross-repo grader's tool dependencies explicit ([1ccbee0](https://github.com/xyzxyz442/x442-skills/commit/1ccbee03caf311241593332ac48fea32a88c324e))
+- **setup:** exit 0 when cross-repo access is not configured ([8a9686a](https://github.com/xyzxyz442/x442-skills/commit/8a9686af2d86b2f9aa119f62c6eeb9288cde4be3))
+- **test:** grade fixtures in isolation from the outer repo ([0f0fbaa](https://github.com/xyzxyz442/x442-skills/commit/0f0fbaa78bbf88191be99390dac12807969bb21a))
+- **setup:** close the sibling-refresh loop in cross-repo scope ([e4c4cba](https://github.com/xyzxyz442/x442-skills/commit/e4c4cba008049f0fc9c7777106ac07f4d646bc48))
+- **test:** regenerate wired graph-hooks fixtures against the current skill ([f401a24](https://github.com/xyzxyz442/x442-skills/commit/f401a24612bc84397611c00725cab26e64e3396a))
+- **setup:** freshness-gate cross-repo greps and answer with call sites ([3a1a082](https://github.com/xyzxyz442/x442-skills/commit/3a1a082d56e80a158c3f17183beed3c60f0ac3b8))
+- **test:** regenerate the wired graph-hooks fixtures against the current skill ([e18cc11](https://github.com/xyzxyz442/x442-skills/commit/e18cc1175966188923772621b33828c659e3104b))
+- **setup:** teach the graph hooks about in-scope sibling repos ([2092d55](https://github.com/xyzxyz442/x442-skills/commit/2092d558565696116523b76a6849fe7114c81a79))
+- **setup:** repair the malformed cross-repo routing table template ([b0f4543](https://github.com/xyzxyz442/x442-skills/commit/b0f45431749320cafd3f9beeab6b1416e57eee5b))
+- **docs:** drop the stale CI claim from commitlint enforcement ([1bc2729](https://github.com/xyzxyz442/x442-skills/commit/1bc2729bdb2737063fe9a65572341520efcf3f11))
+- **setup:** mark the shipped commit-msg hook payload executable ([9d53e20](https://github.com/xyzxyz442/x442-skills/commit/9d53e203146ba03c74647aecc9c72798b77cbe9c))
 
 ### 📚 Documentation
 
-- **docs:** resync roadmap and drop stale AGENTS.md TODOs ([75d1264](https://github.com/xyzxyz442/x442-skills/commit/75d12644c675d03aa4e5be85152e76674ea030e6))
-- **docs:** record the first benchmark; contextualize gaps #1/#4/#5 ([a2d4736](https://github.com/xyzxyz442/x442-skills/commit/a2d4736fe1ea95d69e441d5951eecb670fb650d9))
-- **docs:** record the tooling workspace and skip state; close gaps #1 and #3 ([8684de9](https://github.com/xyzxyz442/x442-skills/commit/8684de9e8a150ab9acbaeae29bc47dc33d3a4e77))
-- **docs:** record this repo's own open harness gaps ([2fdce2f](https://github.com/xyzxyz442/x442-skills/commit/2fdce2f8f14eb3307a9b7f1553d1f10276e2d091))
-- **docs:** record the cross-repo and repair eval workspaces ([fd4058f](https://github.com/xyzxyz442/x442-skills/commit/fd4058f8ee1c1d0fcb5bdb3255d3bc0589465cb1))
-- **docs:** clarify the merged graph is not a cross-repo bridge ([213de14](https://github.com/xyzxyz442/x442-skills/commit/213de14425d3037c53c0275c537afcd27b47cfaf))
-- **docs:** mark the eval harness as built, not specced ([6342bc6](https://github.com/xyzxyz442/x442-skills/commit/6342bc60872bec526ca8d3023ead409a7523b6cc))
-- **test:** document how to run and grade an eval ([ad9fd58](https://github.com/xyzxyz442/x442-skills/commit/ad9fd58e97b2891af1b3c0ffbd8a3ab82e797dc8))
-- **docs:** document the sibling tier in the grep-steer ladder ([83b0595](https://github.com/xyzxyz442/x442-skills/commit/83b059586cdb55cf9fedb399f6e5c1d5b64df7b3))
-- **docs:** add a monorepo scenario for the subdir manifest layer ([fab568f](https://github.com/xyzxyz442/x442-skills/commit/fab568f1f690f7144a6892e0e93d9111befea5f2))
-- **docs:** add an orienting diagram to each graph-tool skill ([fa47424](https://github.com/xyzxyz442/x442-skills/commit/fa47424bfc5f6cb405c9a7706b07d619c8dc8682))
-- **docs:** illustrate cross-repo lookup with diagrams and scenarios ([0e57f64](https://github.com/xyzxyz442/x442-skills/commit/0e57f64beaccb309f9dd1e741906ceabc91463a8))
-- **docs:** rewrite the cross-repo section for the manifest cascade ([ce90139](https://github.com/xyzxyz442/x442-skills/commit/ce901393cc850cf29340614aa567e710c27adbf7))
-- **docs:** restore the missing v0.2.1 changelog entries ([9d6980f](https://github.com/xyzxyz442/x442-skills/commit/9d6980fc3d35d9434b401b3a9b383023e050ddcd))
+- **docs:** resync roadmap and drop stale AGENTS.md TODOs ([6d03008](https://github.com/xyzxyz442/x442-skills/commit/6d030081ddeeb25967cf498291826966fe27a634))
+- **docs:** record the first benchmark; contextualize gaps #1/#4/#5 ([ccb7151](https://github.com/xyzxyz442/x442-skills/commit/ccb7151a6698f5f12af8da9bd114483c73d8286c))
+- **docs:** record the tooling workspace and skip state; close gaps #1 and #3 ([07a4e76](https://github.com/xyzxyz442/x442-skills/commit/07a4e76ec1636e3bd53819f342a6545e82dc4433))
+- **docs:** record this repo's own open harness gaps ([b004420](https://github.com/xyzxyz442/x442-skills/commit/b004420de2f87308fe60d3346879ce4bc1425079))
+- **docs:** record the cross-repo and repair eval workspaces ([aea2284](https://github.com/xyzxyz442/x442-skills/commit/aea22847371b57b90f6aa53fd0f120f26ce16b5e))
+- **docs:** clarify the merged graph is not a cross-repo bridge ([4f822dc](https://github.com/xyzxyz442/x442-skills/commit/4f822dc5b006d01e462c7a83fbf5f55cb8cd8fe7))
+- **docs:** mark the eval harness as built, not specced ([405205f](https://github.com/xyzxyz442/x442-skills/commit/405205fb92391c5335c0a80850196c73d15559df))
+- **test:** document how to run and grade an eval ([b01e441](https://github.com/xyzxyz442/x442-skills/commit/b01e441b903909fc61c6adb4d9d14a18c31e4b44))
+- **docs:** document the sibling tier in the grep-steer ladder ([3954a89](https://github.com/xyzxyz442/x442-skills/commit/3954a89f2f1c84e6ce8b345ba2fc8e49b67efd7a))
+- **docs:** add a monorepo scenario for the subdir manifest layer ([6582d20](https://github.com/xyzxyz442/x442-skills/commit/6582d20deca88dcaed77aad0cc9ffa91d16c774e))
+- **docs:** add an orienting diagram to each graph-tool skill ([c287cd8](https://github.com/xyzxyz442/x442-skills/commit/c287cd82d0092f628b0fe169d1822429452e3463))
+- **docs:** illustrate cross-repo lookup with diagrams and scenarios ([4b6a6a9](https://github.com/xyzxyz442/x442-skills/commit/4b6a6a95f6f16654da25a3d671cf6e739a3163aa))
+- **docs:** rewrite the cross-repo section for the manifest cascade ([e509a10](https://github.com/xyzxyz442/x442-skills/commit/e509a10d0c03256f181b574249b769946211301e))
+- **docs:** restore the missing v0.2.1 changelog entries ([6f144dc](https://github.com/xyzxyz442/x442-skills/commit/6f144dc9284caf0514d116cbc565f42b2e2d8d4b))
 
 ### 💅 Styles
 
-- **style:** format grep-steer.sh with prettier-plugin-sh ([3f4e016](https://github.com/xyzxyz442/x442-skills/commit/3f4e0164f9c122d25b5452016583a1cc3950e323))
+- **style:** format grep-steer.sh with prettier-plugin-sh ([95ac742](https://github.com/xyzxyz442/x442-skills/commit/95ac742b6f736cc405cce431d455e97aaa7c0819))
 
 ### 🧼 Code Refactoring
 
-- **setup:** unify the verify-script contract across the four skills ([2495036](https://github.com/xyzxyz442/x442-skills/commit/2495036b7deacb02011f6fa411778ff394fb0c8a))
-- **setup:** emit only the resolver fields a consumer reads ([6fe6fb8](https://github.com/xyzxyz442/x442-skills/commit/6fe6fb8ce93601c0e5bb93246109cf500689c40c))
-- **config:** express the fixture exclusion as a glob, not a function ([451f060](https://github.com/xyzxyz442/x442-skills/commit/451f060a23efa0ab6e60c6a49e33d55debe6cd4a))
+- **setup:** unify the verify-script contract across the four skills ([688450d](https://github.com/xyzxyz442/x442-skills/commit/688450dbffdfe5e79e9711176acfd0fef5a6764b))
+- **setup:** emit only the resolver fields a consumer reads ([e8d78ca](https://github.com/xyzxyz442/x442-skills/commit/e8d78ca1dda18f277d2f7a1ce5c37bed6abbc81b))
+- **config:** express the fixture exclusion as a glob, not a function ([b6df853](https://github.com/xyzxyz442/x442-skills/commit/b6df853efe9f587e8ace0ad113eeaaa01db41a59))
 
 ### 🧪 Tests
 
-- **setup:** assert a cross-repo grep gets steered to the graph ([b710917](https://github.com/xyzxyz442/x442-skills/commit/b710917b1fe6deac134415483cac9c78983e4c25))
+- **setup:** assert a cross-repo grep gets steered to the graph ([e317cb3](https://github.com/xyzxyz442/x442-skills/commit/e317cb3b828b0ee719dc31c1862c2cc6281613fd))
 
 ### 🧹 Miscellaneous Chores
 
-- **config:** gitignore the .claude/handoff working folder ([1ee8c7c](https://github.com/xyzxyz442/x442-skills/commit/1ee8c7cb2c9adf9e8d6d88ad8d9dd1b08e9dc2c9))
-- **config:** keep prettier off the invalid-JSON repair fixture ([3481390](https://github.com/xyzxyz442/x442-skills/commit/34813905aae33307e6e9ca8ed4d3ac54a4c7006b))
-- **config:** narrow lint-staged to prettier on json/md/yml ([435a84f](https://github.com/xyzxyz442/x442-skills/commit/435a84fefa47f782350221e29954ddf0f633cc66))
-- **config:** exclude harness fixtures from lint-staged ([06b3d37](https://github.com/xyzxyz442/x442-skills/commit/06b3d37dba1cab3e86f4576360f6a18d000e53fb))
-- **config:** keep eval-harness source out of the ignore rules ([c5c53c4](https://github.com/xyzxyz442/x442-skills/commit/c5c53c4d15cc7b2d297ea8af5ff1731ccb7c7d77))
-- **setup:** drop seven dead pre-graph-hooks scripts ([ff40ffc](https://github.com/xyzxyz442/x442-skills/commit/ff40ffc09e8e08c44ddb5dc2faab8d17285c8a8e))
+- **config:** gitignore the .claude/handoff working folder ([217886a](https://github.com/xyzxyz442/x442-skills/commit/217886a2dc43e40bd7891a1615044f13084ec5d6))
+- **config:** keep prettier off the invalid-JSON repair fixture ([627a3b0](https://github.com/xyzxyz442/x442-skills/commit/627a3b088d687fddddcc45dd3f60e1cb5457fb45))
+- **config:** narrow lint-staged to prettier on json/md/yml ([7ec9448](https://github.com/xyzxyz442/x442-skills/commit/7ec9448f286a2ca62b3605994cbeb5d0a4cb0dd3))
+- **config:** exclude harness fixtures from lint-staged ([6938aed](https://github.com/xyzxyz442/x442-skills/commit/6938aed60ee01ae00b9c3b675a2bf745af645fcd))
+- **config:** keep eval-harness source out of the ignore rules ([7748884](https://github.com/xyzxyz442/x442-skills/commit/7748884012b11fff0a26f716c7177a1e74530b50))
+- **setup:** drop seven dead pre-graph-hooks scripts ([507c124](https://github.com/xyzxyz442/x442-skills/commit/507c12413b4e6b76398a8e701c9f27daa6ec8b15))
 
 ## [0.2.1](https://github.com/xyzxyz442/x442-skills/compare/v0.2.0...v0.2.1) (2026-07-13)
 
 ### 🐞 Bug Fixes
 
-- **config:** ensure body-max-line-length rule is set to always ([b35d29a](https://github.com/xyzxyz442/x442-skills/commit/b35d29a0fb4627004963e16ee7c7592a1d793b57))
+- **config:** ensure body-max-line-length rule is set to always ([8eaccb5](https://github.com/xyzxyz442/x442-skills/commit/8eaccb5375d1b32eb983aac40986d712dab97678))
 
 ### 🧹 Miscellaneous Chores
 
-- update dependencies for commitlint, prettier, and release-it ([1d3a1ac](https://github.com/xyzxyz442/x442-skills/commit/1d3a1acde9c0c16eff6752b52980c1b529615d0d))
+- update dependencies for commitlint, prettier, and release-it ([85d1a7a](https://github.com/xyzxyz442/x442-skills/commit/85d1a7aec47c8d81f0f229a0a48bffcfb108ed92))
 
 ## 0.2.0 (2026-07-13)
 
@@ -1084,13 +1084,13 @@
 - make graph-hooks installer and verifier tool-generic with primary-owner wiring ([2d256eb](https://github.com/xyzxyz442/x442-skills/commit/2d256ebf2ce878a35957042c6d6f32b51cccd6b9))
 - restructure skills and guidelines, consolidate Karpathy guidelines and update linking scripts ([7c80ac5](https://github.com/xyzxyz442/x442-skills/commit/7c80ac524b44f9ae03e6d258dc3e2cbcfa4b96fb))
 - **setup:** add commitlint scaffolding to initial-project skill ([658ef1c](https://github.com/xyzxyz442/x442-skills/commit/658ef1c3f0bd340b8517244cc79d42753bde12ea))
-- **setup:** add embed-provider resolver and setup-embeddings installer ([9ebad0c](https://github.com/xyzxyz442/x442-skills/commit/9ebad0c4739eed0b6f24b2f356195ae2757e2601))
+- **setup:** add embed-provider resolver and setup-embeddings installer ([c552103](https://github.com/xyzxyz442/x442-skills/commit/c5521032f18fa7641cc2754706a6b95d16eb5e36))
 - **setup:** add initial project files including configuration, instructions, and README ([eceaa8e](https://github.com/xyzxyz442/x442-skills/commit/eceaa8eca3d2da4542cb90df55fa0241eb65b414))
 - **setup:** add register-cross-repo-graph support skill ([1c955b0](https://github.com/xyzxyz442/x442-skills/commit/1c955b0061412e76110a0ff59e04a9071815edee))
 - **setup:** add repair-graph-hooks support skill ([dfccd9b](https://github.com/xyzxyz442/x442-skills/commit/dfccd9bc3e81ffa5c17dc596dee6fc65de5d5f29))
 - **setup:** add setup-project-tooling skill for project dev tooling ([499f4d4](https://github.com/xyzxyz442/x442-skills/commit/499f4d4d86f931bf122f4d37ff54498fe2906bd1))
-- **setup:** redesign register-cross-repo-graph around a manifest cascade ([bdd21b0](https://github.com/xyzxyz442/x442-skills/commit/bdd21b0e9938aa7fe25b5b6d57cb8af9388f4ebc))
-- **setup:** report the embedding tier in verify-graph-hooks ([fb3dc83](https://github.com/xyzxyz442/x442-skills/commit/fb3dc8352777536f9c14bbf8a3ccb25e7b0e56f2))
+- **setup:** redesign register-cross-repo-graph around a manifest cascade ([e201884](https://github.com/xyzxyz442/x442-skills/commit/e2018849a7f8c37d28285f61886f7ca403fc8995))
+- **setup:** report the embedding tier in verify-graph-hooks ([5a8b541](https://github.com/xyzxyz442/x442-skills/commit/5a8b541e36a1c0a943d0d8fd978a5afa04cd69dc))
 - **setup:** restructure setup-project-tooling into common base + per-language layers ([b71ef62](https://github.com/xyzxyz442/x442-skills/commit/b71ef62d38e906cbc9fc2c55cd1775e53d609b1e))
 - update AGENTS.md and README.md for Antigravity integration; add ANTIGRAVITY.md with specific instructions ([081ba66](https://github.com/xyzxyz442/x442-skills/commit/081ba66175b4878491ee66e83aec6e8196c8ceb5))
 - update AGENTS.md for clarity and add engineering README for software skills ([ccd09b5](https://github.com/xyzxyz442/x442-skills/commit/ccd09b5e110e985025f60e080e7ae08a10913823))
@@ -1098,22 +1098,22 @@
 
 ### 🐞 Bug Fixes
 
-- **config:** tag releases as v-prefixed and write CHANGELOG.md ([56a9541](https://github.com/xyzxyz442/x442-skills/commit/56a954136028351b3e8001ca91889540a35416bb))
+- **config:** tag releases as v-prefixed and write CHANGELOG.md ([75b43cc](https://github.com/xyzxyz442/x442-skills/commit/75b43cca518f1cb73f6d7129c6024bfd6840f808))
 - rename script references for clarity in README and link-claude-skills.sh ([12b9ff2](https://github.com/xyzxyz442/x442-skills/commit/12b9ff2ba8fc58a1c7b5b1ee836ef9f0377d210f))
 - **setup:** drop invalid graphify init from graph-hooks build hints ([c4d6a0c](https://github.com/xyzxyz442/x442-skills/commit/c4d6a0ce624050120f40b76d6942811fe69d469a))
-- **setup:** gate embed behind a configured provider in the refresh hooks ([f006727](https://github.com/xyzxyz442/x442-skills/commit/f0067273bf1f1502345400ecf0542addff51d472))
-- **setup:** root-anchor MANIFEST so manifest/ dirs are not ignored ([d8f9878](https://github.com/xyzxyz442/x442-skills/commit/d8f9878f76d3e065717ce2ab9e5b8cb8f03694d9))
+- **setup:** gate embed behind a configured provider in the refresh hooks ([021b40b](https://github.com/xyzxyz442/x442-skills/commit/021b40b707d94584e4cc8c92f56fc1c26fa92b13))
+- **setup:** root-anchor MANIFEST so manifest/ dirs are not ignored ([0ca9826](https://github.com/xyzxyz442/x442-skills/commit/0ca98266cd0c8a90d6cdb5081642f86e7f186b70))
 
 ### 📚 Documentation
 
 - add references section to README for external sources related to skills ([5668c6d](https://github.com/xyzxyz442/x442-skills/commit/5668c6d288aa05be4e2a05dfe609b9295849b10e))
 - adjust table formatting in engineering README for clarity ([1d17cff](https://github.com/xyzxyz442/x442-skills/commit/1d17cffc315f3a9312be7f854d775c99a349269b))
 - **docs:** add graph-tools runtime guide ([5cc3f46](https://github.com/xyzxyz442/x442-skills/commit/5cc3f461607dd31e2a9ab468393b3dec414b7fe1))
-- **docs:** document embeddings as an opt-in tier across the graph skills ([329e4c7](https://github.com/xyzxyz442/x442-skills/commit/329e4c7268244170a5a4ded020140450c60bbe15))
+- **docs:** document embeddings as an opt-in tier across the graph skills ([7e4e9d4](https://github.com/xyzxyz442/x442-skills/commit/7e4e9d487fc10172c929ec8e6af23cac28003365))
 - **docs:** refresh README and skill catalog for shipped skills ([4eab6f2](https://github.com/xyzxyz442/x442-skills/commit/4eab6f2bd465c47d81c58df33f342e524b13da42))
 - **docs:** register and cross-link the graph-hooks support skills ([9015047](https://github.com/xyzxyz442/x442-skills/commit/9015047bbad33e16f63d6c6a06f506a6962519bb))
 - **docs:** sync setup-project-tooling description in skill index ([1fec2cb](https://github.com/xyzxyz442/x442-skills/commit/1fec2cb88d5cdd90de08ef0b524c1c2d9db23574))
-- **docs:** sync the skill index and catalog with what ships ([09fb9b4](https://github.com/xyzxyz442/x442-skills/commit/09fb9b4dcdcdf7b7a1d423ecbe7666375d6fb024))
+- **docs:** sync the skill index and catalog with what ships ([8a3d1d1](https://github.com/xyzxyz442/x442-skills/commit/8a3d1d1d09cd8c96adc004882bc0a2877c387ad2))
 - enhance README for clarity on skill structure and installation instructions ([cd9a11b](https://github.com/xyzxyz442/x442-skills/commit/cd9a11b8896fdaffa7802c85ab75edd0fd3333a7))
 - rewrite setup-graph-hooks SKILL.md as tool-generic with cited contracts ([469d5f5](https://github.com/xyzxyz442/x442-skills/commit/469d5f557082c174613df6566fe7f5e057e04e2f))
 - **setup:** document cross-platform prerequisites for setup-graph-hooks ([4736aa2](https://github.com/xyzxyz442/x442-skills/commit/4736aa2476b231b99d010378c56c909500f4099c))
@@ -1128,11 +1128,11 @@
 
 - **ci:** remove commitlint workflow ([c51417a](https://github.com/xyzxyz442/x442-skills/commit/c51417a775823e4bcf0632deffaec6d35753967e))
 - **config:** format shell scripts and ignore .venv ([6c8ef8f](https://github.com/xyzxyz442/x442-skills/commit/6c8ef8ff112d0ddc1085032e9951b5c615d5f032))
-- **config:** point the CRG MCP server at local ollama embeddings ([2e6a3e7](https://github.com/xyzxyz442/x442-skills/commit/2e6a3e76e0a0a447a58fbe2adb4e930eafe6d90a))
-- **deps:** add prettier-plugin-sh for shell script formatting ([8fe4010](https://github.com/xyzxyz442/x442-skills/commit/8fe4010e92a4b405943e8663b5edf1022dd53f11))
+- **config:** point the CRG MCP server at local ollama embeddings ([a4f219d](https://github.com/xyzxyz442/x442-skills/commit/a4f219da2ab552dac1c73f0f3469200d15d0f465))
+- **deps:** add prettier-plugin-sh for shell script formatting ([699b8cf](https://github.com/xyzxyz442/x442-skills/commit/699b8cf0055bee10a0add301c8ed6cade245335d))
 - dogfood setup-graph-hooks in this repo ([00d0ba2](https://github.com/xyzxyz442/x442-skills/commit/00d0ba2197ab50a697fcf8cc9d59cb2b97622d9f))
 - dogfood tool-generic graph-hooks in this repo ([1846871](https://github.com/xyzxyz442/x442-skills/commit/18468713ba5c78c679616cef9677f3d39e4f1e18))
 - **setup:** adopt commitlint with husky hook and CI workflow ([740fdc0](https://github.com/xyzxyz442/x442-skills/commit/740fdc07cf947a8abcff30e22c2eb8da2384e97d))
-- **style:** apply prettier across the repo ([3cd980a](https://github.com/xyzxyz442/x442-skills/commit/3cd980a93368b270baed1a0e01fe0dff7e017fae))
+- **style:** apply prettier across the repo ([9cae3bc](https://github.com/xyzxyz442/x442-skills/commit/9cae3bc3f8937d0e2fc04a39bae18eebca9b4aad))
 - update .gitignore to include husky directory and remove commit-msg hook ([bc9ed1b](https://github.com/xyzxyz442/x442-skills/commit/bc9ed1bad5672682a8d72ffc2834638e643f2be7))
 - update package.json for version bump and script enhancements ([d672e2a](https://github.com/xyzxyz442/x442-skills/commit/d672e2aa71d3d84361249b1bbc4b9c68d3249933))
