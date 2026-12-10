@@ -25,6 +25,13 @@ if [ -f "$SELF_DIR/../handoff" ]; then
 else
   DIR="$SELF_DIR"
 fi
+# The board as the file system knows it. $DIR stays logical for every message and lock path; PDIR is
+# what an edited path is matched against after canon_path, so a doc named through a symlinked
+# directory (macOS /var against /private/var) or in another letter case still reads as that doc.
+# The external pwd, not the builtin: bash's `pwd -P` resolves symlinks but keeps every other
+# component as typed, while getcwd() returns the spelling on disk. Absolute, so PATH cannot swap it.
+phys_pwd() { /bin/pwd -P 2> /dev/null || pwd -P; }
+PDIR="$(cd "$DIR" && phys_pwd)"
 LOCKS="$DIR/.locks"
 KIND=""
 REPO=""
@@ -514,9 +521,17 @@ reap_expired() { # auto-reap: clear leases whose TTL has passed (self-heal crash
 }
 doc_section_dir() { # doc path -> the board dir whose .locks holds that doc's lease
   local d
-  d="$(cd "$(dirname "$1")" 2> /dev/null && pwd)"
+  # Found physically, returned under the logical $DIR the rest of the hook uses.
+  d="$(dirname "$(canon_path "$1")")"
   [ "$(basename "$d")" = archive ] && d="$(dirname "$d")"
-  case "$d" in "$DIR" | "$DIR"/*) ;; *) d="$(sec_dir)" ;; esac
+  case "$d" in
+    "$PDIR" | "$PDIR"/*) d="$DIR${d#"$PDIR"}" ;;
+    *)
+      d="$(cd "$(dirname "$1")" 2> /dev/null && pwd)"
+      [ "$(basename "$d")" = archive ] && d="$(dirname "$d")"
+      case "$d" in "$DIR" | "$DIR"/*) ;; *) d="$(sec_dir)" ;; esac
+      ;;
+  esac
   printf '%s' "$d"
 }
 touch_my_leases() { # auto-touch: extend every lease held by THIS session so active work never expires
@@ -553,13 +568,49 @@ touch_my_leases() { # auto-touch: extend every lease held by THIS session so act
   return 0
 }
 
+# The physical form of a path: a symlink to the file followed, the directory part through phys_pwd,
+# and, inside the board, the file name spelled as it is on disk. A case-insensitive file system opens
+# a doc under any spelling of its name, so the gate must see the one the lock is keyed on. Only an
+# entry that IS the same file (-ef) is taken, so a case-sensitive file system never folds a name.
+# The file itself may not exist yet (a new doc); when its directory does not either, the path comes
+# back as given and the call fails.
+canon_path() { # path -> physical path
+  local p="$1" t d e hit="" n=0
+  while [ -L "$p" ] && [ "$n" -lt 40 ]; do
+    t="$(readlink "$p")" || break
+    case "$t" in /*) p="$t" ;; *) p="$(dirname "$p")/$t" ;; esac
+    n=$((n + 1))
+  done
+  d="$(cd "$(dirname "$p")" 2> /dev/null && phys_pwd)" || {
+    printf '%s' "$1"
+    return 1
+  }
+  p="$d/$(basename "$p")"
+  case "$d" in
+    "$PDIR" | "$PDIR"/*)
+      if [ -e "$p" ]; then
+        for e in "$d"/*; do
+          [ "$e" = "$p" ] && hit="" && break
+          [ -z "$hit" ] && [ "$e" -ef "$p" ] && hit="$e"
+        done
+        [ -n "$hit" ] && p="$hit"
+      fi
+      ;;
+  esac
+  printf '%s' "$p"
+}
+
 # id of the handoff doc a path refers to, or empty if the path isn't a gated doc.
 doc_id_of() {
-  local p="$1" base d
-  # canonicalize the directory part so a ../ or symlinked path still matches $DIR
-  # (which is a realpath) — otherwise a doc referenced via `repo/../.agents/handoff/x.md`
-  # would slip past the gate. The file itself may not exist yet (a new doc); its dir does.
+  doc_id_under "$(canon_path "$1")" "$PDIR" && return 0
+  # The logical match the gate always made, kept so no path it refused before is now allowed:
+  # `repo/../.agents/handoff/x.md` still reads as x.md.
+  local d p="$1"
   d="$(cd "$(dirname "$p")" 2> /dev/null && pwd)" && p="$d/$(basename "$p")"
+  doc_id_under "$p" "$DIR"
+}
+doc_id_under() { # path board-root -> the id, INDEX, TRACKER-DRIFT, or fail
+  local p="$1" root="$2"
   # Handoff docs are exactly the files named <id>-handoff.md (whitelist — templates, README, and
   # config never match, so they need no blacklist). A grouped board adds a subfolder level
   # ($DIR/<group>/<id>-handoff.md) or a prefixed flat name ($DIR/<group>--<id>-handoff.md, already
@@ -568,19 +619,18 @@ doc_id_of() {
   # pretool handler can deny hand-edits of any generated index. The tracker-drift report (ADR 0014)
   # is generated the same way and gated for the same reason.
   case "$p" in
-    "$DIR"/INDEX.md | "$DIR"/INDEX-*.md | "$DIR"/*/INDEX.md)
+    "$root"/INDEX.md | "$root"/INDEX-*.md | "$root"/*/INDEX.md)
       printf 'INDEX'
       return 0
       ;;
-    "$DIR"/TRACKER-DRIFT.md | "$DIR"/TRACKER-DRIFT-*.md | "$DIR"/*/TRACKER-DRIFT.md)
+    "$root"/TRACKER-DRIFT.md | "$root"/TRACKER-DRIFT-*.md | "$root"/*/TRACKER-DRIFT.md)
       printf 'TRACKER-DRIFT'
       return 0
       ;;
-    "$DIR"/*-handoff.md | "$DIR"/archive/*-handoff.md | "$DIR"/*/*-handoff.md | "$DIR"/*/archive/*-handoff.md) ;;
+    "$root"/*-handoff.md | "$root"/archive/*-handoff.md | "$root"/*/*-handoff.md | "$root"/*/archive/*-handoff.md) ;;
     *) return 1 ;;
   esac
-  base="$(basename "$p" .md)"
-  printf '%s' "$base"
+  printf '%s' "$(basename "$p" .md)"
 }
 
 # Board conditions that do NOT self-heal. reap_expired (above, run first) already clears any lease

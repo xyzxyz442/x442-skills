@@ -206,6 +206,39 @@ printf 'raise SystemExit(0)\n' > "$XS_PLANT/re.py"
 chk "a re.py planted in TMPDIR cannot make the home-path filter lose its text" "~/notes.md" \
   "$(printf '%s/notes.md' "$HOME" | TMPDIR="$XS_PLANT" machine_refs_filter 2> /dev/null)"
 
+printf '\nthe edit gate knows a held doc by any path that reaches it\n'
+# The gate compared the payload path with the board directory as LOGICAL pwd, so the same doc named
+# through a symlinked directory (macOS /var against /private/var), through a symlink to the file, or
+# in another letter case on a case-insensitive file system passed for a session without the lease.
+XS_LINK="$XS_PLANT/board-link"
+ln -s "$XS" "$XS_LINK"
+xs_gate_via() { # hook-root session doc-path -> "allow", or the deny payload
+  local out
+  out="$(printf '{"session_id":"%s","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$2" "$3" \
+    | HANDOFF_GROUP=alpha bash "$1/scripts/hooks.sh" --kind pretool-edit --tool claude 2> /dev/null)"
+  case "$out" in *'"deny"'*) printf '%s' "$out" ;; *) echo allow ;; esac
+}
+chk_contains "a physical path is refused when the hook runs from a symlinked board path" \
+  "$(xs_gate_via "$XS_LINK" xs-other "$XS_B")" "CLAIMED by"
+chk_contains "a symlinked board path is refused when the hook runs from the physical one" \
+  "$(xs_gate_via "$XS" xs-other "$XS_LINK/beta/b-work-handoff.md")" "CLAIMED by"
+chk "its holder may still edit it through the symlinked path" "allow" \
+  "$(xs_gate_via "$XS" xs-sess "$XS_LINK/beta/b-work-handoff.md")"
+ln -s "$XS_B" "$XS_PLANT/alias.md"
+chk_contains "a symlink to the doc itself is refused" "$(xs_gate xs-other "$XS_PLANT/alias.md")" "CLAIMED by"
+chk "an ordinary file outside the board is still allowed" "allow" "$(xs_gate xs-other "$XS_PLANT/notes.md")"
+if [ "$XS/BETA/b-work-handoff.md" -ef "$XS_B" ]; then
+  chk_contains "a case-variant directory is refused on a case-insensitive file system" \
+    "$(xs_gate xs-other "$XS/BETA/b-work-handoff.md")" "CLAIMED by"
+  chk_contains "a case-variant file name is refused on a case-insensitive file system" \
+    "$(xs_gate xs-other "$XS/beta/b-work-HANDOFF.md")" "CLAIMED by"
+  chk "its holder may still edit it under a case-variant name" "allow" \
+    "$(xs_gate xs-sess "$XS/beta/B-WORK-handoff.md")"
+else
+  chk_contains "a case-sensitive file system does not fold a case-variant name onto the held doc" \
+    "$(xs_gate xs-other "$XS/beta/B-work-handoff.md")" "do not hold the lease on 'B-work-handoff'"
+fi
+
 printf '\nposttool-edit renews a lease held in the section the edited doc lives in\n'
 # The gate above lets a session edit a doc it claimed in another section, but posttool-edit renewed
 # only the leases in the SESSION's section, so that lease lapsed at its TTL mid-edit.
