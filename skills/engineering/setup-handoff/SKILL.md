@@ -142,10 +142,11 @@ wired Claude and Copilot
   IDE tools `write_to_file|replace_file_content|multi_replace_file_content`; the gate reads
   `toolCall.args.Path`, `TargetFile` or `AbsolutePath`, relative to the payload `cwd`, and refuses
   with a top-level `decision`. An edit whose path it cannot read is refused when the payload names
-  the board. The session is the payload `conversationId`. Antigravity exports the same id to the
-  agent's shell as `ANTIGRAVITY_CONVERSATION_ID`, and `handoff claim` records it when no
-  `HANDOFF_SESSION_ID` or Claude session id is set, so the gate holds the doc for that conversation
-  and blocks every other one. The stop nag continues the agent **once** per conversation with the
+  the board. The session is the payload `conversationId`. Antigravity also exports the
+  `conversationId` to the agent's shell as `ANTIGRAVITY_CONVERSATION_ID`. `handoff claim` records
+  it when no `HANDOFF_SESSION_ID` or Claude session id is set. The lease then belongs to that
+  conversation: the gate refuses an edit from every other conversation, and only the holder can
+  release it. This was checked with `agy -p` only, not in the IDE agent. The stop nag continues the agent **once** per conversation with the
   release reminder, then lets it stop: Antigravity's `continuationActive`, or a marker file in
   `$TMPDIR`, keeps it from looping. The nag fires for a lease whose claim recorded that
   `conversationId`.

@@ -34,12 +34,12 @@ cp "$HERE/../setup-handoff.sh" "$ASSETS/mirror-workflow.yml" "$SRC/lint/"
 # ONE session id per run, pinned here so the suite never inherits the developer's.
 #
 # Lease ownership is proven by `session_id()`, which falls back to the AMBIENT CLAUDE_SESSION_ID /
-# CLAUDE_CODE_SESSION_ID / ANTIGRAVITY_CONVERSATION_ID and is EMPTY when nothing exposes one. `lease_is_mine` answers no on an
-# empty session by design, so every ownership-gated command — `checkpoint`, `move`, the bundle
-# export pre-flight — behaves differently depending on whether the suite happens to be run from
-# inside an agent session. A developer machine exposes one and the assertions pass; CI exposes none
-# and they fail, which is exactly how the two review-gate assertions below came to fail on both
-# runners while passing everywhere they were written.
+# CLAUDE_CODE_SESSION_ID / ANTIGRAVITY_CONVERSATION_ID and is EMPTY when nothing exposes one.
+# `lease_is_mine` answers no on an empty session by design, so every ownership-gated command —
+# `checkpoint`, `move`, the bundle export pre-flight — behaves differently depending on whether
+# the suite happens to be run from inside an agent session. A developer machine exposes one and the
+# assertions pass; CI exposes none and they fail, which is exactly how the two review-gate
+# assertions below came to fail on both runners while passing everywhere they were written.
 #
 # Two blocks had already patched this per-case by exporting an explicit foreign session (see the
 # comments at cmd_export's claim-race and bundle pre-flight tests). Pinning the DEFAULT is the
@@ -2471,6 +2471,11 @@ hb "$AGC" new agc-pin --title "Explicit session wins" > /dev/null
   ./.agents/handoff/handoff claim agc-pin "pinned" > /dev/null 2>&1)
 chk "HANDOFF_SESSION_ID still wins over the Antigravity id" "agc-pinned" \
   "$(sed -n 's/^session=//p' "$AGC/.agents/handoff/.locks/agc-pin-handoff/owner" 2> /dev/null)"
+hb "$AGC" new agc-claude --title "Claude session wins" > /dev/null
+(cd "$AGC" && env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID=agc-claude-sess \
+  ANTIGRAVITY_CONVERSATION_ID=agc-conv-3 ./.agents/handoff/handoff claim agc-claude "claude" > /dev/null 2>&1)
+chk "a Claude session id still wins over the Antigravity id" "agc-claude-sess" \
+  "$(sed -n 's/^session=//p' "$AGC/.agents/handoff/.locks/agc-claude-handoff/owner" 2> /dev/null)"
 
 printf '\nignore-rule appends never glue onto an unterminated last line (review fix)\n'
 GL="$(mkboard)"

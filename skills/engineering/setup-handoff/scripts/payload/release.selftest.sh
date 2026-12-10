@@ -379,6 +379,13 @@ env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID ANTIGRA
 chk "a claim from agy's shell is nagged once at stop" "continue" \
   "$(ag_stop xs-agy | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
 chk "and the next stop in that conversation is let through" "" "$(ag_stop xs-agy)"
+# The same lease now binds the edit gate and release to that conversation, not just the nag.
+chk "the agy claimant's own edit is allowed" "allow" "$(ag_gate xs-agy write_file beta/b-agy-handoff.md)"
+chk_contains "another agy conversation's edit is refused" \
+  "$(ag_gate xs-agy-2 write_file beta/b-agy-handoff.md)" "CLAIMED by"
+chk_contains "another agy conversation cannot release it" \
+  "$(env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID ANTIGRAVITY_CONVERSATION_ID=xs-agy-2 \
+    HANDOFF_GROUP=beta "$XS/handoff" release b-agy --status open 2>&1)" "only its holder can release it"
 chk "the session start banner rides in injectSteps" "yes" \
   "$(printf '{"conversationId":"xs-sess","hookEventName":"SessionStart"}' \
     | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind sessionstart --tool antigravity 2> /dev/null \
