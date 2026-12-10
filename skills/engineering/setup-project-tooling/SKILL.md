@@ -177,7 +177,8 @@ scripts/husky.sh pre-commit "$@"
 is executable, `pre-commit` runs it before lint-staged, and a non-zero exit stops the commit. A
 missing file is skipped. A file that is not executable is skipped with a warning, because its gates
 would otherwise switch off without notice; `verify-project-tooling.sh` reports the same as a
-warning.
+warning. Repo-owned message gates go in `scripts/husky-commit-msg.local.sh` the same way: `commit-msg`
+runs it before commitlint, with the message file as `$1`.
 
 **Commit `.husky/`.** The hook files are repo state, not user state — identical for everyone —
 and tracking them is what makes a git worktree work. `core.hooksPath` lives in `.git/config`, which

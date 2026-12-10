@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# x442-payload-version: setup-project-tooling 20
+# x442-payload-version: setup-project-tooling 21
 # husky.sh — git-hook dispatcher for a repo wired by setup-project-tooling.
 #
 # The marker line above is this skill's payload stamp. setup-project-tooling has no single
@@ -28,7 +28,7 @@
 #
 # Usage: scripts/husky.sh <command> [args...]
 #   install      Point core.hooksPath at .husky/ and (re)generate the hook files
-#   commit-msg   Hook body: lint the commit message  (git passes the message file as $1)
+#   commit-msg   Hook body: run the repo's local message hook, then lint the message (git passes the file as $1)
 #   pre-commit   Hook body: run the staged-file checks (the repo's local hook, then lint-staged)
 #   -h, --help   Show usage information
 
@@ -38,13 +38,14 @@ set -euo pipefail
 # from the repo root, so a repo-relative path resolves.
 HOOKS="commit-msg pre-commit"
 SELF="scripts/husky.sh"
-# A repo's own pre-commit gates live here, not in this file, so a re-install never overwrites them.
+# A repo's own gates live here, not in this file, so a re-install never overwrites them.
 LOCAL_PRE_COMMIT="scripts/husky-pre-commit.local.sh"
+LOCAL_COMMIT_MSG="scripts/husky-commit-msg.local.sh"
 
 print_usage() {
   echo "Usage: $0 <command> [args...]"
   echo "  install      Point core.hooksPath at .husky/ and (re)generate the hook files"
-  echo "  commit-msg   Hook body: lint the commit message (git passes the message file as \$1)"
+  echo "  commit-msg   Hook body: run the repo's local message hook, then lint the message (git passes the file as \$1)"
   echo "  pre-commit   Hook body: run the staged-file checks (the repo's local hook, then lint-staged)"
   echo "  -h, --help   Show usage information"
 }
@@ -191,21 +192,29 @@ install_hooks() {
 }
 
 # section: hook bodies
+run_local() { # path [hook args...] -> run the repo's own hook for this stage, fail closed
+  # A missing file is the common case and says nothing; a file that exists but cannot run is a
+  # lost chmod, so it is named rather than skipped silently — otherwise every gate in it would
+  # switch off without notice.
+  local hook="$1"
+  shift
+  if [ -x "$hook" ]; then
+    echo "husky: $hook"
+    "./$hook" "$@" || fail "$hook failed (see above)."
+  elif [ -e "$hook" ]; then
+    echo "WARNING: $hook is not executable, so it was skipped — run: chmod +x $hook" >&2
+  fi
+}
+
 run_commit_msg() {
   [ "$#" -ge 1 ] || fail "commit-msg expects the commit message file (git passes it as \$1)."
+  run_local "$LOCAL_COMMIT_MSG" "$1"
   pm_exec commitlint --edit "$1"
 }
 
 run_pre_commit() {
-  # The repo's own gates run first and fail closed. A missing file is the common case and says
-  # nothing; a file that exists but cannot run is a lost chmod, so it is named rather than
-  # skipped silently — otherwise every gate in it would switch off without notice.
-  if [ -x "$LOCAL_PRE_COMMIT" ]; then
-    echo "husky: $LOCAL_PRE_COMMIT"
-    "./$LOCAL_PRE_COMMIT" "$@" || fail "$LOCAL_PRE_COMMIT failed (see above)."
-  elif [ -e "$LOCAL_PRE_COMMIT" ]; then
-    echo "WARNING: $LOCAL_PRE_COMMIT is not executable, so it was skipped — run: chmod +x $LOCAL_PRE_COMMIT" >&2
-  fi
+  # The repo's own gates run first and fail closed.
+  run_local "$LOCAL_PRE_COMMIT" "$@"
   run_step lint-staged --concurrent false
 }
 
