@@ -1,5 +1,76 @@
 # Changelog
 
+## [0.26.0](https://github.com/xyzxyz442/x442-skills/compare/v0.25.0...v0.26.0) (2026-12-13)
+
+### 🚀 Features
+
+- **feature:** activate antigravity hooks in setup-graph-hooks ([1d39787](https://github.com/xyzxyz442/x442-skills/commit/1d397875004984bf8296627f4ce5d4119847b59c))
+- **feature:** add a repo-owned commit-msg hook point to the husky dispatcher ([1db5f66](https://github.com/xyzxyz442/x442-skills/commit/1db5f663421ebbd8bef5a1e163aecd81d8af742a))
+- **feature:** add the check-skill emoji, link and destructive-command rules ([38d60cb](https://github.com/xyzxyz442/x442-skills/commit/38d60cb1c85c9a6b8c5ccf790a56dd2e6ead86f2))
+- **feature:** add the check-skill sentence-length and banned-word rules ([242015c](https://github.com/xyzxyz442/x442-skills/commit/242015c99a9376f9650d81d3e82e184286a31750))
+- **feature:** add the check-skill skill and its verifier ([23ef113](https://github.com/xyzxyz442/x442-skills/commit/23ef113133bde1d2e4e1a03ba14ff8e5ce14283f))
+- **feature:** add the check-skill tier 0 core with a two-way baseline ([887694f](https://github.com/xyzxyz442/x442-skills/commit/887694f69e5cfb42c135f463c0281039010ceefc))
+- **feature:** add the governance block splice and installer ([3efdb53](https://github.com/xyzxyz442/x442-skills/commit/3efdb537cbfb8464ebbc24ec3f55141330532759))
+- **feature:** add the initial-project governance payload ([7d6af17](https://github.com/xyzxyz442/x442-skills/commit/7d6af178cdba6b2d977abcf8ead15072bcf81e5a))
+- **feature:** install and verify antigravity in setup-handoff ([ff19d34](https://github.com/xyzxyz442/x442-skills/commit/ff19d346a51b6c7c82757b3c92ca49a7a3fb5714))
+- **feature:** install the governance block from initial-project ([af07e21](https://github.com/xyzxyz442/x442-skills/commit/af07e21251b2f2cc3bf6266b9dc5495c31803ea6))
+- **feature:** make the handoff hook speak antigravity ([093a0cb](https://github.com/xyzxyz442/x442-skills/commit/093a0cbe497ff87a74fc8c3030121af9ba509ec1))
+- **feature:** read and write the antigravity hook protocol in graph-hooks ([30a5334](https://github.com/xyzxyz442/x442-skills/commit/30a5334c8278b023a9ffce05078a82e69f7bd0f5))
+- **feature:** warn that gemini cli is legacy ([a6820f3](https://github.com/xyzxyz442/x442-skills/commit/a6820f3aebf0cd7b8e1cd8e4e35f27cab7fe8205))
+- **feature:** wire antigravity in the handoff hook config ([aa7d2ed](https://github.com/xyzxyz442/x442-skills/commit/aa7d2ed265faee8cfbeb242591d84b617194684c))
+
+### 🐞 Bug Fixes
+
+- **bug:** close two antigravity edit-gate fail-opens ([c0fa187](https://github.com/xyzxyz442/x442-skills/commit/c0fa18719933e6d057672a837551f28fd7e90dc9))
+- **bug:** compare post-commit paths physically in the graph verifier ([89ea55c](https://github.com/xyzxyz442/x442-skills/commit/89ea55ca01fb3ab40eb8a5f105748a6328c3a485))
+- **bug:** give each tracker selftest board its own root commit ([289a032](https://github.com/xyzxyz442/x442-skills/commit/289a032107575a49634a7f25f7d19be7a60a9568))
+- **bug:** harden the governance installer, splice and verifier ([2cd2301](https://github.com/xyzxyz442/x442-skills/commit/2cd23014f446d0e6256c55d545f9a6b7b3735074))
+- **bug:** keep sibling blocks and fences when replacing the old section ([a59bbd1](https://github.com/xyzxyz442/x442-skills/commit/a59bbd14da702f3163c6821361bd8f590d0bfe19))
+- **bug:** make the copilot edit gate match copilot's own tool names ([c902cd3](https://github.com/xyzxyz442/x442-skills/commit/c902cd36bc3c28951a5968a03ba6920934c9342c))
+- **bug:** make the gemini edit gate match gemini's own tool names ([6b4b28d](https://github.com/xyzxyz442/x442-skills/commit/6b4b28d6ea4e76442c4a6f731baabdd9fd75336b))
+- **bug:** match the handoff edit gate on the physical path of a doc ([bb4a33e](https://github.com/xyzxyz442/x442-skills/commit/bb4a33e9187d6859fc6ebe3d1f16b60077be2377))
+- **bug:** move a renamed file's baseline with the rename ([5ccc0d6](https://github.com/xyzxyz442/x442-skills/commit/5ccc0d6dee5f716dc00fda5130bb70a8c550b25f))
+- **bug:** print the update command, flag accepted rises and moved files in check-skill ([2518ff2](https://github.com/xyzxyz442/x442-skills/commit/2518ff2c76b6ebb3b8a5001bf198cb3096e611c9))
+- **bug:** raise the secret guard hook timeout to 30 s ([5cc69b9](https://github.com/xyzxyz442/x442-skills/commit/5cc69b948db9f0a3033c63703180d5fd632a5f4e))
+- **bug:** record the antigravity conversation id when a claim runs in agy's shell ([114a14b](https://github.com/xyzxyz442/x442-skills/commit/114a14b0ec04a0926b5b8064845730f67ef7c6cd))
+- **bug:** refuse a repo-relative board path in the antigravity fail-safe ([73ec603](https://github.com/xyzxyz442/x442-skills/commit/73ec603f54dd0262e92a6b3a53cc3d37e6686ce3)), references [#12](https://github.com/xyzxyz442/x442-skills/issues/12)
+- **bug:** resolve the six deferred antigravity review findings ([119cb7c](https://github.com/xyzxyz442/x442-skills/commit/119cb7c79163b9b712e6b0beb806afe9d3644911))
+- **bug:** set the check-skill prefix before the first baseline ([eb624f0](https://github.com/xyzxyz442/x442-skills/commit/eb624f0a4df6f86f9020958ad7d75b8c015b6843))
+
+### 📚 Documentation
+
+- **docs:** add the antigravity tool and gemini legacy design ([ada4504](https://github.com/xyzxyz442/x442-skills/commit/ada45044723cc98e38a4370e9cc2a3555abd2fd8))
+- **docs:** add the antigravity tool implementation plan ([29a68d9](https://github.com/xyzxyz442/x442-skills/commit/29a68d92bfd46c9bba3bebc6111bb11aba80e2e8))
+- **docs:** add the governance block and check-skill implementation plan ([0d63a35](https://github.com/xyzxyz442/x442-skills/commit/0d63a35eb70a790e4dc4612c228554945df6e338))
+- **docs:** add the governance block and check-skill tier 0 design ([3c882f3](https://github.com/xyzxyz442/x442-skills/commit/3c882f33269a7e64c7425adbe88f68cbdd3fbcb0))
+- **docs:** add the sdlc skills comparison research ([2d765f7](https://github.com/xyzxyz442/x442-skills/commit/2d765f74f0566893a9311ab5732974303d7c16b7))
+- **docs:** count twelve engineering skills and list check-skill and its workspace ([2033de2](https://github.com/xyzxyz442/x442-skills/commit/2033de2a9b7884987eb9f50c942102e9f935af47))
+- **docs:** install the governance block here and record the ratchet decision ([892ff39](https://github.com/xyzxyz442/x442-skills/commit/892ff3943392037beccc18bab4fda64dc80617d6))
+- **docs:** point the changelog commit links at the rewritten history ([2196e43](https://github.com/xyzxyz442/x442-skills/commit/2196e43166a7fe54dc2f2e179167ef5f50b808b9))
+- **docs:** preview the old-section replacement with both flags ([8718102](https://github.com/xyzxyz442/x442-skills/commit/8718102132e236d7b2c019b0b5176c874b018269))
+- **docs:** record antigravity as the supported third tool ([af3ddce](https://github.com/xyzxyz442/x442-skills/commit/af3ddcea3454be848ee1939849aed560e34e878e))
+- **docs:** rewrite the governance payload text and ship the upstream licence ([7454a8c](https://github.com/xyzxyz442/x442-skills/commit/7454a8c8fc364be3d70453a728be87b07dc0fa26))
+- **docs:** state what the antigravity stop nag and probe did not reach ([ebc8396](https://github.com/xyzxyz442/x442-skills/commit/ebc83965bcc4ab072d9a6dc5a60247cb01324894))
+
+### 🧪 Tests
+
+- **test:** add the check-skill harness workspace ([f774a8a](https://github.com/xyzxyz442/x442-skills/commit/f774a8a6180d39518bb616dac7c66218d921ed3d))
+- **test:** grade the governance block in the initial-project and blocks harnesses ([fb0c26e](https://github.com/xyzxyz442/x442-skills/commit/fb0c26e224a00a07bdd3da213a68bd1282585ddb))
+- **test:** move the unknown-key allow check out of a command substitution ([8fb13c1](https://github.com/xyzxyz442/x442-skills/commit/8fb13c117dc4803ec79db51af709d99681d19ccf))
+- **test:** pin the agy lease owner in the gate, release and session order ([29dc353](https://github.com/xyzxyz442/x442-skills/commit/29dc3539f0a06fcb145a4af5a23d7f4a7ae748b5)), references [#14](https://github.com/xyzxyz442/x442-skills/issues/14)
+- **test:** refresh the scaffolded tooling fixtures to setup-project-tooling 21 ([4e68c5b](https://github.com/xyzxyz442/x442-skills/commit/4e68c5b76cbdb7a5483d795b6ed9e6a7284441d9))
+- **test:** send a cwd outside the board in the unknown-key allow case ([9ea9d0b](https://github.com/xyzxyz442/x442-skills/commit/9ea9d0b3801d25949530fe23fe77576e34c0c6ba))
+
+### 🔁 CI/CD
+
+- **ci:** check machine paths and commit messages, and keep the denylist out of the repo ([65cfe1e](https://github.com/xyzxyz442/x442-skills/commit/65cfe1e1bd082c159584015465af83a8486996d0))
+- **ci:** run check-skill at pre-commit and in ci ([b7b3976](https://github.com/xyzxyz442/x442-skills/commit/b7b397686eea328320f261c95cbcf1453d0eaa19))
+- **ci:** run the hook config python selftests ([346f91e](https://github.com/xyzxyz442/x442-skills/commit/346f91e77d1d737686c41e45ba0c991f798163da))
+
+### 🧹 Miscellaneous Chores
+
+- **build:** lift the graph-hooks payload to 11 ([2701dbb](https://github.com/xyzxyz442/x442-skills/commit/2701dbbdffc1ceb21aefbb710e0d2fbd7d1b4af7))
+
 ## [0.25.0](https://github.com/xyzxyz442/x442-skills/compare/v0.24.0...v0.25.0) (2026-12-07)
 
 ### 🚀 Features
