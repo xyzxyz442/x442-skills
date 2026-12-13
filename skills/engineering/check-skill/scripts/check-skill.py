@@ -20,7 +20,7 @@ import subprocess
 import sys
 import urllib.parse
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 CONFIG_NAME = ".check-skill.json"
 DESCRIPTION_HARD_CAP = 1536
@@ -951,7 +951,9 @@ def diff_entries(root: str, args: List[str]) -> List[Tuple[str, str, Optional[st
     return entries
 
 
-RENAME_NOTE = "note: a rename or delete can break links in other files — re-checked the links in every file"
+RENAME_NOTE = "note: a rename or delete can break links in other files — %s"
+RECHECKED = "re-checked the links in every file"
+RUN_ALL = "run --all before you push"  # --update-baseline does not re-check them
 LINK_RULES = ("L1", "L2", "L3")
 
 
@@ -1105,11 +1107,13 @@ CHANGED_MARK = " (changed line)"
 
 
 def changed_lines(
-    root: str, mode: str, rev_range: Optional[Tuple[str, str]], path: str
-) -> set:
-    """The line numbers of PATH that the diff of MODE added or changed, from `git diff -U0`.
+    root: str, mode: str, rev_range: Optional[Tuple[str, str]]
+) -> Dict[str, Set[int]]:
+    """Map each path in the diff of MODE to the line numbers it added or changed.
 
-    The base is HEAD for `all` and `staged`, and A for `range` A..B.
+    The base is HEAD for `all` and `staged`, and A for `range` A..B. One `git diff -M` over the
+    whole diff, with no pathspec, so a rename pairs the old path with the new one. A `+++` line
+    is a path only in a file header, before the first hunk; inside a hunk it is content.
     """
     if mode == "staged":
         spec = ["--cached"]
@@ -1119,16 +1123,31 @@ def changed_lines(
     else:
         spec = ["HEAD"]
     data = run_git(
-        root, ["diff", "-U0", "--no-color", "--no-ext-diff"] + spec + ["--", path]
+        root,
+        ["-c", "core.quotePath=false", "diff", "-U0", "-M", "--no-color"]
+        + ["--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"]
+        + spec,
     )
-    lines: set = set()
+    changed: Dict[str, Set[int]] = {}
+    lines: Optional[Set[int]] = None
+    in_header = False
     for text in decode(data or b"").splitlines():
-        match = HUNK_RE.match(text)
-        if match:
-            start = int(match.group(1))
-            length = int(match.group(2)) if match.group(2) is not None else 1
-            lines.update(range(start, start + length))
-    return lines
+        if text.startswith("diff --git "):
+            in_header, lines = True, None
+        elif in_header and text.startswith("+++ "):
+            target = text[4:]
+            # /dev/null for a delete; a quoted path is left unmarked.
+            if target.startswith("b/"):
+                lines = changed.setdefault(target[2:], set())
+        else:
+            match = HUNK_RE.match(text)
+            if match:
+                in_header = False
+                if lines is not None:
+                    start = int(match.group(1))
+                    length = int(match.group(2)) if match.group(2) is not None else 1
+                    lines.update(range(start, start + length))
+    return changed
 
 
 def print_text(
@@ -1136,7 +1155,7 @@ def print_text(
     all_findings: bool,
     stale: List[Dict[str, str]],
     command: str,
-    changed: Callable[[str], set],
+    changed: Dict[str, Set[int]],
 ) -> None:
     stale_new = {entry["new"] for entry in stale}
     failing_files = len(stale_new - {r.path for r in results if r.failing})
@@ -1151,7 +1170,9 @@ def print_text(
         for rule_id, rr in result.rules.items():
             failing = rr.status != "ok"
             if failing or (all_findings and rr.findings):
-                marked = changed(result.path) if rr.status == "rose" else set()
+                marked = (
+                    changed.get(result.path, set()) if rr.status == "rose" else set()
+                )
                 for line_no, message in rr.findings:
                     mark = CHANGED_MARK if line_no in marked else ""
                     print(
@@ -1375,15 +1396,18 @@ def run(args: argparse.Namespace) -> int:
 
     items = build_items(root, mode, rev_range, config)
     command = update_command(root, mode)
+    moved = mode != "all" and moves_a_file(items, config)
 
     if args.update_baseline:
+        if moved:
+            print(RENAME_NOTE % RUN_ALL, file=sys.stderr)
         results = evaluate(items, view, config)
         total = update_baseline(root, mode, items, results, config)
         print("check-skill: wrote %s, %d files with findings" % (CONFIG_NAME, total))
         return 0
 
-    if mode != "all" and moves_a_file(items, config):
-        print(RENAME_NOTE, file=sys.stderr)
+    if moved:
+        print(RENAME_NOTE % RECHECKED, file=sys.stderr)
         items = items + link_items(items, view, config)
     results = evaluate(items, view, config)
 
@@ -1391,13 +1415,9 @@ def run(args: argparse.Namespace) -> int:
     if args.json:
         print_json(results, stale)
     else:
-        print_text(
-            results,
-            args.all_findings,
-            stale,
-            command,
-            lambda path: changed_lines(root, mode, rev_range, path),
-        )
+        rose = any(rr.status == "rose" for r in results for rr in r.rules.values())
+        changed = changed_lines(root, mode, rev_range) if rose else {}
+        print_text(results, args.all_findings, stale, command, changed)
     return 1 if stale or any(r.failing for r in results) else 0
 
 

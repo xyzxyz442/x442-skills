@@ -748,6 +748,11 @@ msg="$(out "$R" --staged)"
 got=no
 case "$msg" in *"$NOTE_TEXT"*'re-checked the links in every file'*) got=yes ;; esac
 chk "a staged rename prints the note and exits 0" "rc=0 note=yes" "rc=$(rc "$R" --staged) note=$got"
+# --update-baseline does not re-check the links, so its note sends the reader to --all.
+msg="$(out "$R" --staged --update-baseline)"
+got=no
+case "$msg" in *"$NOTE_TEXT"*'run --all before you push'*) got=yes ;; esac
+chk "a staged rename with --update-baseline prints the --all note" yes "$got"
 
 R="$SCRATCH/a2-delete"
 new_repo "$R"
@@ -842,6 +847,33 @@ chk "--range marks the finding on the changed line" "yes no" \
   "$(has "$msg" "$NOTES:5 W1 sentence of 28 words (limit 25) $MARK") $(has "$msg" "$NOTES:3 W1 sentence of 27 words (limit 25) $MARK")"
 msg="$(out "$R" --all-findings)"
 chk "a rule that did not rise is not marked" no "$(has "$msg" "$MARK")"
+
+# A staged rename with one added sentence: the diff pairs the old path with the new one, so only
+# the added line is marked, not every line of a file that would otherwise look new.
+R="$SCRATCH/mark-rename"
+new_repo "$R"
+printf '%s.\n\n%s.\n' "$(ws 26)" "$(ws 27)" | note "$R"
+write_config "$R" '{"skills/moved/notes.md": {"W1": 2}}'
+g "$R" add -A
+g "$R" commit -q -m two
+mkdir -p "$R/skills/moved"
+g "$R" mv "$NOTES" skills/moved/notes.md
+printf '%s.\n\n%s.\n\n%s.\n' "$(ws 26)" "$(ws 27)" "$(ws 28)" > "$R/skills/moved/notes.md"
+g "$R" add -A
+msg="$(out "$R" --staged)"
+chk "after a staged rename only the changed line is marked" "yes no" \
+  "$(has "$msg" "skills/moved/notes.md:5 W1 sentence of 28 words (limit 25) $MARK") $(has "$msg" "skills/moved/notes.md:1 W1 sentence of 26 words (limit 25) $MARK")"
+
+# An added line "++ b/one" shows as "+++ b/one" in the diff, the shape of a file header. Inside a hunk it is content, not
+# a file header, so a later hunk of the same file is still marked.
+R="$SCRATCH/mark-plusplus"
+new_repo "$R"
+printf 'one\n\ntwo\n\nthree\n' | note "$R"
+g "$R" add -A
+g "$R" commit -q -m short
+printf '++ b/one\n\ntwo\n\nthree\n\n%s.\n' "$(ws 26)" | note "$R"
+chk "a content line that starts with ++ does not end the marks" yes \
+  "$(has "$(out "$R")" "$NOTES:7 W1 sentence of 26 words (limit 25) $MARK")"
 
 echo "== the root (B1)"
 
