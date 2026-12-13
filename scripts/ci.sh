@@ -43,11 +43,17 @@ job_check_skill() { step "check-skill --all" . python3 -I skills/engineering/che
 
 # The payload-version half compares a range. CI_BASE names its base: the workflow passes the
 # commit before the push; locally it defaults to the merge-base with origin/main, which is the
-# branch's own commits (or, on main, the commits not yet pushed).
+# branch's own commits (or, on main, the commits not yet pushed). That merge-base is the default
+# base. A CI_BASE that names no commit in this clone gets the default base instead.
 job_fixtures() {
   step "fixture boards match the payload" . bash scripts/sync-fixture-boards.sh --check || return 1
   local base="${CI_BASE:-}"
   case "$base" in *[!0]*) ;; *) base="" ;; esac # empty, or the all-zero sha of a new ref
+  # A force-push leaves the commit before the push out of the fetched history.
+  if [ -n "$base" ] && ! git -C "$ROOT" cat-file -e "$base^{commit}" 2> /dev/null; then
+    echo "--- CI_BASE ${base:0:12} is not in this clone (force-push?) — using the default base"
+    base=""
+  fi
   [ -n "$base" ] || base="$(git -C "$ROOT" merge-base HEAD origin/main 2> /dev/null || true)"
   if [ -z "$base" ] || [ "$base" = "$(git -C "$ROOT" rev-parse HEAD)" ]; then
     echo "--- payload edits carry their version bump: no range to compare — skipped"
@@ -69,6 +75,7 @@ job_installer() {
   step "verify-graph-hooks.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash verify-graph-hooks.selftest.sh || rc=1
   step "check-skill.selftest.sh" skills/engineering/check-skill/scripts /bin/bash check-skill.selftest.sh || rc=1
   step "install-governance.selftest.sh" skills/engineering/initial-project/scripts /bin/bash install-governance.selftest.sh || rc=1
+  step "ci.selftest.sh" . /bin/bash scripts/ci.selftest.sh || rc=1
   step "render.py --selftest" skills/engineering/setup-graph-hooks/scripts/config python3 -I render.py --selftest || rc=1
   step "merge.py --selftest" skills/engineering/setup-graph-hooks/scripts/config python3 -I merge.py --selftest || rc=1
   step "emit.py --selftest" skills/engineering/setup-graph-hooks/scripts/graph-hooks/core python3 -I emit.py --selftest || rc=1
