@@ -309,7 +309,8 @@ def replace_managed(groups: list, ours: list) -> list:
 # Which events each tool wires, and whether a matcher/deny applies.
 # (event_name, kind, matcher_or_None). Primary adds the PreToolUse deny + Stop nag.
 # The soft list also carries pretool-shell, the approve advice (ADR 0031): it only ever asks, so
-# every wired claude and copilot config gets it. Gemini has no "ask" decision, so it gets none.
+# every wired claude and copilot config gets it. Gemini documents no "ask" decision (its code has
+# an undocumented one), so it gets none.
 EDIT_MATCHER = "Edit|Write|MultiEdit"
 # Copilot tests a camelCase event's matcher against the whole runtime tool name, case-sensitively,
 # so the Claude names never fire there. Its file tools are edit and create, apply_patch for the models
@@ -691,7 +692,7 @@ def _selftest() -> int:
                     ), f"{label}: banner lacks {needle}"
 
     # The approve advice (ADR 0031) is soft: every wired claude and copilot config gets it, primary
-    # or not. Gemini has no "ask" decision, so it never does.
+    # or not. Gemini documents no "ask" decision, so it never does.
     shell_claude = ("PreToolUse", "pretool-shell", "Bash")
     assert shell_claude in events_for(
         "claude", False

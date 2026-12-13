@@ -84,9 +84,11 @@ finds a `.gemini/` folder, and the verifier reports `gemini.legacy` when gemini 
 re-run with `--tools antigravity` in place of `gemini`; remove the Gemini wiring when you are ready.
 
 **The approve advice (`pretool-shell`) is wired on Claude Code, Copilot and Antigravity.** It
-answers "ask" on the shell tool (`Bash` / `bash` / `run_command`). Gemini CLI's `BeforeTool`
-has no "ask" decision, only allow or deny, so Gemini gets no shell hook; there the key touch is the
-only prompt. Where nobody can answer a prompt (`claude -p` with no permission host, the Copilot
+answers "ask" on the shell tool (`Bash` / `bash` / `run_command`). The Gemini CLI
+[hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md)
+documents only allow and deny for `BeforeTool`, so Gemini gets no shell hook. There the key touch
+is the only prompt. The Gemini code (0.72 and later) also accepts an undocumented "ask". Its
+behavior with nobody to answer is unknown, so the setup does not use it. Where nobody can answer a prompt (`claude -p` with no permission host, the Copilot
 cloud agent, Copilot autopilot), the tool turns "ask" into a deny, and the agent reads the reason.
 
 **Context after compaction is restored on Claude Code only** (ADR 0012). Claude Code re-runs
