@@ -746,7 +746,7 @@ mkdir -p "$R/skills/moved"
 g "$R" mv skills/demo skills/moved/demo
 msg="$(out "$R" --staged)"
 got=no
-case "$msg" in *"$NOTE_TEXT"*'run --all before you push'*) got=yes ;; esac
+case "$msg" in *"$NOTE_TEXT"*'re-checked the links in every file'*) got=yes ;; esac
 chk "a staged rename prints the note and exits 0" "rc=0 note=yes" "rc=$(rc "$R" --staged) note=$got"
 
 R="$SCRATCH/a2-delete"
@@ -774,6 +774,47 @@ msg="$(out "$R" --staged)"
 got=no
 case "$msg" in *"$NOTE_TEXT"*) got=yes ;; esac
 chk "a plain edit prints no note" no "$got"
+
+# A rename or delete re-checks the links (L1-L3) of every in-scope file, not only the staged ones.
+# GUIDE links to the demo skill and holds one long sentence, which its baseline allows.
+GUIDE=skills/other/guide.md
+mk_linked_repo() { # DIR : a committed repo where GUIDE links to skills/demo/SKILL.md
+  new_repo "$1"
+  mkdir -p "$1/skills/other"
+  printf '[demo](../demo/SKILL.md)\n\n%s.\n' "$(ws 26)" > "$1/$GUIDE"
+  write_config "$1" '{"skills/other/guide.md": {"W1": 1}}'
+  g "$1" add -A
+  g "$1" commit -q -m guide
+}
+
+R="$SCRATCH/a2-cross-rename"
+mk_linked_repo "$R"
+mkdir -p "$R/skills/moved"
+g "$R" mv skills/demo skills/moved/demo
+chk "a staged rename fails on a link it broke in an unstaged file" "rc=1 L1=rose" \
+  "rc=$(rc "$R" --staged) L1=$(jstat "$R" "$GUIDE" L1 --staged)"
+chk "a link-only re-check does not report a rule it did not run as fell" none \
+  "$(jstat "$R" "$GUIDE" W1 --staged)"
+rc "$R" --staged --update-baseline > /dev/null
+chk "staged update-baseline leaves the re-checked file's entry alone" '{"W1": 1}' "$(
+  python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["baseline"]["skills/other/guide.md"]))' \
+    "$R/.check-skill.json"
+)"
+
+R="$SCRATCH/a2-cross-range"
+mk_linked_repo "$R"
+g "$R" rm -q skills/demo/SKILL.md
+g "$R" commit -q -m del
+chk "a ranged delete fails on a link it broke in a file the range did not change" 1 \
+  "$(rc "$R" --range HEAD~1..HEAD)"
+
+R="$SCRATCH/a2-cross-intact"
+mk_linked_repo "$R"
+mk_skill "$R" spare x442-spare "Use when testing" 3
+g "$R" add -A
+g "$R" commit -q -m spare
+g "$R" rm -q skills/spare/SKILL.md
+chk "a delete that breaks no link passes" 0 "$(rc "$R" --staged)"
 
 echo "== the root (B1)"
 

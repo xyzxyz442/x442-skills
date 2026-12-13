@@ -797,9 +797,13 @@ def is_allowed(ctx: FileCtx, rule_id: str, line_no: int) -> bool:
     )
 
 
-def run_rules(ctx: FileCtx) -> Dict[str, List[Finding]]:
+def run_rules(
+    ctx: FileCtx, only: Optional[Tuple[str, ...]] = None
+) -> Dict[str, List[Finding]]:
     results: Dict[str, List[Finding]] = {}
     for rule_id, rule in RULES.items():
+        if only is not None and rule_id not in only:
+            continue
         found = sorted(f for f in rule(ctx) if not is_allowed(ctx, rule_id, f[0]))
         if found:
             results[rule_id] = found
@@ -903,6 +907,9 @@ class Item:
     base_path: str  # where the baseline entry is looked up; the old path of a rename
     check: bool  # False for a deleted path: zero findings
     renamed_from: Optional[str] = None  # the old path of a staged or ranged rename
+    rules: Optional[Tuple[str, ...]] = (
+        None  # run only these rules; None runs every rule
+    )
 
 
 def split_z(data: Optional[bytes]) -> List[str]:
@@ -944,7 +951,8 @@ def diff_entries(root: str, args: List[str]) -> List[Tuple[str, str, Optional[st
     return entries
 
 
-RENAME_NOTE = "note: a rename or delete can break links in other files — run --all before you push"
+RENAME_NOTE = "note: a rename or delete can break links in other files — re-checked the links in every file"
+LINK_RULES = ("L1", "L2", "L3")
 
 
 def moves_a_file(items: List[Item], config: dict) -> bool:
@@ -955,6 +963,16 @@ def moves_a_file(items: List[Item], config: dict) -> bool:
         if not item.check and in_scope(item.path, config):
             return True
     return False
+
+
+def link_items(items: List[Item], view: RepoView, config: dict) -> List[Item]:
+    """Every other in-scope file in the view, to re-check its links (L1-L3) after a move."""
+    taken = {item.path for item in items}
+    return [
+        Item(path, path, True, rules=LINK_RULES)
+        for path in view.files()
+        if path not in taken and in_scope(path, config)
+    ]
 
 
 def build_items(
@@ -1027,11 +1045,14 @@ def evaluate(items: List[Item], view: RepoView, config: dict) -> List[FileResult
         if item.check:
             text = view.read(item.path)
             if text is not None:
-                found = run_rules(make_ctx(item.path, text, config, view))
+                found = run_rules(make_ctx(item.path, text, config, view), item.rules)
         base = baseline.get(item.base_path)
         if base is None:
             # A rename whose baseline entry already moved to the new path.
             base = baseline.get(item.path, {}) if item.renamed_from else {}
+        if item.rules is not None:
+            # A rule this item did not run cannot have risen or fallen.
+            base = {k: v for k, v in base.items() if k in item.rules}
         rules: Dict[str, RuleResult] = {}
         for rule_id in sorted(set(found) | set(base), key=rule_order):
             count = len(found.get(rule_id, []))
@@ -1317,15 +1338,18 @@ def run(args: argparse.Namespace) -> int:
         config = parse_config(config_text)
 
     items = build_items(root, mode, rev_range, config)
-    if mode != "all" and moves_a_file(items, config):
-        print(RENAME_NOTE, file=sys.stderr)
-    results = evaluate(items, view, config)
     command = update_command(root, mode)
 
     if args.update_baseline:
+        results = evaluate(items, view, config)
         total = update_baseline(root, mode, items, results, config)
         print("check-skill: wrote %s, %d files with findings" % (CONFIG_NAME, total))
         return 0
+
+    if mode != "all" and moves_a_file(items, config):
+        print(RENAME_NOTE, file=sys.stderr)
+        items = items + link_items(items, view, config)
+    results = evaluate(items, view, config)
 
     stale = stale_renames(items, config)
     if args.json:

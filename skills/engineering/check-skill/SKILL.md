@@ -61,9 +61,11 @@ The check never writes a file. Only `--update-baseline` writes. It rewrites `.ch
 with two-space indent, keeps every key except `baseline`, and replaces `baseline`. It creates the
 file with the default settings when the file is missing.
 
-In `--staged` and `--range` mode, a rename or a delete of a file in scope prints a note on stderr.
-The note does not change the exit code. Links in files outside the diff can break after a rename,
-a delete or a heading change, and these modes do not see them. Run `--all` before you push.
+In `--staged` and `--range` mode, a rename or a delete of a file in scope can break links in files
+outside the diff. The check then prints a note on stderr and also runs the link rules (L1 to L3)
+over every other file in scope. Only those rules count for those files, and `--update-baseline`
+does not change their entries. A heading change can also break an anchor in another file, and these
+modes do not see it. Run `--all` before you push.
 
 ### The config
 
