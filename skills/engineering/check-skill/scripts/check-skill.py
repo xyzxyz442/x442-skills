@@ -914,13 +914,10 @@ def split_z(data: Optional[bytes]) -> List[str]:
 
 
 def all_paths(root: str) -> List[str]:
-    tracked = split_z(run_git(root, ["ls-files", "-z"]))
-    untracked = split_z(
-        run_git(root, ["ls-files", "-z", "--others", "--exclude-standard"])
-    )
+    """Every tracked path, once. An untracked scratch file is not checked: CI never sees one."""
     seen = set()
     ordered: List[str] = []
-    for path in tracked + untracked:
+    for path in split_z(run_git(root, ["ls-files", "-z"])):
         if path not in seen:
             seen.add(path)
             ordered.append(path)

@@ -74,26 +74,37 @@ new_repo() {
   g "$1" commit -q -m init
 }
 
+# check DIR ARGS... : run the check. Mode --all reads what git tracks, and the cases plant their
+# findings as new files, so in that mode add the untracked files first. A modified tracked file is
+# not staged, and --staged and --range runs are left as they are.
+check() {
+  local d="$1" a all=yes
+  shift
+  for a in "$@"; do
+    case "$a" in --staged | --range) all=no ;; esac
+  done
+  if [ "$all" = yes ]; then
+    g "$d" ls-files -z --others --exclude-standard | (cd "$d" && xargs -0 git add --) > /dev/null 2>&1
+  fi
+  python3 -I "$CHECK" --root "$d" "$@"
+}
+
 # rc DIR ARGS... : the exit code of the check.
 rc() {
-  local d="$1"
-  shift
-  python3 -I "$CHECK" --root "$d" "$@" > /dev/null 2>&1
+  check "$@" > /dev/null 2>&1
   echo $?
 }
 
 # out DIR ARGS... : stdout and stderr of the check.
 out() {
-  local d="$1"
-  shift
-  python3 -I "$CHECK" --root "$d" "$@" 2>&1
+  check "$@" 2>&1
 }
 
 # jstat DIR PATH RULE ARGS... : the --json status of PATH and RULE, or "none".
 jstat() {
   local d="$1" p="$2" r="$3"
   shift 3
-  python3 -I "$CHECK" --root "$d" --json "$@" 2> /dev/null | python3 -I -c '
+  check "$d" --json "$@" 2> /dev/null | python3 -I -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
@@ -107,7 +118,7 @@ except Exception:
 jcount() {
   local d="$1" p="$2" r="$3"
   shift 3
-  python3 -I "$CHECK" --root "$d" --json "$@" 2> /dev/null | python3 -I -c '
+  check "$d" --json "$@" 2> /dev/null | python3 -I -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
@@ -127,6 +138,18 @@ R="$SCRATCH/clean"
 new_repo "$R"
 chk "clean repo passes" 0 "$(rc "$R")"
 chk "clean repo passes with --all" 0 "$(rc "$R" --all)"
+
+# --all reads what git tracks. An untracked scratch file must not turn the check red, and must not
+# enter the baseline on --all --update-baseline. CI checks a clean clone, so it never sees one.
+# The check helper would add the file, so these runs call the checker directly.
+R="$SCRATCH/untracked"
+new_repo "$R"
+mk_skill "$R" scratch no-prefix-name "Use when testing" 3
+python3 -I "$CHECK" --root "$R" --all > /dev/null 2>&1
+chk "an untracked file does not fail --all" 0 "$?"
+python3 -I "$CHECK" --root "$R" --all --update-baseline > /dev/null 2>&1
+chk "an untracked file stays out of the baseline" no \
+  "$(has "$(cat "$R/.check-skill.json")" "skills/scratch/SKILL.md")"
 
 R="$SCRATCH/noconfig"
 new_repo "$R"
@@ -503,7 +526,7 @@ chk "W1 the message gives the count and the limit" yes "$has"
 printf '%s.\n' "$(ws 25)" | note "$R"
 chk "W1 a 25-word sentence passes" "rc=0 W1=none" "rc=$(rc "$R") W1=$(jstat "$R" "$NOTES" W1)"
 printf 'Intro line.\n\n%s.\n' "$(ws 26)" | note "$R"
-line="$(python3 -I "$CHECK" --root "$R" --json 2> /dev/null | python3 -I -c '
+line="$(check "$R" --json 2> /dev/null | python3 -I -c '
 import json, sys
 print(json.load(sys.stdin)["files"][sys.argv[1]]["W1"]["findings"][0]["line"])
 ' "$NOTES")"

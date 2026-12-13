@@ -45,7 +45,8 @@ standard module.
   you did not stage is not checked.
 - `--range A..B` checks the files that the range changed, as they are at `B`. Use it in CI on a
   branch.
-- `--all` checks every file that the config includes. It is the default mode.
+- `--all` checks every tracked file that the config includes. It is the default mode. It skips an
+  untracked file, because CI checks a clean clone that does not have one.
 - `--all-findings` also prints the findings of a file that passes.
 - `--json` prints one JSON document instead of text. The key `result` is `pass` or `fail`. The key
   `files` maps a path to its rules. Each rule has a `count`, a `baseline`, a `status` (`ok`, `rose`
