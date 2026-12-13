@@ -47,3 +47,12 @@ if ! drift="$(bash scripts/sync-fixture-boards.sh --check 2>&1)"; then
   fail "fixture boards have drifted from the payload — run: bash scripts/sync-fixture-boards.sh"
 fi
 printf '%s\n' "$drift" | tail -1
+
+# .agents/governance/ and the AGENTS.md governance block are this repo's install of the
+# initial-project payload. verify-initial-project.sh only warns on drift, so gate it here.
+echo "husky: sync-governance --check"
+if ! drift="$(bash scripts/sync-governance.sh --check 2>&1)"; then
+  printf '%s\n' "$drift"
+  fail "the governance install has drifted — edit the payload under skills/engineering/initial-project/assets/governance/, then run: bash scripts/sync-governance.sh"
+fi
+printf '%s\n' "$drift" | tail -1
