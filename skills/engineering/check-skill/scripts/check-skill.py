@@ -1100,11 +1100,43 @@ def update_command(root: str, mode: str) -> str:
     return "python3 -I %s %s --update-baseline" % (relative, flag)
 
 
+HUNK_RE = re.compile(r"^@@ -[0-9,]+ \+([0-9]+)(?:,([0-9]+))? @@")
+CHANGED_MARK = " (changed line)"
+
+
+def changed_lines(
+    root: str, mode: str, rev_range: Optional[Tuple[str, str]], path: str
+) -> set:
+    """The line numbers of PATH that the diff of MODE added or changed, from `git diff -U0`.
+
+    The base is HEAD for `all` and `staged`, and A for `range` A..B.
+    """
+    if mode == "staged":
+        spec = ["--cached"]
+    elif mode == "range":
+        assert rev_range is not None
+        spec = [rev_range[0], rev_range[1]]
+    else:
+        spec = ["HEAD"]
+    data = run_git(
+        root, ["diff", "-U0", "--no-color", "--no-ext-diff"] + spec + ["--", path]
+    )
+    lines: set = set()
+    for text in decode(data or b"").splitlines():
+        match = HUNK_RE.match(text)
+        if match:
+            start = int(match.group(1))
+            length = int(match.group(2)) if match.group(2) is not None else 1
+            lines.update(range(start, start + length))
+    return lines
+
+
 def print_text(
     results: List[FileResult],
     all_findings: bool,
     stale: List[Dict[str, str]],
     command: str,
+    changed: Callable[[str], set],
 ) -> None:
     stale_new = {entry["new"] for entry in stale}
     failing_files = len(stale_new - {r.path for r in results if r.failing})
@@ -1119,8 +1151,12 @@ def print_text(
         for rule_id, rr in result.rules.items():
             failing = rr.status != "ok"
             if failing or (all_findings and rr.findings):
+                marked = changed(result.path) if rr.status == "rose" else set()
                 for line_no, message in rr.findings:
-                    print("%s:%d %s %s" % (result.path, line_no, rule_id, message))
+                    mark = CHANGED_MARK if line_no in marked else ""
+                    print(
+                        "%s:%d %s %s%s" % (result.path, line_no, rule_id, message, mark)
+                    )
             if failing:
                 print(
                     "%s %s count %d, baseline %d — %s"
@@ -1355,7 +1391,13 @@ def run(args: argparse.Namespace) -> int:
     if args.json:
         print_json(results, stale)
     else:
-        print_text(results, args.all_findings, stale, command)
+        print_text(
+            results,
+            args.all_findings,
+            stale,
+            command,
+            lambda path: changed_lines(root, mode, rev_range, path),
+        )
     return 1 if stale or any(r.failing for r in results) else 0
 
 

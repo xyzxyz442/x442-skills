@@ -119,12 +119,15 @@ Notes on the rules:
 On a failure, the output lists every finding of the failing file and rule:
 
 ```text
-skills/acme-tool/SKILL.md:7 W1 sentence of 31 words (limit 25)
+skills/acme-tool/SKILL.md:7 W1 sentence of 31 words (limit 25) (changed line)
 skills/acme-tool/SKILL.md W1 count 4, baseline 3 — rose
 check-skill: 12 files, 1 failing
 ```
 
 - A finding line has the form `path:line ID message`. The line number is 1-based.
+- In a rule that rose, a finding on a line that the diff changed ends with `(changed line)`. The
+  diff is against HEAD for `--all` and `--staged`, and against `A` for `--range A..B`. Look there
+  first: the new finding is usually one of them.
 - A count line says `rose` when the count is above the baseline. Fix a finding, or allow one
   that is a false positive. Do not raise the baseline to hide it.
 - A count line says `fell` when the count is below the baseline. The fix is good. Lower the

@@ -816,6 +816,33 @@ g "$R" commit -q -m spare
 g "$R" rm -q skills/spare/SKILL.md
 chk "a delete that breaks no link passes" 0 "$(rc "$R" --staged)"
 
+echo "== a finding on a changed line is marked"
+
+# A file with two baselined W1 findings gets a third. The output lists all three, and only the
+# finding on the line the diff changed carries the mark.
+MARK='(changed line)'
+R="$SCRATCH/mark"
+new_repo "$R"
+printf '%s.\n\n%s.\n' "$(ws 26)" "$(ws 27)" | note "$R"
+write_config "$R" '{"skills/demo/notes.md": {"W1": 2}}'
+g "$R" add -A
+g "$R" commit -q -m two
+printf '%s.\n\n%s.\n\n%s.\n' "$(ws 26)" "$(ws 27)" "$(ws 28)" | note "$R"
+msg="$(out "$R")"
+chk "--all marks the finding on the changed line" yes "$(has "$msg" "$NOTES:5 W1 sentence of 28 words (limit 25) $MARK")"
+chk "--all leaves the unchanged findings unmarked" "no no" \
+  "$(has "$msg" "$NOTES:1 W1 sentence of 26 words (limit 25) $MARK") $(has "$msg" "$NOTES:3 W1 sentence of 27 words (limit 25) $MARK")"
+g "$R" add -A
+msg="$(out "$R" --staged)"
+chk "--staged marks the finding on the changed line" "yes no" \
+  "$(has "$msg" "$NOTES:5 W1 sentence of 28 words (limit 25) $MARK") $(has "$msg" "$NOTES:1 W1 sentence of 26 words (limit 25) $MARK")"
+g "$R" commit -q -m three
+msg="$(out "$R" --range HEAD~1..HEAD)"
+chk "--range marks the finding on the changed line" "yes no" \
+  "$(has "$msg" "$NOTES:5 W1 sentence of 28 words (limit 25) $MARK") $(has "$msg" "$NOTES:3 W1 sentence of 27 words (limit 25) $MARK")"
+msg="$(out "$R" --all-findings)"
+chk "a rule that did not rise is not marked" no "$(has "$msg" "$MARK")"
+
 echo "== the root (B1)"
 
 NOGIT="$SCRATCH/not-a-repo"
