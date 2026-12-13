@@ -85,11 +85,12 @@ re-run with `--tools antigravity` in place of `gemini`; remove the Gemini wiring
 
 **The approve advice (`pretool-shell`) is wired on Claude Code, Copilot and Antigravity.** It
 answers "ask" on the shell tool (`Bash` / `bash` / `run_command`). The Gemini CLI
-[hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md)
-documents only allow and deny for `BeforeTool`, so Gemini gets no shell hook. There the key touch
-is the only prompt. The Gemini code (0.72 and later) also accepts an undocumented "ask". Its
-behavior with nobody to answer is unknown, so the setup does not use it. Where nobody can answer a prompt (`claude -p` with no permission host, the Copilot
-cloud agent, Copilot autopilot), the tool turns "ask" into a deny, and the agent reads the reason.
+[hooks reference](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/docs/hooks/reference.md)
+documents only allow and deny for `BeforeTool`, so Gemini CLI gets no shell hook. There the key
+touch is the only prompt. Gemini CLI 0.72 and 0.73 also accept an undocumented "ask". What it does
+with nobody to answer is unknown, so the setup does not use it. Sometimes nobody can answer a
+prompt: `claude -p` with no permission host, the Copilot cloud agent, or Copilot autopilot. There
+the tool turns "ask" into a deny, and the agent reads the reason.
 
 **Context after compaction is restored on Claude Code only** (ADR 0012). Claude Code re-runs
 `SessionStart` with `source: "compact"` after compacting, and `sessionstart` then re-injects, for
