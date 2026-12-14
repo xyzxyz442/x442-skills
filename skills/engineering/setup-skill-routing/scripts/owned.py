@@ -7,6 +7,8 @@ and the fingerprint record of the last render. Every other byte stays as it is.
 
 import hashlib
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -16,6 +18,26 @@ BEGIN = "<!-- skill-routing:begin"
 END = "<!-- skill-routing:end -->"
 OPEN = f"{BEGIN} (managed by x442-setup-skill-routing; edit ~/.agents/skills.json) -->"
 RECORD = Path(".agents") / "skills.rendered.json"
+
+
+def _write(path: Path, text: str) -> None:
+    """Replace `path` atomically: a crash leaves the old file or the new one, never half of one.
+
+    A symlinked file (a dotfiles checkout) is written through: the link stays, its target changes.
+    The temporary file is the only file this ever removes, and only when the write failed.
+    """
+    target = path.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text)
+        if target.exists():
+            os.chmod(tmp, stat.S_IMODE(target.stat().st_mode))
+        os.replace(tmp, target)
+    except BaseException:
+        if tmp.exists():
+            tmp.unlink()
+        raise
 
 
 def _load(settings: Path) -> dict:
@@ -44,8 +66,7 @@ def write_key(settings: Path, key: str, value: dict, dry_run: bool) -> bool:
     else:
         data.pop(key, None)
     if not dry_run:
-        settings.parent.mkdir(parents=True, exist_ok=True)
-        settings.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        _write(settings, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return True
 
 
@@ -120,8 +141,7 @@ def write_block(md: Path, line: str | None, dry_run: bool) -> bool:
             return False
         new = splice(text, f"{OPEN}\n{line}\n{END}\n")
     if not dry_run:
-        md.parent.mkdir(parents=True, exist_ok=True)
-        md.write_text(new)
+        _write(md, new)
     return True
 
 
@@ -136,9 +156,7 @@ def load_record(home: Path) -> dict[str, str]:
 
 
 def save_record(home: Path, record: dict[str, str]) -> None:
-    path = home / RECORD
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(dict(sorted(record.items())), indent=2) + "\n")
+    _write(home / RECORD, json.dumps(dict(sorted(record.items())), indent=2) + "\n")
 
 
 def _selftest() -> int:

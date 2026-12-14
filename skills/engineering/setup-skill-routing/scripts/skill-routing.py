@@ -134,10 +134,16 @@ def cmd_sync(args: argparse.Namespace) -> int:
         return 2
     changed = 0
     for t in targets:
-        if t.kind == "memory":
-            did = owned.write_block(t.file, t.new, args.dry_run)
-        else:
-            did = owned.write_key(t.file, t.key, t.new, args.dry_run)
+        try:
+            if t.kind == "memory":
+                did = owned.write_block(t.file, t.new, args.dry_run)
+            else:
+                did = owned.write_key(t.file, t.key, t.new, args.dry_run)
+        except OSError as exc:
+            # Earlier targets stay written; a rerun finishes the rest, since a target that already
+            # holds its new value is never drift.
+            print(f"error: {t.file} {t.key}: {exc}. Fix it and run sync again.")
+            return 1
         if did:
             changed += 1
             print(f"{'would write' if args.dry_run else 'wrote'} {t.file} {t.key}")
@@ -199,6 +205,9 @@ def cmd_import(args: argparse.Namespace) -> int:
         return 1
     dropped = [k for k in entries if ":" in k or entries[k] not in routing.STATES]
     added = [k for k in entries if k not in dropped and k not in dest]
+    conflicts = [
+        k for k in entries if k not in dropped and k in dest and dest[k] != entries[k]
+    ]
     for key in added:
         dest[key] = entries[key]
     dest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -208,6 +217,11 @@ def cmd_import(args: argparse.Namespace) -> int:
         record[f"{source}#skillOverrides"] = owned.fingerprint(entries)
         owned.save_record(home, record)
     print(f"imported {len(added)} entries from {source} into {dest_path}")
+    for key in conflicts:
+        print(
+            f"kept layer value {dest[key]} for {key}; the hand value {entries[key]} "
+            "is replaced at the next sync"
+        )
     for key in dropped:
         print(
             f"dropped {key}: a plugin skill or an unknown state; skillOverrides cannot use it"

@@ -182,6 +182,19 @@ class SyncTests(Base):
         self.assertIn(str(self.local), proc.stdout + proc.stderr)
         self.assertEqual(self.snapshot(), before)
 
+    @unittest.skipIf(os.geteuid() == 0, "root ignores the read-only folder")
+    def test_sync_unwritable_target_exits_1_cleanly(self):
+        write_json(self.layer, USER_LAYER)
+        (self.repo / ".claude").mkdir()
+        (self.repo / ".claude").chmod(0o555)
+        try:
+            proc = self.run_cli("sync")
+        finally:
+            (self.repo / ".claude").chmod(0o755)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("error:", proc.stdout)
+        self.assertNotIn("Traceback", proc.stderr)
+
     def test_sync_drift_in_place_blocks_user_write(self):
         self.synced()
         data = json.loads(self.local.read_text())
@@ -239,6 +252,16 @@ class ImportTests(Base):
         self.assertEqual(self.run_cli("sync").returncode, 0)
         user = json.loads(self.settings.read_text())["skillOverrides"]
         self.assertEqual(user, {"acme-c": "off"})
+
+    def test_import_reports_conflicting_value(self):
+        write_json(self.layer, {"skills": {"x442-a": "off"}})
+        data = json.loads(self.settings.read_text())
+        data["skillOverrides"] = {"x442-a": "name-only"}
+        write_json(self.settings, data)
+        proc = self.run_cli("import")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("kept layer value off for x442-a", proc.stdout)
+        self.assertIn("name-only", proc.stdout)
 
     def test_import_keeps_existing_layer_keys(self):
         write_json(self.layer, {"skills": {"acme-c": "name-only"}})

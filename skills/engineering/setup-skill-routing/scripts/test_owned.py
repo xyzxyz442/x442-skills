@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -80,6 +81,33 @@ class KeyTests(Base):
             owned.write_key(self.settings, "skillOverrides", {"a": "off"}, True)
         )
         self.assertEqual(self.settings.read_bytes(), before)
+
+    def test_failed_write_leaves_settings_intact(self):
+        self.seed()
+        before = self.settings.read_bytes()
+        real = Path.write_text
+
+        def broken(path, data, *args, **kwargs):
+            real(path, data[:5])
+            raise OSError("disk full")
+
+        with mock.patch.object(Path, "write_text", broken):
+            with self.assertRaises(OSError):
+                owned.write_key(self.settings, "skillOverrides", {"a": "off"}, False)
+        self.assertEqual(self.settings.read_bytes(), before)
+        self.assertEqual(
+            sorted(p.name for p in self.settings.parent.iterdir()), ["settings.json"]
+        )
+
+    def test_write_key_through_symlink_keeps_link(self):
+        real = self.dir / "dotfiles" / "settings.json"
+        real.parent.mkdir()
+        real.write_text('{"model": "x"}\n')
+        self.settings.parent.mkdir(parents=True)
+        self.settings.symlink_to(real)
+        owned.write_key(self.settings, "skillOverrides", {"a": "off"}, False)
+        self.assertTrue(self.settings.is_symlink())
+        self.assertEqual(json.loads(real.read_text())["skillOverrides"], {"a": "off"})
 
     def test_read_key_absent_is_empty(self):
         self.assertEqual(owned.read_key(self.settings, "skillOverrides"), {})
