@@ -78,7 +78,8 @@ done
 # pretool-shell is advice, not a gate (ADR 0031): it asks the person before a shell command runs
 # `handoff approve`, and says nothing otherwise. It never denies, and any failure means no answer.
 # It runs before the board setup below because it fires on every shell command and needs no board.
-# Gemini has no "ask" decision, so it is never wired there and answers nothing if wired by hand.
+# Gemini CLI documents no "ask" decision, so it is never wired there and answers nothing if wired
+# by hand.
 # Antigravity has one: its run_command sends the command as toolCall.args.CommandLine.
 if [ "$KIND" = pretool-shell ]; then
   case "$TOOL" in claude | copilot | antigravity) ;; *) exit 0 ;; esac
