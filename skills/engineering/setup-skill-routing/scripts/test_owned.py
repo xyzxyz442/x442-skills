@@ -2,6 +2,7 @@
 """Tests for owned.py, the owned-key and memory-block writers. Run: python3 -I test_owned.py"""
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -24,7 +25,11 @@ class Base(unittest.TestCase):
 
 class KeyTests(Base):
     def seed(self) -> dict:
-        data = {"model": "x", "hooks": {"Stop": []}, "enabledPlugins": {"p@m": True}}
+        data = {
+            "model": "x",
+            "permissions": {"allow": []},
+            "enabledPlugins": {"p@m": True},
+        }
         self.settings.parent.mkdir(parents=True)
         self.settings.write_text(json.dumps(data, indent=2) + "\n")
         return data
@@ -36,7 +41,7 @@ class KeyTests(Base):
         )
         after = json.loads(self.settings.read_text())
         self.assertEqual(
-            list(after), ["model", "hooks", "enabledPlugins", "skillOverrides"]
+            list(after), ["model", "permissions", "enabledPlugins", "skillOverrides"]
         )
         for key, value in before.items():
             self.assertEqual(after[key], value)
@@ -127,6 +132,34 @@ class BlockTests(Base):
         owned.write_block(self.md, "Memory: a uses b.", False)
         owned.write_block(self.md, None, False)
         self.assertEqual(self.md.read_text(), original)
+
+    def test_splice_keeps_sibling_block_separated(self):
+        text = "Prose.\n\n<!-- other:begin -->\nx\n<!-- other:end -->\n"
+        block = f"{owned.BEGIN} -->\nMemory: a uses b.\n{owned.END}\n"
+        once = owned.splice(text, block)
+        self.assertIn("<!-- other:end -->\n\n" + owned.BEGIN, once)
+        self.assertEqual(owned.splice(once, block), once)
+        self.assertTrue(once.startswith(text))
+
+    def test_marker_follows_house_shape(self):
+        self.assertEqual(owned.BEGIN, "<!-- skill-routing:begin")
+        self.assertEqual(owned.END, "<!-- skill-routing:end -->")
+
+    def test_unpaired_marker_raises_naming_file(self):
+        self.md.write_text(f"x\n{owned.BEGIN} -->\nMemory: a uses b.\n")
+        with self.assertRaises(ValueError) as ctx:
+            owned.read_block(self.md)
+        self.assertIn(str(self.md), str(ctx.exception))
+
+    def test_selftest_flag_passes(self):
+        proc = subprocess.run(
+            [sys.executable, str(Path(owned.__file__)), "--selftest"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("owned.py selftest", proc.stdout)
+        self.assertIn(" 0 failed", proc.stdout)
 
     def test_block_unchanged_returns_false(self):
         self.md.write_text("x\n")

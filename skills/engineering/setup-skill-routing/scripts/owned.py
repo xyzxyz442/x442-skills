@@ -7,10 +7,14 @@ and the fingerprint record of the last render. Every other byte stays as it is.
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
-BEGIN = "<!-- x442-skill-routing:begin -->"
-END = "<!-- x442-skill-routing:end -->"
+# Same marker shape as every other managed-block splice under skills/ (the agents-md-blocks
+# harness holds them to one behavior). BEGIN is open-ended, so the begin line can carry a note.
+BEGIN = "<!-- skill-routing:begin"
+END = "<!-- skill-routing:end -->"
+OPEN = f"{BEGIN} (managed by x442-setup-skill-routing; edit ~/.agents/skills.json) -->"
 RECORD = Path(".agents") / "skills.rendered.json"
 
 
@@ -56,12 +60,40 @@ def memory_line(memory: dict[str, str] | None) -> str | None:
     return "Memory: " + " ".join(parts)
 
 
-def _split(text: str) -> tuple[str, str, str] | None:
-    start = text.find(BEGIN)
-    inner_end = text.find(END, start)
-    if start < 0 or inner_end < 0:
+def splice(existing: str, block: str) -> str:
+    """Put `block` in place of the managed block in `existing`, or append it after one blank line.
+
+    The same contract as the AGENTS.md splices: the separator above a sibling block below is owned
+    here, so a re-run is byte-stable. Raises ValueError on unpaired or repeated markers.
+    """
+    n_begin, n_end = existing.count(BEGIN), existing.count(END)
+    if n_begin != n_end or n_begin > 1:
+        raise ValueError(
+            f"malformed skill-routing block ({n_begin} begin / {n_end} end markers)"
+        )
+    if n_begin == 0:
+        sep = (
+            ""
+            if existing.endswith("\n\n")
+            else ("\n" if existing.endswith("\n") else "\n\n")
+        )
+        return (existing + sep + block) if existing.strip() else block
+    head = existing[: existing.index(BEGIN)]
+    rest = existing[existing.index(END) + len(END) :].lstrip("\n")
+    return head + block.rstrip("\n") + "\n" + ("\n" + rest if rest else "")
+
+
+def _split(text: str, md: Path) -> tuple[str, str, str] | None:
+    n_begin, n_end = text.count(BEGIN), text.count(END)
+    if n_begin != n_end or n_begin > 1:
+        raise ValueError(
+            f"{md}: malformed skill-routing block ({n_begin} begin / {n_end} end markers); "
+            "fix it by hand"
+        )
+    if not n_begin:
         return None
-    inner = text[start + len(BEGIN) : inner_end].strip()
+    start, inner_end = text.index(BEGIN), text.index(END)
+    inner = text[text.find("\n", start) + 1 : inner_end].strip()
     end = inner_end + len(END)
     if text[end : end + 1] == "\n":
         end += 1
@@ -69,26 +101,24 @@ def _split(text: str) -> tuple[str, str, str] | None:
 
 
 def read_block(md: Path) -> str | None:
-    parts = _split(md.read_text()) if md.is_file() else None
+    parts = _split(md.read_text(), md) if md.is_file() else None
     return parts[1] if parts else None
 
 
 def write_block(md: Path, line: str | None, dry_run: bool) -> bool:
     text = md.read_text() if md.is_file() else ""
-    parts = _split(text)
-    block = f"{BEGIN}\n{line}\n{END}\n" if line is not None else ""
-    if parts:
-        before, current, after = parts
-        if line == current:
+    parts = _split(text, md)
+    if line is None:
+        if not parts:
             return False
-        if line is None and not after and before.endswith("\n\n"):
+        before, _, after = parts
+        if before.endswith("\n\n") and (not after or after.startswith("\n")):
             before = before[:-1]
-        new = before + block + after
+        new = before + after
     else:
-        if line is None:
+        if parts and parts[1] == line:
             return False
-        sep = "" if not text else ("\n" if text.endswith("\n") else "\n\n")
-        new = text + sep + block
+        new = splice(text, f"{OPEN}\n{line}\n{END}\n")
     if not dry_run:
         md.parent.mkdir(parents=True, exist_ok=True)
         md.write_text(new)
@@ -109,3 +139,31 @@ def save_record(home: Path, record: dict[str, str]) -> None:
     path = home / RECORD
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(dict(sorted(record.items())), indent=2) + "\n")
+
+
+def _selftest() -> int:
+    """python3 owned.py --selftest — the splice contract the agents-md-blocks harness checks."""
+    block = f"{OPEN}\nMemory: recall uses claude-mem.\n{END}\n"
+    sibling = "<!-- other:begin -->\nx\n<!-- other:end -->\n"
+    cases = []
+    once = splice("Prose.\n", block)
+    cases.append(("append after one blank line", once == "Prose.\n\n" + block))
+    cases.append(("re-splice is byte-stable", splice(once, block) == once))
+    above = splice(block + sibling, block)
+    cases.append(
+        ("a sibling below keeps one blank line", above == block + "\n" + sibling)
+    )
+    try:
+        splice(f"{BEGIN} -->\n", block)
+        cases.append(("unpaired markers are refused", False))
+    except ValueError:
+        cases.append(("unpaired markers are refused", True))
+    failed = [name for name, ok in cases if not ok]
+    for name in failed:
+        print(f"FAIL {name}")
+    print(f"owned.py selftest: {len(cases) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__" and "--selftest" in sys.argv:
+    sys.exit(_selftest())

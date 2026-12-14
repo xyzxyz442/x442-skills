@@ -47,7 +47,7 @@ class Base(unittest.TestCase):
             self.settings,
             {
                 "model": "m",
-                "hooks": {"Stop": []},
+                "permissions": {"allow": []},
                 "enabledPlugins": {"acme-plugin@acme": True},
             },
         )
@@ -128,7 +128,7 @@ class SyncTests(Base):
         self.synced()
         data = json.loads(self.settings.read_text())
         self.assertEqual(data["model"], "m")
-        self.assertEqual(data["hooks"], {"Stop": []})
+        self.assertEqual(data["permissions"], {"allow": []})
         self.assertEqual(data["enabledPlugins"], {"acme-plugin@acme": True})
         self.assertTrue(self.md.read_text().startswith("# Prefs\n\nKeep this.\n"))
 

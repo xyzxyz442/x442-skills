@@ -116,7 +116,7 @@ session changes nothing until the next one.
 | ------------------------------------ | ---------------------------------------------- |
 | `~/.claude/settings.json`            | the `skillOverrides` key                       |
 | `<repo>/.claude/settings.local.json` | the `skillOverrides` and `enabledPlugins` keys |
-| `~/.claude/CLAUDE.md`                | the `x442-skill-routing` marked block          |
+| `~/.claude/CLAUDE.md`                | the `skill-routing` marked block               |
 | `~/.agents/skills.rendered.json`     | the whole file: a fingerprint of each render   |
 
 Every other key and every other line stays as it is. A sync rewrites each owned key whole, so an

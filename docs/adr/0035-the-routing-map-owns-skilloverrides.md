@@ -21,7 +21,7 @@ nothing else:
 - the `skillOverrides` key of `~/.claude/settings.json`,
 - the `skillOverrides` and `enabledPlugins` keys of each routed repo's
   `.claude/settings.local.json`,
-- the `x442-skill-routing` marked block in `~/.claude/CLAUDE.md`.
+- the `skill-routing` marked block in `~/.claude/CLAUDE.md`.
 
 **The render runs only from the `sync` command.** No hook runs it. A session reads its settings when it starts. So a render during a session would change only the next one. A hook that edits settings mid-session also works against the prompt cache.
 
