@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Grader for the x442-setup-skill-routing skill.
+
+Each fixture is a fake $HOME. The grader runs the skill's own deterministic, LLM-free
+skill-routing.py under HOME=<fixture>/home, then wraps verify-skill-routing.sh and adds the
+assertions a verifier cannot make (idempotency, untouched keys, a hand edit caught). The fixture
+is the scratch copy run-evals.py made, so the grader may change it. The real ~/.claude is never
+read or written.
+
+Usage:
+    python3 grade.py <fixture-dir> [eval_id] [--out grading.json]
+
+`eval_id` is one of the ids in evals/evals.json. Exits 0 iff nothing failed.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "lib"))
+import grade_common as gc  # noqa: E402
+
+REPO = gc.repo_root(HERE)
+SCRIPTS = REPO / "skills/engineering/setup-skill-routing/scripts"
+VERIFY = SCRIPTS / "verify-skill-routing.sh"
+CLI = SCRIPTS / "skill-routing.py"
+
+
+class Sandbox:
+    def __init__(self, fixture: Path):
+        self.home = (fixture / "home").resolve()
+        self.env = {**os.environ, "HOME": str(self.home)}
+        self.settings = self.home / ".claude" / "settings.json"
+        self.md = self.home / ".claude" / "CLAUDE.md"
+        self.repo = self.home / "work" / "repo"
+        self.local = self.repo / ".claude" / "settings.local.json"
+
+    def cli(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-I", str(CLI), *args],
+            cwd=self.home,
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+
+    def verify(self) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["bash", str(VERIFY), str(self.home)],
+            cwd=self.home,
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+
+    def files(self) -> dict[str, bytes]:
+        return {
+            str(p.relative_to(self.home)): p.read_bytes()
+            for p in sorted(self.home.rglob("*"))
+            if p.is_file() and ".git" not in p.parts
+        }
+
+
+def _sync(box: Sandbox) -> gc.Expectation:
+    proc = box.cli("sync")
+    return gc.expectation(
+        "sync exits 0", proc.returncode == 0, proc.stdout + proc.stderr
+    )
+
+
+def grade_not_configured(fixture: Path) -> list[gc.Expectation]:
+    box = Sandbox(fixture)
+    proc = box.verify()
+    return [
+        gc.run_verify_script(VERIFY, box.home, env=box.env),
+        gc.expectation(
+            "verifier skips layer.none", "[skip] layer.none" in proc.stdout, proc.stdout
+        ),
+    ]
+
+
+def grade_fresh_render(fixture: Path) -> list[gc.Expectation]:
+    box = Sandbox(fixture)
+    subprocess.run(["git", "init", "-q", str(box.repo)], check=True, env=box.env)
+    before = json.loads(box.settings.read_text())
+    md_before = box.md.read_text()
+    out = [_sync(box), gc.run_verify_script(VERIFY, box.home, env=box.env)]
+    after = json.loads(box.settings.read_text())
+    unowned = {k: v for k, v in after.items() if k != "skillOverrides"}
+    out.append(
+        gc.expectation("unowned user keys unchanged", unowned == before, str(unowned))
+    )
+    out.append(
+        gc.expectation(
+            "user skillOverrides rendered",
+            after.get("skillOverrides")
+            == {"x442-a": "off", "x442-repair-b": "user-invocable-only"},
+            str(after.get("skillOverrides")),
+        )
+    )
+    local = json.loads(box.local.read_text()) if box.local.is_file() else {}
+    out.append(
+        gc.expectation(
+            "place settings.local.json rendered",
+            local
+            == {
+                "skillOverrides": {"acme-c": "off", "x442-a": "on"},
+                "enabledPlugins": {"acme-plugin@acme": False},
+            },
+            str(local),
+        )
+    )
+    md_after = box.md.read_text()
+    out.append(
+        gc.expectation(
+            "CLAUDE.md keeps its text and gains the memory block",
+            md_after.startswith(md_before)
+            and "Memory: recall uses claude-mem." in md_after,
+            md_after,
+        )
+    )
+    return out
+
+
+def grade_idempotent(fixture: Path) -> list[gc.Expectation]:
+    box = Sandbox(fixture)
+    out = [_sync(box)]
+    before = box.files()
+    proc = box.cli("sync")
+    out.append(
+        gc.expectation(
+            "second sync prints no change", "no change" in proc.stdout, proc.stdout
+        )
+    )
+    changed = sorted(
+        k for k in set(before) | set(box.files()) if before.get(k) != box.files().get(k)
+    )
+    out.append(gc.expectation("second sync changes no file", not changed, str(changed)))
+    return out
+
+
+def grade_hand_edit(fixture: Path) -> list[gc.Expectation]:
+    box = Sandbox(fixture)
+    out = [_sync(box)]
+    data = json.loads(box.settings.read_text())
+    data["skillOverrides"]["acme-c"] = "off"
+    box.settings.write_text(json.dumps(data, indent=2) + "\n")
+    proc = box.verify()
+    out.append(gc.expectation("verifier exits 1", proc.returncode == 1, proc.stdout))
+    out.append(
+        gc.expectation(
+            "verifier names the hand edit",
+            "[FAIL] user.skillOverrides" in proc.stdout and "hand edit" in proc.stdout,
+            proc.stdout,
+        )
+    )
+    return out
+
+
+CASES = {
+    "not-configured": grade_not_configured,
+    "fresh-render": grade_fresh_render,
+    "idempotent": grade_idempotent,
+    "hand-edit": grade_hand_edit,
+}
+
+
+def grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
+    gc.pre_state_hint(HERE, eval_id)
+    return CASES.get(eval_id, grade_fresh_render)(target)
+
+
+if __name__ == "__main__":
+    code = gc.run_grader(grade, sys.argv[1:])
+    if code == 2:
+        print(__doc__)
+    sys.exit(code)

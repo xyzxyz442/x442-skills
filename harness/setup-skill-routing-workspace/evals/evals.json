@@ -1,0 +1,36 @@
+{
+  "skill_name": "x442-setup-skill-routing",
+  "skill_path": "skills/engineering/setup-skill-routing",
+  "verify_script": "skills/engineering/setup-skill-routing/scripts/verify-skill-routing.sh",
+  "notes": "Each fixture is a fake $HOME. The grader runs the skill's own LLM-free skill-routing.py under HOME=<copy>/home, then grades verify-skill-routing.sh. Nothing touches the real ~/.claude.",
+  "evals": [
+    {
+      "id": "not-configured",
+      "kind": "precondition",
+      "prompt": "Check the skill routing on this machine.",
+      "fixture": "fixtures/not-configured",
+      "expected_output": "No ~/.agents/skills.json exists. Routing is not opted into, which is not a failure: the verifier prints [skip] layer.none and exits 0."
+    },
+    {
+      "id": "fresh-render",
+      "kind": "post-state",
+      "prompt": "Turn the personal suite off everywhere except my personal repo, and turn the acme suite off there.",
+      "fixture": "fixtures/routed",
+      "expected_output": "After one sync the verifier passes. The user skillOverrides hold the x442 entries, the place's settings.local.json holds the differences and the plugin switch, and every key and line the render does not own is unchanged."
+    },
+    {
+      "id": "idempotent",
+      "kind": "post-state",
+      "prompt": "Sync the skill routing again.",
+      "fixture": "fixtures/routed",
+      "expected_output": "A second sync prints 'no change' and leaves every file byte for byte as the first sync left it."
+    },
+    {
+      "id": "hand-edit",
+      "kind": "behavioral",
+      "prompt": "I edited skillOverrides by hand. Is the routing still in sync?",
+      "fixture": "fixtures/routed",
+      "expected_output": "After a hand edit to the user skillOverrides, the verifier exits 1 with [FAIL] user.skillOverrides and names it a hand edit."
+    }
+  ]
+}
