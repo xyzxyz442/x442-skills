@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Tests for routing.py, the skill routing resolver. Run: python3 -I test_routing.py"""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import routing  # noqa: E402
+
+
+def write_json(path: Path, data: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data))
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name).resolve() / "home"
+        (self.home / ".claude" / "skills").mkdir(parents=True)
+        for name in ("x442-a", "x442-repair-b", "acme-c"):
+            (self.home / ".claude" / "skills" / name).mkdir()
+        self.repo = self.home / "work" / "repo"
+        self.repo.mkdir(parents=True)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def user(self, data: dict) -> None:
+        write_json(self.home / ".agents" / "skills.json", data)
+
+
+class ExpandTests(Base):
+    def test_exact_beats_pattern(self):
+        got = routing.expand({"x442-*": "off", "x442-a": "on"}, {"x442-a", "x442-b"})
+        self.assertEqual(got, {"x442-a": "on", "x442-b": "off"})
+
+    def test_longer_pattern_wins(self):
+        got = routing.expand(
+            {"x442-*": "off", "x442-repair-*": "user-invocable-only"},
+            {"x442-a", "x442-repair-b"},
+        )
+        self.assertEqual(got, {"x442-a": "off", "x442-repair-b": "user-invocable-only"})
+
+    def test_uninstalled_exact_kept(self):
+        self.assertEqual(routing.expand({"gone": "off"}, set()), {"gone": "off"})
+
+    def test_installed_follows_symlinks(self):
+        skills = self.home / "linked"
+        skills.mkdir()
+        (skills / "good").symlink_to(self.home / ".claude" / "skills" / "acme-c")
+        (skills / "broken").symlink_to(self.home / "nowhere")
+        self.assertEqual(routing.installed_skills(skills), {"good"})
+
+
+class LayerTests(Base):
+    def assert_rejected(self, data: dict, kind: str) -> None:
+        path = self.home / "layer" / "skills.json"
+        write_json(path, data)
+        with self.assertRaises(routing.LayerError) as ctx:
+            routing.load_layer(path, kind, self.home)
+        self.assertTrue(str(ctx.exception).startswith(str(path)))
+
+    def test_layer_rejects_plugin_skill_key(self):
+        self.assert_rejected({"skills": {"design:x": "off"}}, "user")
+
+    def test_layer_rejects_unknown_state(self):
+        self.assert_rejected({"skills": {"a": "hidden"}}, "repo")
+
+    def test_memory_only_in_user(self):
+        self.assert_rejected({"memory": {"recall": "claude-mem"}}, "repo")
+
+    def test_plugins_not_in_user(self):
+        self.assert_rejected({"plugins": {"p@m": False}}, "user")
+
+    def test_plugins_only_false(self):
+        self.assert_rejected({"plugins": {"p@m": True}}, "repo")
+
+    def test_place_path_must_be_absolute(self):
+        self.assert_rejected({"places": [{"paths": ["work/repo"]}]}, "user")
+
+    def test_bad_json_names_file(self):
+        path = self.home / "layer" / "skills.json"
+        path.parent.mkdir(parents=True)
+        path.write_text("{not json")
+        with self.assertRaises(routing.LayerError) as ctx:
+            routing.load_layer(path, "repo", self.home)
+        self.assertIn(str(path), str(ctx.exception))
+
+
+class ResolveTests(Base):
+    def test_resolve_user_drops_on(self):
+        self.user({"skills": {"x442-*": "off", "acme-*": "on"}})
+        self.assertEqual(
+            routing.resolve_user(self.home), {"x442-a": "off", "x442-repair-b": "off"}
+        )
+
+    def test_place_turns_x442_on(self):
+        self.user(
+            {
+                "skills": {"x442-*": "off"},
+                "places": [
+                    {
+                        "paths": ["~/work/repo"],
+                        "skills": {"x442-*": "on", "acme-*": "off"},
+                    }
+                ],
+            }
+        )
+        skills, plugins = routing.resolve_repo(self.repo, self.home)
+        self.assertEqual(
+            skills, {"x442-a": "on", "x442-repair-b": "on", "acme-c": "off"}
+        )
+        self.assertEqual(plugins, {})
+
+    def test_nearest_wins_on_concrete_name(self):
+        self.user(
+            {
+                "skills": {"x442-repair-*": "user-invocable-only"},
+                "places": [{"paths": ["~/work/repo"], "skills": {"x442-*": "on"}}],
+            }
+        )
+        skills, _ = routing.resolve_repo(self.repo, self.home)
+        self.assertEqual(skills, {"x442-repair-b": "on"})
+
+    def test_repo_file_beats_place(self):
+        self.user({"places": [{"paths": ["~/work/repo"], "skills": {"acme-c": "off"}}]})
+        write_json(self.repo / ".agents" / "skills.json", {"skills": {"acme-c": "on"}})
+        skills, _ = routing.resolve_repo(self.repo, self.home)
+        self.assertNotIn("acme-c", skills)
+
+    def test_workspace_layer_applies(self):
+        self.user({})
+        write_json(
+            self.home / "work" / ".agents" / "skills.json",
+            {"skills": {"acme-*": "off"}},
+        )
+        skills, _ = routing.resolve_repo(self.repo, self.home)
+        self.assertEqual(skills, {"acme-c": "off"})
+
+    def test_repo_local_skill_counts_as_installed(self):
+        self.user({"skills": {"x442-*": "off"}})
+        (self.repo / ".claude" / "skills" / "x442-local").mkdir(parents=True)
+        skills, _ = routing.resolve_repo(self.repo, self.home)
+        self.assertEqual(skills, {"x442-local": "off"})
+
+    def test_repo_plugins_merge(self):
+        self.user(
+            {
+                "places": [
+                    {"paths": ["~/work/repo"], "plugins": {"p@m": False, "q@m": False}}
+                ]
+            }
+        )
+        write_json(self.repo / ".agents" / "skills.json", {"plugins": {"r@m": False}})
+        _, plugins = routing.resolve_repo(self.repo, self.home)
+        self.assertEqual(plugins, {"p@m": False, "q@m": False, "r@m": False})
+
+
+class TargetTests(Base):
+    def test_repo_targets_dedupe(self):
+        self.user(
+            {"places": [{"paths": ["~/work/repo/"], "skills": {"acme-c": "off"}}]}
+        )
+        self.assertEqual(routing.repo_targets(self.home, self.repo), [self.repo])
+
+    def test_repo_targets_skip_missing_place(self):
+        self.user({"places": [{"paths": ["~/work/gone"], "skills": {"acme-c": "off"}}]})
+        self.assertEqual(routing.repo_targets(self.home, None), [])
+
+    def test_current_without_layer_is_not_a_target(self):
+        self.user({"skills": {"acme-c": "off"}})
+        self.assertEqual(routing.repo_targets(self.home, self.repo), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
