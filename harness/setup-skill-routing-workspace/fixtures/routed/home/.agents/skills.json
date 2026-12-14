@@ -1,0 +1,22 @@
+{
+  "skills": {
+    "x442-*": "off",
+    "x442-repair-*": "user-invocable-only"
+  },
+  "memory": {
+    "recall": "claude-mem"
+  },
+  "places": [
+    {
+      "paths": ["~/work/repo"],
+      "skills": {
+        "x442-*": "on",
+        "x442-repair-*": "user-invocable-only",
+        "acme-*": "off"
+      },
+      "plugins": {
+        "acme-plugin@acme": false
+      }
+    }
+  ]
+}

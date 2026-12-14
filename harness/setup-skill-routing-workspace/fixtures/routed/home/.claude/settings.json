@@ -1,0 +1,9 @@
+{
+  "model": "acme-model",
+  "hooks": {
+    "Stop": []
+  },
+  "enabledPlugins": {
+    "acme-plugin@acme": true
+  }
+}
