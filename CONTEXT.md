@@ -38,6 +38,11 @@ The committed count of tier 0 findings for each file and each rule, kept in `.ch
 A count above it fails the check, and so does a count below it until the baseline is lowered.
 _Avoid_: allowlist, suppressions
 
+**Routing map**:
+The `.agents/skills.json` cascade that decides which skills and plugins a session sees in each
+repository, rendered into each tool's own switches. The only source of Claude Code `skillOverrides`.
+_Avoid_: skill config, skill list
+
 ## Board
 
 **Board**:
