@@ -240,7 +240,7 @@ unset HANDOFF_HANDLE
 
 printf '\nthe approve advice hook asks before an agent signs\n'
 # ADR 0031: the touch is the control, the hook is only a prompt. It answers "ask" on a shell command
-# that runs `handoff approve`, and nothing at all otherwise: it never denies, and Gemini has no ask.
+# that runs `handoff approve`, and nothing at all otherwise: it never denies, and Gemini documents no ask.
 adv() { # tool payload -> what pretool-shell prints
   printf '%s' "$2" | bash "$SRC/hooks.sh" --kind pretool-shell --tool "$1" 2> /dev/null
 }

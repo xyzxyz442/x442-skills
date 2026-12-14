@@ -74,26 +74,37 @@ new_repo() {
   g "$1" commit -q -m init
 }
 
+# check DIR ARGS... : run the check. Mode --all reads what git tracks, and the cases plant their
+# findings as new files, so in that mode add the untracked files first. A modified tracked file is
+# not staged, and --staged and --range runs are left as they are.
+check() {
+  local d="$1" a all=yes
+  shift
+  for a in "$@"; do
+    case "$a" in --staged | --range) all=no ;; esac
+  done
+  if [ "$all" = yes ]; then
+    g "$d" ls-files -z --others --exclude-standard | (cd "$d" && xargs -0 git add --) > /dev/null 2>&1
+  fi
+  python3 -I "$CHECK" --root "$d" "$@"
+}
+
 # rc DIR ARGS... : the exit code of the check.
 rc() {
-  local d="$1"
-  shift
-  python3 -I "$CHECK" --root "$d" "$@" > /dev/null 2>&1
+  check "$@" > /dev/null 2>&1
   echo $?
 }
 
 # out DIR ARGS... : stdout and stderr of the check.
 out() {
-  local d="$1"
-  shift
-  python3 -I "$CHECK" --root "$d" "$@" 2>&1
+  check "$@" 2>&1
 }
 
 # jstat DIR PATH RULE ARGS... : the --json status of PATH and RULE, or "none".
 jstat() {
   local d="$1" p="$2" r="$3"
   shift 3
-  python3 -I "$CHECK" --root "$d" --json "$@" 2> /dev/null | python3 -I -c '
+  check "$d" --json "$@" 2> /dev/null | python3 -I -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
@@ -107,7 +118,7 @@ except Exception:
 jcount() {
   local d="$1" p="$2" r="$3"
   shift 3
-  python3 -I "$CHECK" --root "$d" --json "$@" 2> /dev/null | python3 -I -c '
+  check "$d" --json "$@" 2> /dev/null | python3 -I -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
@@ -127,6 +138,18 @@ R="$SCRATCH/clean"
 new_repo "$R"
 chk "clean repo passes" 0 "$(rc "$R")"
 chk "clean repo passes with --all" 0 "$(rc "$R" --all)"
+
+# --all reads what git tracks. An untracked scratch file must not turn the check red, and must not
+# enter the baseline on --all --update-baseline. CI checks a clean clone, so it never sees one.
+# The check helper would add the file, so these runs call the checker directly.
+R="$SCRATCH/untracked"
+new_repo "$R"
+mk_skill "$R" scratch no-prefix-name "Use when testing" 3
+python3 -I "$CHECK" --root "$R" --all > /dev/null 2>&1
+chk "an untracked file does not fail --all" 0 "$?"
+python3 -I "$CHECK" --root "$R" --all --update-baseline > /dev/null 2>&1
+chk "an untracked file stays out of the baseline" no \
+  "$(has "$(cat "$R/.check-skill.json")" "skills/scratch/SKILL.md")"
 
 R="$SCRATCH/noconfig"
 new_repo "$R"
@@ -503,7 +526,7 @@ chk "W1 the message gives the count and the limit" yes "$has"
 printf '%s.\n' "$(ws 25)" | note "$R"
 chk "W1 a 25-word sentence passes" "rc=0 W1=none" "rc=$(rc "$R") W1=$(jstat "$R" "$NOTES" W1)"
 printf 'Intro line.\n\n%s.\n' "$(ws 26)" | note "$R"
-line="$(python3 -I "$CHECK" --root "$R" --json 2> /dev/null | python3 -I -c '
+line="$(check "$R" --json 2> /dev/null | python3 -I -c '
 import json, sys
 print(json.load(sys.stdin)["files"][sys.argv[1]]["W1"]["findings"][0]["line"])
 ' "$NOTES")"
@@ -723,8 +746,13 @@ mkdir -p "$R/skills/moved"
 g "$R" mv skills/demo skills/moved/demo
 msg="$(out "$R" --staged)"
 got=no
-case "$msg" in *"$NOTE_TEXT"*'run --all before you push'*) got=yes ;; esac
+case "$msg" in *"$NOTE_TEXT"*'re-checked the links in every file'*) got=yes ;; esac
 chk "a staged rename prints the note and exits 0" "rc=0 note=yes" "rc=$(rc "$R" --staged) note=$got"
+# --update-baseline does not re-check the links, so its note sends the reader to --all.
+msg="$(out "$R" --staged --update-baseline)"
+got=no
+case "$msg" in *"$NOTE_TEXT"*'run --all before you push'*) got=yes ;; esac
+chk "a staged rename with --update-baseline prints the --all note" yes "$got"
 
 R="$SCRATCH/a2-delete"
 new_repo "$R"
@@ -751,6 +779,101 @@ msg="$(out "$R" --staged)"
 got=no
 case "$msg" in *"$NOTE_TEXT"*) got=yes ;; esac
 chk "a plain edit prints no note" no "$got"
+
+# A rename or delete re-checks the links (L1-L3) of every in-scope file, not only the staged ones.
+# GUIDE links to the demo skill and holds one long sentence, which its baseline allows.
+GUIDE=skills/other/guide.md
+mk_linked_repo() { # DIR : a committed repo where GUIDE links to skills/demo/SKILL.md
+  new_repo "$1"
+  mkdir -p "$1/skills/other"
+  printf '[demo](../demo/SKILL.md)\n\n%s.\n' "$(ws 26)" > "$1/$GUIDE"
+  write_config "$1" '{"skills/other/guide.md": {"W1": 1}}'
+  g "$1" add -A
+  g "$1" commit -q -m guide
+}
+
+R="$SCRATCH/a2-cross-rename"
+mk_linked_repo "$R"
+mkdir -p "$R/skills/moved"
+g "$R" mv skills/demo skills/moved/demo
+chk "a staged rename fails on a link it broke in an unstaged file" "rc=1 L1=rose" \
+  "rc=$(rc "$R" --staged) L1=$(jstat "$R" "$GUIDE" L1 --staged)"
+chk "a link-only re-check does not report a rule it did not run as fell" none \
+  "$(jstat "$R" "$GUIDE" W1 --staged)"
+rc "$R" --staged --update-baseline > /dev/null
+chk "staged update-baseline leaves the re-checked file's entry alone" '{"W1": 1}' "$(
+  python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["baseline"]["skills/other/guide.md"]))' \
+    "$R/.check-skill.json"
+)"
+
+R="$SCRATCH/a2-cross-range"
+mk_linked_repo "$R"
+g "$R" rm -q skills/demo/SKILL.md
+g "$R" commit -q -m del
+chk "a ranged delete fails on a link it broke in a file the range did not change" 1 \
+  "$(rc "$R" --range HEAD~1..HEAD)"
+
+R="$SCRATCH/a2-cross-intact"
+mk_linked_repo "$R"
+mk_skill "$R" spare x442-spare "Use when testing" 3
+g "$R" add -A
+g "$R" commit -q -m spare
+g "$R" rm -q skills/spare/SKILL.md
+chk "a delete that breaks no link passes" 0 "$(rc "$R" --staged)"
+
+echo "== a finding on a changed line is marked"
+
+# A file with two baselined W1 findings gets a third. The output lists all three, and only the
+# finding on the line the diff changed carries the mark.
+MARK='(changed line)'
+R="$SCRATCH/mark"
+new_repo "$R"
+printf '%s.\n\n%s.\n' "$(ws 26)" "$(ws 27)" | note "$R"
+write_config "$R" '{"skills/demo/notes.md": {"W1": 2}}'
+g "$R" add -A
+g "$R" commit -q -m two
+printf '%s.\n\n%s.\n\n%s.\n' "$(ws 26)" "$(ws 27)" "$(ws 28)" | note "$R"
+msg="$(out "$R")"
+chk "--all marks the finding on the changed line" yes "$(has "$msg" "$NOTES:5 W1 sentence of 28 words (limit 25) $MARK")"
+chk "--all leaves the unchanged findings unmarked" "no no" \
+  "$(has "$msg" "$NOTES:1 W1 sentence of 26 words (limit 25) $MARK") $(has "$msg" "$NOTES:3 W1 sentence of 27 words (limit 25) $MARK")"
+g "$R" add -A
+msg="$(out "$R" --staged)"
+chk "--staged marks the finding on the changed line" "yes no" \
+  "$(has "$msg" "$NOTES:5 W1 sentence of 28 words (limit 25) $MARK") $(has "$msg" "$NOTES:1 W1 sentence of 26 words (limit 25) $MARK")"
+g "$R" commit -q -m three
+msg="$(out "$R" --range HEAD~1..HEAD)"
+chk "--range marks the finding on the changed line" "yes no" \
+  "$(has "$msg" "$NOTES:5 W1 sentence of 28 words (limit 25) $MARK") $(has "$msg" "$NOTES:3 W1 sentence of 27 words (limit 25) $MARK")"
+msg="$(out "$R" --all-findings)"
+chk "a rule that did not rise is not marked" no "$(has "$msg" "$MARK")"
+
+# A staged rename with one added sentence: the diff pairs the old path with the new one, so only
+# the added line is marked, not every line of a file that would otherwise look new.
+R="$SCRATCH/mark-rename"
+new_repo "$R"
+printf '%s.\n\n%s.\n' "$(ws 26)" "$(ws 27)" | note "$R"
+write_config "$R" '{"skills/moved/notes.md": {"W1": 2}}'
+g "$R" add -A
+g "$R" commit -q -m two
+mkdir -p "$R/skills/moved"
+g "$R" mv "$NOTES" skills/moved/notes.md
+printf '%s.\n\n%s.\n\n%s.\n' "$(ws 26)" "$(ws 27)" "$(ws 28)" > "$R/skills/moved/notes.md"
+g "$R" add -A
+msg="$(out "$R" --staged)"
+chk "after a staged rename only the changed line is marked" "yes no" \
+  "$(has "$msg" "skills/moved/notes.md:5 W1 sentence of 28 words (limit 25) $MARK") $(has "$msg" "skills/moved/notes.md:1 W1 sentence of 26 words (limit 25) $MARK")"
+
+# An added line "++ b/one" shows as "+++ b/one" in the diff, the shape of a file header. Inside a hunk it is content, not
+# a file header, so a later hunk of the same file is still marked.
+R="$SCRATCH/mark-plusplus"
+new_repo "$R"
+printf 'one\n\ntwo\n\nthree\n' | note "$R"
+g "$R" add -A
+g "$R" commit -q -m short
+printf '++ b/one\n\ntwo\n\nthree\n\n%s.\n' "$(ws 26)" | note "$R"
+chk "a content line that starts with ++ does not end the marks" yes \
+  "$(has "$(out "$R")" "$NOTES:7 W1 sentence of 26 words (limit 25) $MARK")"
 
 echo "== the root (B1)"
 

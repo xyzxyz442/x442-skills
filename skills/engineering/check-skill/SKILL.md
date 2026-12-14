@@ -45,7 +45,8 @@ standard module.
   you did not stage is not checked.
 - `--range A..B` checks the files that the range changed, as they are at `B`. Use it in CI on a
   branch.
-- `--all` checks every file that the config includes. It is the default mode.
+- `--all` checks every tracked file that the config includes. It is the default mode. It skips an
+  untracked file, because CI checks a clean clone that does not have one.
 - `--all-findings` also prints the findings of a file that passes.
 - `--json` prints one JSON document instead of text. The key `result` is `pass` or `fail`. The key
   `files` maps a path to its rules. Each rule has a `count`, a `baseline`, a `status` (`ok`, `rose`
@@ -60,9 +61,11 @@ The check never writes a file. Only `--update-baseline` writes. It rewrites `.ch
 with two-space indent, keeps every key except `baseline`, and replaces `baseline`. It creates the
 file with the default settings when the file is missing.
 
-In `--staged` and `--range` mode, a rename or a delete of a file in scope prints a note on stderr.
-The note does not change the exit code. Links in files outside the diff can break after a rename,
-a delete or a heading change, and these modes do not see them. Run `--all` before you push.
+In `--staged` and `--range` mode, a rename or a delete of a file in scope can break links in files
+outside the diff. The check then prints a note on stderr and also runs the link rules (L1 to L3)
+over every other file in scope. Only those rules count for those files, and `--update-baseline`
+does not change their entries. A heading change can also break an anchor in another file, and these
+modes do not see it. Run `--all` before you push.
 
 ### The config
 
@@ -116,12 +119,15 @@ Notes on the rules:
 On a failure, the output lists every finding of the failing file and rule:
 
 ```text
-skills/acme-tool/SKILL.md:7 W1 sentence of 31 words (limit 25)
+skills/acme-tool/SKILL.md:7 W1 sentence of 31 words (limit 25) (changed line)
 skills/acme-tool/SKILL.md W1 count 4, baseline 3 — rose
 check-skill: 12 files, 1 failing
 ```
 
 - A finding line has the form `path:line ID message`. The line number is 1-based.
+- In a rule that rose, a finding on a line that the diff changed ends with `(changed line)`. The
+  diff is against HEAD for `--all` and `--staged`, and against `A` for `--range A..B`. Look there
+  first: the new finding is usually one of them.
 - A count line says `rose` when the count is above the baseline. Fix a finding, or allow one
   that is a false positive. Do not raise the baseline to hide it.
 - A count line says `fell` when the count is below the baseline. The fix is good. Lower the

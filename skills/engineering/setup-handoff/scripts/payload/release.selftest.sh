@@ -419,9 +419,11 @@ chk_contains "another agy conversation's edit is refused" \
 chk_contains "another agy conversation cannot release it" \
   "$(env -u HANDOFF_SESSION_ID -u CLAUDE_SESSION_ID -u CLAUDE_CODE_SESSION_ID ANTIGRAVITY_CONVERSATION_ID=xs-agy-2 \
     HANDOFF_GROUP=beta "$XS/handoff" release b-agy --status open 2>&1)" "only its holder can release it"
+# --repo names the test board's audience: without it the banner takes repoName from the checkout
+# the suite runs in, and a checkout with its own .agents/handoff.json filters every doc out.
 chk "the session start banner rides in injectSteps" "yes" \
   "$(printf '{"conversationId":"xs-sess","hookEventName":"SessionStart"}' \
-    | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind sessionstart --tool antigravity 2> /dev/null \
+    | HANDOFF_GROUP=alpha bash "$XS/scripts/hooks.sh" --kind sessionstart --tool antigravity --repo acme-api 2> /dev/null \
     | python3 -I -c 'import json, sys; print("yes" if json.load(sys.stdin)["injectSteps"][0]["systemMessage"]["systemMessage"] else "no")' 2> /dev/null)"
 
 printf '\na bundle closes itself when its last child closes verified (ADR 0029)\n'

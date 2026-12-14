@@ -81,8 +81,9 @@ keeps no roles (ADR 0011), and `reviewer` stays a pointer (ADR 0016).
   right person is a judgment for whoever reads the approval, the same as for `reviewer`.
 - **The agent hook is advice.** A cooperative `PreToolUse` rule asks before an agent session runs
   `handoff approve` on Claude Code, Copilot and Antigravity
-  ([ADR 0032](0032-antigravity-replaces-gemini-cli-as-the-third-tool.md)); Gemini CLI has no ask
-  decision, so there the touch is the only prompt. The touch is the control, and the hook is only a prompt.
+  ([ADR 0032](0032-antigravity-replaces-gemini-cli-as-the-third-tool.md)). Gemini CLI documents no
+  ask decision, so there the touch is the only prompt. Its code accepts an undocumented "ask" (0.72
+  and 0.73), and this design does not rely on it. The touch is the control, and the hook is only a prompt.
 - **No schema bump.** The doc gains an optional section and no frontmatter field. Migration has
   nothing to do.
 

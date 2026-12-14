@@ -47,6 +47,7 @@ job_check_skill() { step "check-skill --all" . python3 -I skills/engineering/che
 # base. A CI_BASE that names no commit in this clone gets the default base instead.
 job_fixtures() {
   step "fixture boards match the payload" . bash scripts/sync-fixture-boards.sh --check || return 1
+  step "governance install matches the payload" . bash scripts/sync-governance.sh --check || return 1
   local base="${CI_BASE:-}"
   case "$base" in *[!0]*) ;; *) base="" ;; esac # empty, or the all-zero sha of a new ref
   # A force-push leaves the commit before the push out of the fetched history.
