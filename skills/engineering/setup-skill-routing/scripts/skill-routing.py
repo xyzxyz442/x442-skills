@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Render the .agents/skills.json cascade into Claude Code settings, and check for drift.
+
+  skill-routing.py sync   [--repo PATH] [--dry-run] [--discard]   exit 0 done, 1 error, 2 drift
+  skill-routing.py import [--repo PATH [--place]]                 exit 0 done, 1 error
+  skill-routing.py check  [--repo PATH]                           read-only; exit 1 on a FAIL
+
+--repo defaults to the git top level of the current folder, else the current folder.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import owned  # noqa: E402
+import routing  # noqa: E402
+
+LOCAL_KEYS = ("skillOverrides", "enabledPlugins")
+
+
+@dataclass
+class Target:
+    file: Path
+    key: str
+    kind: str
+    new: object
+    current: object
+
+    @property
+    def rkey(self) -> str:
+        return f"{self.file}#{self.key}"
+
+
+def _home() -> Path:
+    return Path(os.environ["HOME"]).resolve()
+
+
+def _repo(arg: str | None) -> Path:
+    if arg:
+        return Path(arg).expanduser().resolve()
+    proc = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True
+    )
+    return Path(proc.stdout.strip() if proc.returncode == 0 else Path.cwd()).resolve()
+
+
+def _settings(home: Path) -> Path:
+    return home / ".claude" / "settings.json"
+
+
+def _memory_md(home: Path) -> Path:
+    return home / ".claude" / "CLAUDE.md"
+
+
+def _empty(value: object) -> bool:
+    return value is None or value == {}
+
+
+def plan(home: Path, repo: Path, user: routing.Layer) -> list[Target]:
+    """Every target with its new and current value. Reads only."""
+    settings, md = _settings(home), _memory_md(home)
+    targets = [
+        Target(
+            settings,
+            "skillOverrides",
+            "user",
+            routing.resolve_user(home),
+            owned.read_key(settings, "skillOverrides"),
+        ),
+        Target(
+            md, "memory", "memory", owned.memory_line(user.memory), owned.read_block(md)
+        ),
+    ]
+    for target in routing.repo_targets(home, repo):
+        skills, plugins = routing.resolve_repo(target, home)
+        local = target / ".claude" / "settings.local.json"
+        for key, new in zip(LOCAL_KEYS, (skills, plugins)):
+            targets.append(Target(local, key, "repo", new, owned.read_key(local, key)))
+    seen = {t.rkey for t in targets}
+    for rkey in owned.load_record(home):
+        file, _, key = rkey.rpartition("#")
+        if key in LOCAL_KEYS and rkey not in seen:
+            path = Path(file)
+            targets.append(Target(path, key, "repo", {}, owned.read_key(path, key)))
+    return targets
+
+
+def _hand_edit(t: Target, record: dict[str, str]) -> bool:
+    if t.rkey in record:
+        return owned.fingerprint(t.current) != record[t.rkey]
+    return not _empty(t.current)
+
+
+def _drift(t: Target, record: dict[str, str]) -> bool:
+    return t.current != t.new and _hand_edit(t, record)
+
+
+def _missing_places(user: routing.Layer) -> list[Path]:
+    return [p for place in user.places for p in place.paths if not p.is_dir()]
+
+
+def _load(home: Path, repo: Path) -> tuple[routing.Layer, list[Target]]:
+    user = routing.user_layer(home)
+    if user is None:
+        raise LookupError("no ~/.agents/skills.json; run import first")
+    return user, plan(home, repo, user)
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    home = _home()
+    try:
+        user, targets = _load(home, _repo(args.repo))
+    except LookupError as exc:
+        print(exc)
+        return 1
+    except ValueError as exc:
+        print(f"error: {exc}")
+        return 1
+    for path in _missing_places(user):
+        print(f"[warn] place.missing {path} does not exist; skipped")
+    record = owned.load_record(home)
+    drifted = [t for t in targets if _drift(t, record)]
+    if drifted and not args.discard:
+        for t in drifted:
+            print(f"drift: {t.file} {t.key} changed since the last render")
+        print(
+            "Import the entries you want to keep, or rerun with --discard. Nothing written."
+        )
+        return 2
+    changed = 0
+    for t in targets:
+        if t.kind == "memory":
+            did = owned.write_block(t.file, t.new, args.dry_run)
+        else:
+            did = owned.write_key(t.file, t.key, t.new, args.dry_run)
+        if did:
+            changed += 1
+            print(f"{'would write' if args.dry_run else 'wrote'} {t.file} {t.key}")
+    if not changed:
+        print("no change")
+    if not args.dry_run:
+        new_record = dict(record)
+        for t in targets:
+            if _empty(t.new):
+                new_record.pop(t.rkey, None)
+            else:
+                new_record[t.rkey] = owned.fingerprint(t.new)
+        if new_record != record:
+            owned.save_record(home, new_record)
+    return 0
+
+
+def _read_json(path: Path) -> dict:
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def _tilde(path: Path, home: Path) -> str:
+    return f"~/{path.relative_to(home)}" if path.is_relative_to(home) else str(path)
+
+
+def cmd_import(args: argparse.Namespace) -> int:
+    home = _home()
+    layer_path = home / routing.LAYER_FILE
+    try:
+        data = _read_json(layer_path)
+        if args.repo is None:
+            source, dest_path = _settings(home), layer_path
+            dest = data.setdefault("skills", {})
+        else:
+            repo = _repo(args.repo)
+            source = repo / ".claude" / "settings.local.json"
+            if args.place:
+                dest_path = layer_path
+                places = data.setdefault("places", [])
+                entry = next(
+                    (
+                        p
+                        for p in places
+                        if repo in routing.parse_place(layer_path, p, home).paths
+                    ),
+                    None,
+                )
+                if entry is None:
+                    entry = {"paths": [_tilde(repo, home)]}
+                    places.append(entry)
+                dest = entry.setdefault("skills", {})
+            else:
+                dest_path = repo / routing.LAYER_FILE
+                data = _read_json(dest_path)
+                dest = data.setdefault("skills", {})
+        entries = owned.read_key(source, "skillOverrides")
+    except ValueError as exc:
+        print(f"error: {exc}")
+        return 1
+    dropped = [k for k in entries if ":" in k or entries[k] not in routing.STATES]
+    added = [k for k in entries if k not in dropped and k not in dest]
+    for key in added:
+        dest[key] = entries[key]
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    dest_path.write_text(json.dumps(data, indent=2) + "\n")
+    if entries:
+        record = owned.load_record(home)
+        record[f"{source}#skillOverrides"] = owned.fingerprint(entries)
+        owned.save_record(home, record)
+    print(f"imported {len(added)} entries from {source} into {dest_path}")
+    for key in dropped:
+        print(
+            f"dropped {key}: a plugin skill or an unknown state; skillOverrides cannot use it"
+        )
+    return 0
+
+
+def _git_ok(repo: Path, *args: str) -> bool:
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True
+    )
+    return proc.returncode == 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    home = _home()
+    repo = _repo(args.repo)
+    counts = {"PASS": 0, "warn": 0, "FAIL": 0}
+
+    def line(tag: str, check_id: str, msg: str) -> None:
+        counts[tag] = counts.get(tag, 0) + 1
+        print(f"[{tag}] {check_id} {msg}")
+
+    def summary() -> int:
+        print(
+            f"Summary: {counts['PASS']} passed, {counts['warn']} warnings, "
+            f"{counts['FAIL']} failed"
+        )
+        return 1 if counts["FAIL"] else 0
+
+    try:
+        user, targets = _load(home, repo)
+    except LookupError as exc:
+        line("skip", "layer.none", str(exc))
+        return summary()
+    except ValueError as exc:
+        line("FAIL", "layer.valid", str(exc))
+        return summary()
+    line("PASS", "layer.valid", "every layer parses")
+    record = owned.load_record(home)
+    for t in targets:
+        check_id = "memory.block" if t.kind == "memory" else f"{t.kind}.{t.key}"
+        if t.current == t.new:
+            line("PASS", check_id, str(t.file))
+        else:
+            why = "hand edit" if _hand_edit(t, record) else "stale, run sync"
+            line("FAIL", check_id, f"{t.file}: {why}")
+    installed = routing.installed_skills(home / ".claude" / "skills")
+    exact = {
+        k
+        for skills in [user.skills, *(p.skills for p in user.places)]
+        for k in skills
+        if not routing.is_pattern(k)
+    }
+    if exact - installed:
+        line("warn", "skill.not_installed", ", ".join(sorted(exact - installed)))
+    for path in _missing_places(user):
+        line("warn", "place.missing", f"{path} does not exist")
+    for target in routing.repo_targets(home, repo):
+        if _git_ok(target, "rev-parse", "--is-inside-work-tree") and not _git_ok(
+            target, "check-ignore", "-q", ".claude/settings.local.json"
+        ):
+            line("warn", "repo.local_ignored", f"{target}: git does not ignore it")
+    return summary()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sync = sub.add_parser("sync")
+    sync.add_argument("--repo")
+    sync.add_argument("--dry-run", action="store_true")
+    sync.add_argument("--discard", action="store_true")
+    imp = sub.add_parser("import")
+    imp.add_argument("--repo")
+    imp.add_argument("--place", action="store_true")
+    check = sub.add_parser("check")
+    check.add_argument("--repo")
+    args = parser.parse_args()
+    if args.cmd == "import" and args.place and args.repo is None:
+        parser.error("--place needs --repo")
+    return {"sync": cmd_sync, "import": cmd_import, "check": cmd_check}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

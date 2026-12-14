@@ -46,13 +46,13 @@ def write_key(settings: Path, key: str, value: dict, dry_run: bool) -> bool:
 
 
 def memory_line(memory: dict[str, str] | None) -> str | None:
-    if memory is None:
+    if not memory:
         return None
     parts = [
         f"{key} uses {'no tool' if tool == 'none' else tool}."
         for key, tool in sorted(memory.items())
     ]
-    parts = [parts[0]] + [p[0].upper() + p[1:] for p in parts[1:]] if parts else []
+    parts = [parts[0]] + [p[0].upper() + p[1:] for p in parts[1:]]
     return "Memory: " + " ".join(parts)
 
 

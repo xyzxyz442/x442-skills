@@ -171,6 +171,13 @@ class TargetTests(Base):
         self.user({"places": [{"paths": ["~/work/gone"], "skills": {"acme-c": "off"}}]})
         self.assertEqual(routing.repo_targets(self.home, None), [])
 
+    def test_home_as_target_has_only_user_layer(self):
+        self.user({"skills": {"acme-c": "off"}, "memory": {"recall": "x"}})
+        self.assertEqual(
+            [layer.kind for layer in routing.cascade(self.home, self.home)], ["user"]
+        )
+        self.assertEqual(routing.repo_targets(self.home, self.home), [])
+
     def test_current_without_layer_is_not_a_target(self):
         self.user({"skills": {"acme-c": "off"}})
         self.assertEqual(routing.repo_targets(self.home, self.repo), [])

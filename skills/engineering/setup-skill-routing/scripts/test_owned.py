@@ -97,6 +97,9 @@ class BlockTests(Base):
     def test_memory_line_none(self):
         self.assertIsNone(owned.memory_line(None))
 
+    def test_memory_line_empty_is_none(self):
+        self.assertIsNone(owned.memory_line({}))
+
     def test_block_append_replace_remove(self):
         original = "# Prefs\n\nKeep this.\n"
         self.md.write_text(original)

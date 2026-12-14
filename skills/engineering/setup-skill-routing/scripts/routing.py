@@ -66,7 +66,7 @@ def _plugins(path: Path, data: object) -> dict[str, bool]:
     return dict(data)
 
 
-def _place(path: Path, data: object, home: Path) -> Place:
+def parse_place(path: Path, data: object, home: Path) -> Place:
     if not isinstance(data, dict) or set(data) - _PLACE_KEYS:
         raise LayerError(f"{path}: a place entry takes only {sorted(_PLACE_KEYS)}")
     paths = []
@@ -106,7 +106,7 @@ def load_layer(path: Path, kind: str, home: Path) -> Layer:
         _skills(path, data.get("skills", {})),
         _plugins(path, data.get("plugins", {})),
         memory,
-        [_place(path, p, home) for p in places],
+        [parse_place(path, p, home) for p in places],
     )
 
 
@@ -120,13 +120,13 @@ def installed_skills(*dirs: Path) -> set[str]:
     return names
 
 
-def _is_pattern(key: str) -> bool:
+def is_pattern(key: str) -> bool:
     return any(c in key for c in "*?[")
 
 
 def expand(skills: dict[str, str], installed: set[str]) -> dict[str, str]:
-    patterns = sorted((k for k in skills if _is_pattern(k)), key=len, reverse=True)
-    out = {k: v for k, v in skills.items() if not _is_pattern(k)}
+    patterns = sorted((k for k in skills if is_pattern(k)), key=len, reverse=True)
+    out = {k: v for k, v in skills.items() if not is_pattern(k)}
     for name in installed - out.keys():
         for pattern in patterns:
             if fnmatchcase(name, pattern):
@@ -153,7 +153,7 @@ def cascade(target: Path, home: Path) -> list[Layer]:
         for place in user.places:
             if target in place.paths:
                 layers.append(Layer(user.path, "place", place.skills, place.plugins))
-    if (target / LAYER_FILE).is_file():
+    if target != home and (target / LAYER_FILE).is_file():
         layers.append(load_layer(target / LAYER_FILE, "repo", home))
     return layers
 
