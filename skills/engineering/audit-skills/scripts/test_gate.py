@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Tests for gate.py, with the stub scanner in testdata/ on PATH.
+
+Run: python3 -I test_gate.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from datetime import date
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import gate  # noqa: E402
+
+DAY = date(2026, 12, 15)
+
+
+def canned(verdict: str) -> str:
+    issue = {
+        "id": "E1",
+        "location": {"file": "SKILL.md", "start_line": 1},
+        "match_fingerprint": "fp",
+    }
+    return json.dumps(
+        {"risk_assessment": {"score": 50, "recommendation": verdict}, "issues": [issue]}
+    )
+
+
+class Gate(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.old_env = dict(os.environ)
+        os.environ["PATH"] = str(HERE / "testdata") + os.pathsep + "/usr/bin:/bin"
+        self.root = self.tmp / "audit"
+        self.src = self.tmp / "acme-pack"
+        self.add_skill("one")
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self.old_env)
+
+    def add_skill(
+        self, name: str, marker: str | None = None, content: str = ""
+    ) -> Path:
+        folder = self.src / "skills" / name
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "SKILL.md").write_text(f"---\nname: acme-{name}\n---\nbody\n")
+        if marker:
+            (folder / marker).write_text(content)
+        return folder
+
+    def run_gate(self, source=None, timeout=30):
+        return gate.gate(str(source or self.src), self.root, timeout, DAY)
+
+    def test_folder_safe(self):
+        code, text = self.run_gate()
+        self.assertEqual(code, 0)
+        self.assertIn("SAFE", text)
+        self.assertTrue(
+            (
+                self.root
+                / "gate"
+                / "acme-pack-2026-12-15"
+                / "source"
+                / "skills"
+                / "one"
+                / "SKILL.md"
+            ).is_file()
+        )
+
+    def test_worst_wins(self):
+        self.add_skill("two", ".stub-report.json", canned("CAUTION"))
+        code, text = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertIn("Verdict: CAUTION", text)
+        self.assertIn("E1|SKILL.md|fp", text)
+
+    def test_root_only(self):
+        bare = self.tmp / "acme-plugin"
+        bare.mkdir()
+        (bare / ".stub-report.json").write_text(canned("DO_NOT_INSTALL"))
+        code, text = self.run_gate(bare)
+        self.assertEqual(code, 1)
+        self.assertIn("Verdict: DO_NOT_INSTALL", text)
+
+    def test_timeout_is_2(self):
+        self.add_skill("slow", ".stub-sleep", "5")
+        code, text = self.run_gate(timeout=1)
+        self.assertEqual(code, 2)
+        self.assertIn("timed out", text)
+
+    def test_no_scanner_is_2(self):
+        os.environ["PATH"] = "/usr/bin:/bin"
+        code, text = self.run_gate()
+        self.assertEqual(code, 2)
+        self.assertIn("uv tool install", text)
+
+    def test_zip(self):
+        archive = self.tmp / "acme-pack.zip"
+        with zipfile.ZipFile(archive, "w") as z:
+            z.write(self.src / "skills" / "one" / "SKILL.md", "skills/one/SKILL.md")
+        code, _ = self.run_gate(archive)
+        self.assertEqual(code, 0)
+
+    def test_zip_escape_refused(self):
+        archive = self.tmp / "evil.zip"
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr(os.pardir + "/outside.txt", "x")  # a member that escapes
+        code, text = self.run_gate(archive)
+        self.assertEqual(code, 2)
+        self.assertFalse((self.root / "gate" / "outside.txt").exists())
+
+    def test_git_url(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        g = lambda *a: subprocess.run(
+            ["git", "-C", str(self.src), *a], check=True, capture_output=True, env=env
+        )  # noqa: E731
+        g("init", "-q")
+        g("add", "-A")
+        g(
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "x",
+        )
+        code, _ = self.run_gate("file://" + str(self.src))
+        self.assertEqual(code, 0)
+        self.assertTrue(
+            (
+                self.root
+                / "gate"
+                / "acme-pack-2026-12-15"
+                / "source"
+                / "skills"
+                / "one"
+            ).is_dir()
+        )
+
+    def test_second_gate_same_day(self):
+        self.run_gate()
+        self.run_gate()
+        self.assertTrue((self.root / "gate" / "acme-pack-2026-12-15-2").is_dir())
+
+    def test_never_runs_source(self):
+        marker = self.tmp / "ran"
+        script = self.src / "install.sh"
+        script.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        script.chmod(0o755)
+        self.run_gate()
+        self.assertFalse(marker.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
