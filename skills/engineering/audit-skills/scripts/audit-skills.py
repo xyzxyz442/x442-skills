@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""audit-skills — snapshot the installed skill set, diff two snapshots, gate a third-party source.
+
+No LLM runs anywhere. The only network use is SkillSpector's static stage (dependency names and
+versions to OSV.dev) and `git clone` when `gate` gets a URL.
+
+    audit-skills.py snapshot [--project DIR] [--context FILE] [--skill-doctor FILE]
+                             [--skip-security] [--jobs N] [--rescan] [--reuse-days N]
+                             [--scan-timeout S]
+    audit-skills.py import DIR
+    audit-skills.py diff [OLD NEW]
+    audit-skills.py gate SOURCE [--scan-timeout S]
+    audit-skills.py accept IDENTITY --skill NAME --reason TEXT
+    audit-skills.py check
+
+Every command takes --audit-dir DIR (default ~/.agents/audit). Exit codes: 0 ok; 1 check failed
+or gate verdict not SAFE; 2 usage error, missing input, or an incomplete gate.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+# The folder hash covers __pycache__, so the audit must not write bytecode into its own folder.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import accepted  # noqa: E402
+import compare  # noqa: E402
+import gate as gate_mod  # noqa: E402
+import inventory  # noqa: E402
+import quality  # noqa: E402
+import security  # noqa: E402
+import store  # noqa: E402
+import use  # noqa: E402
+
+SKILL_DIR = Path(__file__).resolve().parent.parent
+PARTS = ("inventory", "cost", "use", "security", "quality")
+MCP_KEYS = {"name", "scope", "transport"}
+OSV_NOTICE = (
+    "SkillSpector static runs locally and sends dependency names and versions to OSV.dev. "
+    "No LLM runs and no file content leaves the machine."
+)
+
+
+def _home() -> Path:
+    return Path(os.environ.get("HOME") or Path.home())
+
+
+def _err(msg: str) -> int:
+    print("audit-skills: " + msg, file=sys.stderr)
+    return 2
+
+
+def _part_line(name: str, part: dict) -> str:
+    status = (
+        part.get("status")
+        if name != "use"
+        else "context %s, skill-doctor %s"
+        % (part["context"]["status"], part["skill_doctor"]["status"])
+    )
+    extra = ""
+    if name == "inventory":
+        extra = " — %d skills, %d plugins, %d MCP servers" % (
+            len(part["skills"]),
+            len(part["plugins"] or []),
+            len(part["mcp"] or []),
+        )
+    elif name == "security" and part.get("skills"):
+        states: dict = {}
+        for s in part["skills"].values():
+            states[s["state"]] = states.get(s["state"], 0) + 1
+        extra = " — " + ", ".join("%d %s" % (n, k) for k, n in sorted(states.items()))
+    elif part.get("reason"):
+        extra = " — " + part["reason"]
+    return "%-9s %s%s" % (name + ":", status, extra)
+
+
+def cmd_snapshot(a, root: Path) -> int:
+    project = Path(a.project or os.getcwd()).resolve()
+    for label, path in (("--context", a.context), ("--skill-doctor", a.skill_doctor)):
+        if path and not Path(path).is_file():
+            return _err("%s: no such file: %s" % (label, path))
+    snaps = store.list_snapshots(root)
+    previous_dir = snaps[-1] if snaps else None
+    previous = store.read(previous_dir) if previous_dir else None
+    folder = store.new_snapshot_dir(root, date.today())
+    print("snapshot: %s" % folder)
+
+    home = _home()
+    inv = inventory.inventory_part(home, project)
+    snap = {
+        "schema": store.SCHEMA,
+        "created": datetime.now(timezone.utc).isoformat(),
+        "origin": "snapshot",
+        "project": str(project),
+        "tools": {
+            "skillspector": security.skillspector_version(),
+            "python": platform.python_version(),
+        },
+        "inventory": inv,
+        "cost": inventory.cost_part(inv["skills"]),
+        "use": use.use_part(
+            Path(a.context) if a.context else None,
+            Path(a.skill_doctor) if a.skill_doctor else None,
+            folder,
+        ),
+    }
+    if a.skip_security:
+        snap["security"] = {"status": "skipped", "skills": {}}
+    else:
+        print(OSV_NOTICE)
+        snap["security"] = security.security_part(
+            inv["skills"],
+            folder,
+            previous,
+            previous_dir,
+            a.jobs,
+            a.scan_timeout,
+            a.reuse_days,
+            a.rescan,
+            progress=lambda line: print("  " + line, file=sys.stderr, flush=True),
+        )
+    snap["quality"] = quality.quality_part(inv["skills"], SKILL_DIR, home)
+    store.write(folder, snap)
+    for name in PARTS:
+        print(_part_line(name, snap[name]))
+    return 0
+
+
+def cmd_import(a, root: Path) -> int:
+    folder = Path(a.dir)
+    if not (folder / "inventory.json").is_file():
+        return _err("no inventory.json in %s" % folder)
+    snap = store.import_step1(folder)
+    print("imported: %s" % (folder / store.NAME))
+    for name in PARTS:
+        part = snap[name]
+        print(
+            "%-9s %s"
+            % (name + ":", part.get("status", "-") if name != "use" else "notes kept")
+        )
+    verdicts: dict = {}
+    for s in snap["security"]["skills"].values():
+        verdicts[s["verdict"]] = verdicts.get(s["verdict"], 0) + 1
+    print(
+        "skills: %d; verdicts: %s"
+        % (
+            len(snap["inventory"]["skills"]),
+            ", ".join("%s %d" % (k, n) for k, n in sorted(verdicts.items(), key=str)),
+        )
+    )
+    return 0
+
+
+def cmd_diff(a, root: Path) -> int:
+    if a.old and a.new:
+        old_dir, new_dir = Path(a.old), Path(a.new)
+    elif a.old or a.new:
+        return _err("diff takes both OLD and NEW, or neither")
+    else:
+        snaps = store.list_snapshots(root)
+        if len(snaps) < 2:
+            return _err(
+                "diff needs two snapshots under %s; found %d" % (root, len(snaps))
+            )
+        old_dir, new_dir = snaps[-2], snaps[-1]
+    for d in (old_dir, new_dir):
+        if not (d / store.NAME).is_file():
+            return _err("not a snapshot (no %s): %s" % (store.NAME, d))
+    d = compare.diff(store.read(old_dir), store.read(new_dir), accepted.load(root))
+    report = new_dir / "diff.md"
+    report.write_text(compare.render_md(d), encoding="utf-8")
+    (new_dir / "diff.json").write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8")
+    print(compare.summary(d, report))
+    return 0
+
+
+def cmd_gate(a, root: Path) -> int:
+    code, text = gate_mod.gate(a.source, root, a.scan_timeout, date.today())
+    print(text)
+    return code
+
+
+def cmd_accept(a, root: Path) -> int:
+    snaps = store.list_snapshots(root)
+    if not snaps:
+        return _err("no snapshot under %s" % root)
+    scan = (store.read(snaps[-1]).get("security") or {}).get("skills", {}).get(
+        a.skill
+    ) or {}
+    count = (scan.get("findings") or {}).get(a.identity)
+    if not count:
+        return _err(
+            "%s has no finding %s in the newest snapshot (%s)"
+            % (a.skill, a.identity, snaps[-1])
+        )
+    try:
+        accepted.add(root, a.skill, a.identity, count, a.reason, date.today())
+    except ValueError as e:
+        return _err(str(e))
+    print("accepted: %s %s x%d — %s" % (a.skill, a.identity, count, a.reason.strip()))
+    return 0
+
+
+def cmd_check(a, root: Path) -> int:
+    results: list[tuple[str, str, str]] = []
+
+    def check(ok: bool, cid: str, msg: str) -> None:
+        results.append(("ok" if ok else "FAIL", cid, msg))
+
+    snaps = store.list_snapshots(root)
+    if not snaps:
+        print("[skip] snapshot.none — no snapshot under %s" % root)
+        print("Summary: 0 passed, 0 warnings, 0 failed")
+        return 0
+    try:
+        snap = store.read(snaps[-1])
+    except ValueError as e:
+        snap = {}
+        check(False, "snapshot.json", "unreadable: %s" % e)
+    check(
+        snap.get("schema") == store.SCHEMA,
+        "snapshot.schema",
+        "schema is %s" % snap.get("schema"),
+    )
+    for name in PARTS:
+        part = snap.get(name)
+        if name == "use":
+            ok = isinstance(part, dict) and all(
+                "status" in (part.get(k) or {}) for k in ("context", "skill_doctor")
+            )
+        else:
+            ok = isinstance(part, dict) and "status" in part
+        check(
+            ok,
+            "part." + name,
+            "present with a status" if ok else "missing or without a status",
+        )
+    extra = [
+        m
+        for m in ((snap.get("inventory") or {}).get("mcp") or [])
+        if set(m) != MCP_KEYS
+    ]
+    check(
+        not extra,
+        "mcp.keys",
+        (
+            "MCP entries hold only name, scope, transport"
+            if not extra
+            else "%d MCP entries hold other keys: %s"
+            % (len(extra), ", ".join(str(m.get("name")) for m in extra))
+        ),
+    )
+    try:
+        entries = accepted.load(root)
+        bad = [e for e in entries if not str(e.get("reason") or "").strip()]
+        check(
+            not bad,
+            "accepted.reason",
+            (
+                "%d accepted entries, each with a reason" % len(entries)
+                if not bad
+                else "%d accepted entries have no reason" % len(bad)
+            ),
+        )
+    except ValueError as e:
+        check(False, "accepted.json", "unreadable: %s" % e)
+
+    print("Snapshot: %s" % snaps[-1])
+    for level, cid, msg in results:
+        print("[%s] %s — %s" % (level, cid, msg))
+    failed = sum(1 for r in results if r[0] == "FAIL")
+    print("Summary: %d passed, 0 warnings, %d failed" % (len(results) - failed, failed))
+    return 1 if failed else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--audit-dir", help="audit root (default ~/.agents/audit)")
+    p = argparse.ArgumentParser(prog="audit-skills", description=__doc__.split("\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("snapshot", parents=[common])
+    s.add_argument("--project")
+    s.add_argument("--context")
+    s.add_argument("--skill-doctor")
+    s.add_argument("--skip-security", action="store_true")
+    s.add_argument("--jobs", type=int, default=4)
+    s.add_argument("--rescan", action="store_true")
+    s.add_argument("--reuse-days", type=int, default=30)
+    s.add_argument("--scan-timeout", type=int, default=120)
+    s.set_defaults(fn=cmd_snapshot)
+
+    s = sub.add_parser("import", parents=[common])
+    s.add_argument("dir")
+    s.set_defaults(fn=cmd_import)
+
+    s = sub.add_parser("diff", parents=[common])
+    s.add_argument("old", nargs="?")
+    s.add_argument("new", nargs="?")
+    s.set_defaults(fn=cmd_diff)
+
+    s = sub.add_parser("gate", parents=[common])
+    s.add_argument("source")
+    s.add_argument("--scan-timeout", type=int, default=120)
+    s.set_defaults(fn=cmd_gate)
+
+    s = sub.add_parser("accept", parents=[common])
+    s.add_argument("identity")
+    s.add_argument("--skill", required=True)
+    s.add_argument("--reason", required=True)
+    s.set_defaults(fn=cmd_accept)
+
+    s = sub.add_parser("check", parents=[common])
+    s.set_defaults(fn=cmd_check)
+
+    a = p.parse_args(argv)
+    root = Path(a.audit_dir) if a.audit_dir else _home() / ".agents" / "audit"
+    return a.fn(a, root)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

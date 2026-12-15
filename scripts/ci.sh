@@ -85,6 +85,15 @@ job_installer() {
   step "test_routing.py" skills/engineering/setup-skill-routing/scripts python3 -I test_routing.py || rc=1
   step "test_owned.py" skills/engineering/setup-skill-routing/scripts python3 -I test_owned.py || rc=1
   step "test_cli.py" skills/engineering/setup-skill-routing/scripts python3 -I test_cli.py || rc=1
+  step "audit-skills test_fingerprint.py" skills/engineering/audit-skills/scripts python3 -I test_fingerprint.py || rc=1
+  step "audit-skills test_inventory.py" skills/engineering/audit-skills/scripts python3 -I test_inventory.py || rc=1
+  step "audit-skills test_use.py" skills/engineering/audit-skills/scripts python3 -I test_use.py || rc=1
+  step "audit-skills test_security.py" skills/engineering/audit-skills/scripts python3 -I test_security.py || rc=1
+  step "audit-skills test_quality.py" skills/engineering/audit-skills/scripts python3 -I test_quality.py || rc=1
+  step "audit-skills test_store.py" skills/engineering/audit-skills/scripts python3 -I test_store.py || rc=1
+  step "audit-skills test_compare.py" skills/engineering/audit-skills/scripts python3 -I test_compare.py || rc=1
+  step "audit-skills test_gate.py" skills/engineering/audit-skills/scripts python3 -I test_gate.py || rc=1
+  step "audit-skills test_cli.py" skills/engineering/audit-skills/scripts python3 -I test_cli.py || rc=1
   return $rc
 }
 
