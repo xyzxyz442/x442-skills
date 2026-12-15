@@ -52,6 +52,14 @@ def _security(old: dict, new: dict, accepted: list[dict]) -> dict:
             "verdict_changed": [],
             "incomplete": [],
         }
+    if (old.get("security") or {}).get("status") != "ok":
+        return {
+            "status": "old snapshot has no security part",
+            "new": [],
+            "accepted": 0,
+            "verdict_changed": [],
+            "incomplete": [],
+        }
     olds = (old.get("security") or {}).get("skills") or {}
     acc: dict = {}
     for e in accepted:
@@ -143,6 +151,10 @@ def diff(old: dict, new: dict, accepted: list[dict]) -> dict:
                 "The %s snapshot is an import of a hand-made folder: folder hashes, plugins and "
                 "MCP servers were not recorded and read as unknown." % label
             )
+    if (old.get("security") or {}).get("status") != "ok":
+        notes.append(
+            "The old snapshot has no security part, so no finding is reported as new."
+        )
     a, b = _rows(old), _rows(new)
     common = sorted(set(a) & set(b))
     unknown = [

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,17 @@ class Cli(unittest.TestCase):
             PATH=str(HERE / "testdata") + os.pathsep + "/usr/bin:/bin",
             STUB_LOG=str(self.log),
         )
+
+    def test_cli_writes_no_bytecode_into_its_folder(self):
+        scripts = self.tmp / "copy" / "scripts"
+        shutil.copytree(HERE, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+        subprocess.run(
+            [sys.executable, "-I", str(scripts / "audit-skills.py"), "check"],
+            capture_output=True,
+            env=dict(self.env, PYTHONDONTWRITEBYTECODE=""),
+            cwd=self.tmp,
+        )
+        self.assertEqual(list(scripts.rglob("*.pyc")), [])
 
     def cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import zipfile
 from datetime import date
@@ -51,7 +52,24 @@ def _new_dir(root: Path, name: str, today: date) -> Path:
             n += 1
 
 
-def _fetch(source: str, dest: Path) -> None:
+def _links_out(copy: Path) -> list[str]:
+    """Symlinks in the copy whose target is absolute or resolves outside the copy."""
+    top = copy.resolve()
+    out = []
+    for dirpath, dirnames, filenames in os.walk(copy, followlinks=False):
+        for n in dirnames + filenames:
+            p = Path(dirpath) / n
+            if not p.is_symlink():
+                continue
+            target = os.readlink(p)
+            r = (p.parent / target).resolve()
+            if os.path.isabs(target) or (r != top and top not in r.parents):
+                out.append("%s -> %s" % (p.relative_to(copy).as_posix(), target))
+    return out
+
+
+def _fetch(source: str, dest: Path) -> list[str]:
+    """Copy the source into dest; return zip members that unzip would make into symlinks."""
     if URL.match(source):
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
         proc = subprocess.run(
@@ -79,11 +97,18 @@ def _fetch(source: str, dest: Path) -> None:
                 target = (dest / member).resolve()
                 if target != top and top not in target.parents:
                     raise GateError("zip member escapes the target folder: %s" % member)
+            links = [
+                "%s (a symlink in the zip)" % i.filename
+                for i in z.infolist()
+                if stat.S_ISLNK(i.external_attr >> 16)
+            ]
             z.extractall(dest)
+            return links
     elif Path(source).is_dir():
         shutil.copytree(source, dest, symlinks=True)
     else:
         raise GateError("not a git URL, a folder or a zip: %s" % source)
+    return []
 
 
 def gate(source: str, root: Path, timeout: int, today: date) -> tuple[int, str]:
@@ -92,7 +117,7 @@ def gate(source: str, root: Path, timeout: int, today: date) -> tuple[int, str]:
     folder = _new_dir(root, _name(source), today)
     copy = folder / "source"
     try:
-        _fetch(source, copy)
+        links = _fetch(source, copy) + _links_out(copy)
     except (GateError, OSError, zipfile.BadZipFile) as e:
         return 2, "Gate stopped: %s" % e
 
@@ -118,8 +143,13 @@ def gate(source: str, root: Path, timeout: int, today: date) -> tuple[int, str]:
         key=ORDER.get,
         default=None,
     )
+    if links and worst == "SAFE":
+        worst = "CAUTION"
     verdict = "INCOMPLETE" if incomplete else worst
     lines = ["Verdict: %s" % verdict]
+    if links:
+        lines.append("Links that leave the source (an install could read outside it):")
+        lines += ["  " + link for link in sorted(links)]
     for label, s in scans.items():
         state = s["verdict"] if s["state"] == "scanned" else s["state"]
         lines.append(
@@ -129,7 +159,15 @@ def gate(source: str, root: Path, timeout: int, today: date) -> tuple[int, str]:
             lines.append("    %s x%d" % (ident, n))
     lines.append("Copy and reports kept at: %s" % folder)
     (folder / "verdict.json").write_text(
-        json.dumps({"source": source, "verdict": verdict, "scans": scans}, indent=1)
+        json.dumps(
+            {
+                "source": source,
+                "verdict": verdict,
+                "links_out": sorted(links),
+                "scans": scans,
+            },
+            indent=1,
+        )
         + "\n"
     )
     if incomplete:

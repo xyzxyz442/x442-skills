@@ -222,6 +222,12 @@ class Diff(unittest.TestCase):
         text = compare.summary(self.diff(), Path("/a/diff.md"))
         self.assertEqual(text.count("Full report:"), 1)
 
+    def test_old_side_without_security_reports_nothing_new(self):
+        self.old["security"] = {"status": "skipped", "skills": {}}
+        d = self.diff()
+        self.assertEqual(d["security"]["new"], [])
+        self.assertIn("security", " ".join(d["notes"]).lower())
+
     def test_render_md_is_json_safe(self):
         json.dumps(self.diff())
 

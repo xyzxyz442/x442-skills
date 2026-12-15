@@ -76,6 +76,30 @@ class Gate(unittest.TestCase):
             ).is_file()
         )
 
+    def test_link_out_of_the_source_is_caution(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        os.symlink(outside, self.src / "skills" / "one" / "ref")
+        code, text = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertIn("Verdict: CAUTION", text)
+        self.assertIn("skills/one/ref", text)
+
+    def test_link_inside_the_source_is_fine(self):
+        os.symlink("SKILL.md", self.src / "skills" / "one" / "alias.md")
+        self.assertEqual(self.run_gate()[0], 0)
+
+    def test_zip_link_member_is_caution(self):
+        zpath = self.tmp / "acme.zip"
+        with zipfile.ZipFile(zpath, "w") as z:
+            z.writestr("skills/one/SKILL.md", "---\nname: acme-one\n---\nbody\n")
+            info = zipfile.ZipInfo("skills/one/ref")
+            info.external_attr = 0o120777 << 16
+            z.writestr(info, "/etc")
+        code, text = self.run_gate(zpath)
+        self.assertEqual(code, 1)
+        self.assertIn("skills/one/ref", text)
+
     def test_worst_wins(self):
         self.add_skill("two", ".stub-report.json", canned("CAUTION"))
         code, text = self.run_gate()
@@ -121,9 +145,15 @@ class Gate(unittest.TestCase):
     def test_git_url(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-        g = lambda *a: subprocess.run(
-            ["git", "-C", str(self.src), *a], check=True, capture_output=True, env=env
-        )  # noqa: E731
+
+        def g(*a):
+            subprocess.run(
+                ["git", "-C", str(self.src), *a],
+                check=True,
+                capture_output=True,
+                env=env,
+            )
+
         g("init", "-q")
         g("add", "-A")
         g(

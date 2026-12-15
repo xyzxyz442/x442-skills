@@ -50,7 +50,8 @@ python3 -I SKILL_DIR/scripts/audit-skills.py COMMAND [--audit-dir DIR]
 - `--project DIR` names the project. Overrides and plugins differ per repo. The default is the
   current folder.
 - `--context FILE` and `--skill-doctor FILE` name the person's pasted output (see below).
-- `--skip-security` skips the scan, for a quick cost check.
+- `--skip-security` skips the scan, for a quick cost check. A diff against such a snapshot reports no
+  finding as new.
 - `--jobs N` runs N scans at once. The default is 4.
 - `--scan-timeout S` stops one scan after S seconds. The default is 120, and 0 means no limit.
 - `--reuse-days N` and `--rescan` control reuse. Reuse is described below.
@@ -106,7 +107,7 @@ report when all of these hold:
 
 - the skill folder hash is equal;
 - the SkillSpector version is equal;
-- the previous snapshot is at most 30 days old;
+- the scan ran at most 30 days ago (a reused report keeps the time of its first scan);
 - the previous scan finished.
 
 New advisories reach OSV.dev all the time, so reuse has an age limit. A scan that timed out or
@@ -141,7 +142,8 @@ new again. Nothing removes an accepted entry.
 evidence. It scans every folder that holds a `SKILL.md`, and it scans the whole source once. That
 whole-source scan covers a plugin's hooks, scripts and MCP configs. The verdict is the worst scan.
 It never runs anything from the source. A scan that timed out or failed gives the verdict
-INCOMPLETE and exit 2. Accepted findings do not apply to a gate.
+INCOMPLETE and exit 2. A symlink whose target is absolute or outside the source makes a SAFE
+verdict CAUTION, and the gate lists it. Accepted findings do not apply to a gate.
 
 ## The first audit after step 1
 

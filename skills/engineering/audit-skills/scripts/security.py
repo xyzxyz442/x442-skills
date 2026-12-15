@@ -8,6 +8,7 @@ exists because a new advisory can flag a folder that did not change.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -28,7 +29,15 @@ FINISHED = ("scanned", "reused")
 
 
 def safe_name(skill: str) -> str:
+    """The step-1 report file stem; only the import uses it to find those reports."""
     return skill.replace(":", "__").replace(" ", "_")
+
+
+def report_name(skill: str) -> str:
+    """A report file name that cannot leave its folder or collide; the name is untrusted."""
+    readable = re.sub(r"[^A-Za-z0-9._-]", "_", skill.replace(":", "__"))[:80]
+    digest = hashlib.sha256(skill.encode("utf-8")).hexdigest()[:8]
+    return "%s-%s.json" % (readable, digest)
 
 
 def skillspector_version() -> str | None:
@@ -90,6 +99,7 @@ def scan_dir(folder: Path, out: Path, timeout: int) -> dict:
         return scan
     scan.update(
         state="scanned",
+        scanned_at=datetime.now(timezone.utc).isoformat(),
         verdict=risk.get("recommendation"),
         score=risk.get("score"),
         findings=fingerprint.findings(report),
@@ -116,11 +126,6 @@ def _reusable(
         return None
     if (previous.get("tools") or {}).get("skillspector") != version:
         return None
-    created = _parse_time(previous.get("created"))
-    if created is None or datetime.now(timezone.utc) - created > timedelta(
-        days=reuse_days
-    ):
-        return None
     prev_rows = {
         r.get("skill"): r for r in (previous.get("inventory") or {}).get("skills") or []
     }
@@ -132,6 +137,12 @@ def _reusable(
         not prev_scan
         or prev_scan.get("state") not in FINISHED
         or not prev_scan.get("report")
+    ):
+        return None
+    # A reused scan keeps its first scan time, so the age limit holds across a chain of reuses.
+    scanned = _parse_time(prev_scan.get("scanned_at") or previous.get("created"))
+    if scanned is None or datetime.now(timezone.utc) - scanned > timedelta(
+        days=reuse_days
     ):
         return None
     src = Path(previous_dir) / prev_scan["report"]
@@ -155,7 +166,7 @@ def security_part(
     dest = Path(dest)
 
     def one(row: dict) -> tuple[str, dict]:
-        rel = "skillspector/%s/%s.json" % (row["source"], safe_name(row["skill"]))
+        rel = "skillspector/%s/%s" % (row["source"], report_name(row["skill"]))
         reuse = (
             None
             if rescan
@@ -172,6 +183,9 @@ def security_part(
         progress("%-9s %s" % (scan["state"], row["skill"]))
         return row["skill"], scan
 
+    # Rows come in load order (user before project), so the first row of a name is the copy that
+    # loads; a shadowed copy is never scanned and cannot replace the loaded copy's result.
+    loaded = list({r["skill"]: r for r in reversed(rows)}.values())[::-1]
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        results = dict(pool.map(one, rows))
+        results = dict(pool.map(one, loaded))
     return {"status": "ok", "skills": results}

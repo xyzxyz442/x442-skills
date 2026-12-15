@@ -220,8 +220,9 @@ and four after, the diff reports one new finding.
 One hash rule serves the reuse rule and, later, the reminder hook, so the ADR records it as a
 contract. The hash of a folder is SHA-256 over its files in sorted relative-path order. Each file
 adds its relative path and its bytes. A symlink adds its path and its target text and is not
-followed. `.git`, `__pycache__` and `.DS_Store` are skipped, because a run of the skill's own
-scripts writes `__pycache__`. There is no size cap. The install hash is SHA-256 over the sorted list
+followed. `.git` and `.DS_Store` are skipped. `__pycache__` is hashed, because Python runs the
+compiled files in it. The audit sets `sys.dont_write_bytecode`, so its own runs change no hash.
+This changed after the final review. There is no size cap. The install hash is SHA-256 over the sorted list
 of `full name|folder hash` rows and `plugin|version|gitCommitSha` rows.
 
 ### The commands
@@ -236,7 +237,8 @@ of `full name|folder hash` rows and `plugin|version|gitCommitSha` rows.
   - **reuses a report** when all four of these hold:
     - the skill folder's content hash equals its hash in the newest earlier snapshot;
     - that snapshot used the same SkillSpector version;
-    - it is at most 30 days old (`--reuse-days`);
+    - its scan ran at most 30 days ago (`--reuse-days`). A reused report keeps the time of its
+      first scan, so a chain of reuses cannot keep it past the limit.
     - its scan of that folder finished: not `timed out`, not `failed`.
 
     It copies that raw report and marks the row `reused`. The static stage checks dependencies

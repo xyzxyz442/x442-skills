@@ -27,6 +27,8 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+# The folder hash covers __pycache__, so the audit must not write bytecode into its own folder.
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import accepted  # noqa: E402
 import compare  # noqa: E402

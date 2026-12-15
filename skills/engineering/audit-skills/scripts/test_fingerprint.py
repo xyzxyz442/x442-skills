@@ -51,12 +51,19 @@ class FolderHash(unittest.TestCase):
 
     def test_folder_hash_ignores_line_noise(self):
         before = fingerprint.folder_hash(self.skill)
-        for rel in ("__pycache__/x.pyc", ".git/HEAD", ".DS_Store"):
+        for rel in (".git/HEAD", ".DS_Store"):
             p = self.skill / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text("noise")
         self.assertEqual(fingerprint.folder_hash(self.skill), before)
         (self.skill / "SKILL.md").write_text("---\nname: acme-a\n---\nbodY\n")
+        self.assertNotEqual(fingerprint.folder_hash(self.skill), before)
+
+    def test_folder_hash_sees_compiled_python(self):
+        before = fingerprint.folder_hash(self.skill)
+        pyc = self.skill / "scripts" / "__pycache__" / "mod.cpython-312.pyc"
+        pyc.parent.mkdir(parents=True)
+        pyc.write_bytes(b"planted")
         self.assertNotEqual(fingerprint.folder_hash(self.skill), before)
 
     def test_folder_hash_symlink_not_followed(self):

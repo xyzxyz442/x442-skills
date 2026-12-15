@@ -115,10 +115,28 @@ class Scan(Base):
 
     def test_colon_name_report_path(self):
         got = self.run_part([self.skill("acme-plugin:do-thing")])["skills"]
-        self.assertEqual(
-            got["acme-plugin:do-thing"]["report"],
-            "skillspector/user/acme-plugin__do-thing.json",
-        )
+        rel = got["acme-plugin:do-thing"]["report"]
+        self.assertTrue(rel.startswith("skillspector/user/acme-plugin__do-thing-"), rel)
+        self.assertTrue(rel.endswith(".json"), rel)
+
+    def test_hostile_name_stays_in_the_snapshot(self):
+        row = self.skill("acme-x")
+        row["skill"] = "/".join([os.pardir] * 3 + ["victim"])
+        got = self.run_part([row])["skills"][row["skill"]]
+        report = (self.dest / got["report"]).resolve()
+        self.assertIn(self.dest.resolve() / "skillspector" / "user", report.parents)
+        self.assertEqual(list(self.tmp.glob("victim*")), [])
+
+    def test_similar_names_get_distinct_reports(self):
+        rows = [self.skill("acme a"), self.skill("acme_a")]
+        got = self.run_part(rows)["skills"]
+        self.assertNotEqual(got["acme a"]["report"], got["acme_a"]["report"])
+
+    def test_shadowed_copy_is_not_scanned(self):
+        user = self.skill("acme-a")
+        project = dict(self.skill("acme-a-project"), source="project", skill="acme-a")
+        self.run_part([user, project])
+        self.assertEqual(self.logged(), [user["real_path"]])
 
     def test_parallel_all_scanned(self):
         rows = [self.skill(f"acme-{i}") for i in range(6)]
@@ -128,7 +146,15 @@ class Scan(Base):
 
 
 class Reuse(Base):
-    def previous(self, row, days=1, version="0.0.0-stub", state="scanned", hash_=None):
+    def previous(
+        self,
+        row,
+        days=1,
+        version="0.0.0-stub",
+        state="scanned",
+        hash_=None,
+        scanned_days=None,
+    ):
         prev_dir = self.tmp / "prev"
         rel = "skillspector/user/acme-a.json"
         (prev_dir / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -152,7 +178,24 @@ class Reuse(Base):
                 },
             },
         }
+        if scanned_days is not None:
+            snap["security"]["skills"]["acme-a"]["scanned_at"] = (
+                datetime.now(timezone.utc) - timedelta(days=scanned_days)
+            ).isoformat()
         return snap, prev_dir
+
+    def test_reuse_keeps_the_scan_time(self):
+        row = self.skill("acme-a")
+        snap, prev_dir = self.previous(row, scanned_days=10)
+        got = self.run_part([row], snap, prev_dir)["skills"]["acme-a"]
+        self.assertEqual(got["state"], "reused")
+        self.assertEqual(
+            got["scanned_at"], snap["security"]["skills"]["acme-a"]["scanned_at"]
+        )
+
+    def test_fresh_scan_records_its_time(self):
+        got = self.run_part([self.skill("acme-a")])["skills"]["acme-a"]
+        self.assertIsNotNone(security._parse_time(got.get("scanned_at")))
 
     def test_reuse(self):
         row = self.skill("acme-a")
@@ -168,6 +211,7 @@ class Reuse(Base):
             "hash differs": dict(hash_="other"),
             "version differs": dict(version="9.9.9"),
             "too old": dict(days=31),
+            "chained reuse too old": dict(days=1, scanned_days=31),
             "timed out before": dict(state="timed out"),
         }
         for label, kw in cases.items():

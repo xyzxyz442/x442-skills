@@ -2,7 +2,8 @@
 
 A finding's identity is `rule|file|key`, where the key is SkillSpector's `match_fingerprint`, else
 a hash of the collapsed `code_snippet`, else `line:N`. A folder hash covers every file's relative
-path and bytes in sorted order; symlinks add their target text and are not followed.
+path and bytes in sorted order; symlinks add their target text and are not followed. Compiled
+Python in `__pycache__` is hashed too, because Python runs it.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import os
 from collections import Counter
 from pathlib import Path
 
-SKIP = {".git", "__pycache__", ".DS_Store"}
+SKIP = {".git", ".DS_Store"}
 
 
 def identity(issue: dict) -> str:
