@@ -81,13 +81,22 @@ def _part_line(name: str, part: dict) -> str:
     return "%-9s %s%s" % (name + ":", status, extra)
 
 
+def _scanned(snaps: list[Path]) -> list[Path]:
+    """The snapshots whose security part ran, oldest first."""
+    return [
+        s for s in snaps if (store.read(s).get("security") or {}).get("status") == "ok"
+    ]
+
+
 def cmd_snapshot(a, root: Path) -> int:
     project = Path(a.project or os.getcwd()).resolve()
     for label, path in (("--context", a.context), ("--skill-doctor", a.skill_doctor)):
         if path and not Path(path).is_file():
             return _err("%s: no such file: %s" % (label, path))
     snaps = store.list_snapshots(root)
-    previous_dir = snaps[-1] if snaps else None
+    # The reuse base is the newest snapshot that scanned; a --skip-security one has no reports.
+    scanned = _scanned(snaps)
+    previous_dir = scanned[-1] if scanned else None
     previous = store.read(previous_dir) if previous_dir else None
     folder = store.new_snapshot_dir(root, date.today())
     print("snapshot: %s" % folder)
@@ -169,7 +178,11 @@ def cmd_diff(a, root: Path) -> int:
             return _err(
                 "diff needs two snapshots under %s; found %d" % (root, len(snaps))
             )
-        old_dir, new_dir = snaps[-2], snaps[-1]
+        # When the newest snapshot scanned, compare it with the newest earlier one that also
+        # scanned, so a --skip-security snapshot between them hides no new finding.
+        new_dir = snaps[-1]
+        earlier = _scanned(snaps[:-1]) if _scanned([new_dir]) else []
+        old_dir = earlier[-1] if earlier else snaps[-2]
     for d in (old_dir, new_dir):
         if not (d / store.NAME).is_file():
             return _err("not a snapshot (no %s): %s" % (store.NAME, d))
@@ -188,16 +201,16 @@ def cmd_gate(a, root: Path) -> int:
 
 
 def cmd_accept(a, root: Path) -> int:
-    snaps = store.list_snapshots(root)
+    snaps = _scanned(store.list_snapshots(root))
     if not snaps:
-        return _err("no snapshot under %s" % root)
+        return _err("no scanned snapshot under %s" % root)
     scan = (store.read(snaps[-1]).get("security") or {}).get("skills", {}).get(
         a.skill
     ) or {}
     count = (scan.get("findings") or {}).get(a.identity)
     if not count:
         return _err(
-            "%s has no finding %s in the newest snapshot (%s)"
+            "%s has no finding %s in the newest scanned snapshot (%s)"
             % (a.skill, a.identity, snaps[-1])
         )
     try:

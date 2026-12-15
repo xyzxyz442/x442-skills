@@ -66,6 +66,20 @@ class FolderHash(unittest.TestCase):
         pyc.write_bytes(b"planted")
         self.assertNotEqual(fingerprint.folder_hash(self.skill), before)
 
+    @unittest.skipIf(os.geteuid() == 0, "root reads every folder")
+    def test_folder_hash_sees_an_unreadable_folder(self):
+        sub = self.skill / "refs"
+        sub.mkdir()
+        (sub / "a.md").write_text("a")
+        sub.chmod(0)
+        try:
+            locked = fingerprint.folder_hash(self.skill)
+        finally:
+            sub.chmod(0o755)
+        (sub / "a.md").unlink()
+        sub.rmdir()
+        self.assertNotEqual(locked, fingerprint.folder_hash(self.skill))
+
     def test_folder_hash_symlink_not_followed(self):
         outside = self.tmp / "outside.txt"
         outside.write_text("one")

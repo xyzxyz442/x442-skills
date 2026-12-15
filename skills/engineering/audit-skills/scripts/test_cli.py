@@ -85,6 +85,15 @@ class Cli(unittest.TestCase):
     def snap(self, folder: Path) -> dict:
         return json.loads((folder / "snapshot.json").read_text())
 
+    def test_skip_security_snapshot_is_not_the_reuse_base(self):
+        self.snapshot()
+        self.snapshot("--skip-security")
+        scanned = len(self.log.read_text().splitlines())
+        third = self.snap(self.snapshot())
+        self.assertEqual(len(self.log.read_text().splitlines()), scanned)
+        states = {s["state"] for s in third["security"]["skills"].values()}
+        self.assertEqual(states, {"reused"})
+
     def test_snapshot_then_check(self):
         folder = self.snapshot()
         snap = self.snap(folder)
@@ -188,6 +197,29 @@ class Cli(unittest.TestCase):
         )
         self.assertEqual(d["security"]["new"], [])
         self.assertEqual(d["security"]["accepted"], 2)
+
+    def test_default_diff_skips_a_skip_security_snapshot(self):
+        first = self.snap(self.snapshot())
+        self.snapshot("--skip-security")
+        (self.home / ".claude" / "skills" / "acme-a" / ".stub-report.json").write_text(
+            canned(1)
+        )
+        self.snapshot()
+        self.assertEqual(self.cli("diff").returncode, 0)
+        d = json.loads(sorted(self.audit.glob("*/diff.json"))[-1].read_text())
+        self.assertEqual(d["old"], first["created"])
+        self.assertEqual(len(d["security"]["new"]), 1)
+
+    def test_accept_reads_the_newest_scanned_snapshot(self):
+        (self.home / ".claude" / "skills" / "acme-a" / ".stub-report.json").write_text(
+            canned(1)
+        )
+        self.snapshot()
+        self.snapshot("--skip-security")
+        proc = self.cli(
+            "accept", "E1|SKILL.md|fp", "--skill", "acme-a", "--reason", "a doc example"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_accept_unknown_identity(self):
         self.snapshot()

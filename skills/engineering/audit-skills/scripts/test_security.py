@@ -107,6 +107,25 @@ class Scan(Base):
         self.assertEqual(got["state"], "failed")
         self.assertIsNone(got["verdict"])
 
+    def test_malformed_report_is_failed(self):
+        cases = {
+            "risk is a list": {"risk_assessment": [], "issues": []},
+            "verdict is a list": {
+                "risk_assessment": {"score": 1, "recommendation": []},
+                "issues": [],
+            },
+            "issue is a string": {
+                "risk_assessment": {"score": 1, "recommendation": "SAFE"},
+                "issues": ["x"],
+            },
+        }
+        for label, body in cases.items():
+            with self.subTest(label):
+                row = self.skill("acme-" + label.split()[0], ".stub-report.json")
+                Path(row["real_path"], ".stub-report.json").write_text(json.dumps(body))
+                got = self.run_part([row])["skills"][row["skill"]]
+                self.assertEqual((got["state"], got["verdict"]), ("failed", None))
+
     def test_timeout(self):
         row = self.skill("acme-a", ".stub-sleep", "5")
         got = self.run_part([row], timeout=1)["skills"]["acme-a"]

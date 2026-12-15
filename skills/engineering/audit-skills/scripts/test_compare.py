@@ -222,6 +222,38 @@ class Diff(unittest.TestCase):
         text = compare.summary(self.diff(), Path("/a/diff.md"))
         self.assertEqual(text.count("Full report:"), 1)
 
+    def test_other_project_does_not_list_listed_changes(self):
+        self.new["project"] = "/q"
+        self.new["inventory"]["skills"][0]["listed"] = "hidden"
+        self.new["inventory"]["skills"].append(dict(row("acme-p"), source="project"))
+        d = self.diff()
+        self.assertEqual(d["inventory"]["listed_changed"], [])
+        self.assertEqual(d["inventory"]["added"], [])
+        self.assertIn("not compared", " ".join(d["notes"]))
+
+    def test_loaded_copy_is_compared_not_the_shadowed_one(self):
+        self.old["inventory"]["skills"] = [
+            row("foo", hash_="h1"),
+            dict(row("foo", hash_="hp"), source="project"),
+        ]
+        self.new["inventory"]["skills"] = [
+            row("foo", hash_="h2"),
+            dict(row("foo", hash_="hp"), source="project"),
+        ]
+        self.assertEqual(self.diff()["sources"]["hash_changed"], ["foo"])
+
+    def test_other_project_keeps_a_shadowed_user_skill(self):
+        self.old["inventory"]["skills"] = [
+            row("foo", hash_="h1"),
+            dict(row("foo", hash_="hp"), source="project"),
+        ]
+        self.new["project"] = "/q"
+        self.new["inventory"]["skills"] = [row("foo", hash_="h2")]
+        d = self.diff()
+        self.assertEqual(d["inventory"]["added"], [])
+        self.assertEqual(d["sources"]["hash_changed"], ["foo"])
+        self.assertIn("still include", " ".join(d["notes"]))
+
     def test_old_side_without_security_reports_nothing_new(self):
         self.old["security"] = {"status": "skipped", "skills": {}}
         d = self.diff()

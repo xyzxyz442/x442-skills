@@ -102,17 +102,18 @@ def import_step1(folder: Path) -> dict:
             try:
                 rep = json.loads(path.read_text(encoding="utf-8"))
                 risk = rep["risk_assessment"]
+                verdict, score = risk.get("recommendation"), risk.get("score")
+                if not isinstance(verdict, (str, type(None))):
+                    raise TypeError("verdict is not text")
+                found = fingerprint.findings(rep)
                 scan.update(
-                    state="scanned",
-                    verdict=risk.get("recommendation"),
-                    score=risk.get("score"),
-                    findings=fingerprint.findings(rep),
+                    state="scanned", verdict=verdict, score=score, findings=found
                 )
                 version = version or (rep.get("metadata") or {}).get(
                     "skillspector_version"
                 )
-            except (OSError, ValueError, KeyError, TypeError):
-                pass
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass  # a report of an unexpected shape leaves the skill not scanned
         scans[row["skill"]] = scan
 
     notes_path = folder / "skill-doctor.md"

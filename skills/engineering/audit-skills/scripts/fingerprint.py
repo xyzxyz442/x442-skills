@@ -37,7 +37,14 @@ def findings(report: dict) -> dict[str, int]:
 def folder_hash(path: Path) -> str:
     h = hashlib.sha256()
     entries = []
-    for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
+    unreadable: set[Path] = (
+        set()
+    )  # a folder os.walk cannot list still counts in the hash
+
+    def note(err: OSError) -> None:
+        unreadable.add(Path(err.filename))
+
+    for dirpath, dirnames, filenames in os.walk(path, followlinks=False, onerror=note):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP)
         for d in dirnames:  # a symlinked folder is recorded, never entered
             full = Path(dirpath) / d
@@ -45,10 +52,13 @@ def folder_hash(path: Path) -> str:
                 entries.append(full)
         dirnames[:] = [d for d in dirnames if not (Path(dirpath) / d).is_symlink()]
         entries.extend(Path(dirpath) / f for f in filenames if f not in SKIP)
+    entries.extend(unreadable)
     for full in sorted(entries, key=lambda p: p.relative_to(path).as_posix()):
         rel = full.relative_to(path).as_posix()
         h.update(rel.encode("utf-8") + b"\0")
-        if full.is_symlink():
+        if full in unreadable:
+            h.update(b"<unreadable folder>")
+        elif full.is_symlink():
             h.update(os.readlink(full).encode("utf-8"))
         else:
             try:

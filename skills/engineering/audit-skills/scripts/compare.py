@@ -14,8 +14,15 @@ INCOMPLETE = ("timed out", "failed")
 SUMMARY_LINES = 40
 
 
-def _rows(s: dict) -> dict:
-    return {r["skill"]: r for r in (s.get("inventory") or {}).get("skills") or []}
+def _rows(s: dict, skip_project: bool = False) -> dict:
+    """Rows by skill name. Rows come in load order, so the first row of a name is the copy that
+    loads; a shadowed copy never replaces it. skip_project drops project rows first."""
+    rows = (s.get("inventory") or {}).get("skills") or []
+    return {
+        r["skill"]: r
+        for r in reversed(rows)
+        if not (skip_project and r.get("source") == "project")
+    }
 
 
 def _plugins(old: dict, new: dict):
@@ -140,9 +147,12 @@ def _cost(old: dict, new: dict) -> dict:
 
 def diff(old: dict, new: dict, accepted: list[dict]) -> dict:
     notes = []
-    if old.get("project") != new.get("project"):
+    same_project = old.get("project") == new.get("project")
+    if not same_project:
         notes.append(
-            "Snapshots of different projects: %s and %s. Listed states differ by project."
+            "Snapshots of different projects: %s and %s. Listed states and project skills "
+            "depend on the project, so they are not compared. Cost totals and security findings "
+            "still include each project's own skills."
             % (old.get("project"), new.get("project"))
         )
     for label, s in (("old", old), ("new", new)):
@@ -155,7 +165,7 @@ def diff(old: dict, new: dict, accepted: list[dict]) -> dict:
         notes.append(
             "The old snapshot has no security part, so no finding is reported as new."
         )
-    a, b = _rows(old), _rows(new)
+    a, b = _rows(old, not same_project), _rows(new, not same_project)
     common = sorted(set(a) & set(b))
     unknown = [
         k for k in common if a[k].get("hash") is None or b[k].get("hash") is None
@@ -170,7 +180,7 @@ def diff(old: dict, new: dict, accepted: list[dict]) -> dict:
             "listed_changed": [
                 {"skill": k, "from": a[k].get("listed"), "to": b[k].get("listed")}
                 for k in common
-                if a[k].get("listed") != b[k].get("listed")
+                if same_project and a[k].get("listed") != b[k].get("listed")
             ],
         },
         "plugins": _plugins(old, new),
