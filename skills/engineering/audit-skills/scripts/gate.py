@@ -22,6 +22,8 @@ from pathlib import Path
 import security
 
 ORDER = {"SAFE": 0, "CAUTION": 1, "DO_NOT_INSTALL": 2}
+CLONE_TIMEOUT = 300  # seconds
+ZIP_LIMIT = 512 * 1024 * 1024  # bytes, uncompressed
 URL = re.compile(r"^(https?|git|ssh|file)://|^[\w.-]+@[\w.-]+:")
 
 
@@ -71,27 +73,41 @@ def _links_out(copy: Path) -> list[str]:
 def _fetch(source: str, dest: Path) -> list[str]:
     """Copy the source into dest; return zip members that unzip would make into symlinks."""
     if URL.match(source):
-        env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
-        proc = subprocess.run(
-            [
-                "git",
-                "clone",
-                "--depth",
-                "1",
-                "--quiet",
-                "--no-recurse-submodules",
-                source,
-                str(dest),
-            ],
-            capture_output=True,
-            text=True,
-            env=env,
+        env = dict(
+            os.environ,
+            GIT_TERMINAL_PROMPT="0",
+            GIT_SSH_COMMAND="ssh -o BatchMode=yes",
         )
+        try:
+            proc = subprocess.run(
+                [
+                    "git",
+                    "clone",
+                    "--depth",
+                    "1",
+                    "--quiet",
+                    "--no-recurse-submodules",
+                    "--",
+                    source,
+                    str(dest),
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=CLONE_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            raise GateError("git clone timed out after %d s" % CLONE_TIMEOUT)
         if proc.returncode != 0:
             raise GateError("git clone failed: %s" % proc.stderr.strip())
     elif source.endswith(".zip") and Path(source).is_file():
         dest.mkdir()
         with zipfile.ZipFile(source) as z:
+            size = sum(i.file_size for i in z.infolist())
+            if size > ZIP_LIMIT:
+                raise GateError(
+                    "zip is larger than %d bytes uncompressed (%d)" % (ZIP_LIMIT, size)
+                )
             top = dest.resolve()
             for member in z.namelist():
                 target = (dest / member).resolve()

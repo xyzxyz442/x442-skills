@@ -87,7 +87,15 @@ def cmd_snapshot(a, root: Path) -> int:
         if path and not Path(path).is_file():
             return _err("%s: no such file: %s" % (label, path))
     snaps = store.list_snapshots(root)
-    previous_dir = snaps[-1] if snaps else None
+    # The reuse base is the newest snapshot that scanned; a --skip-security one has no reports.
+    previous_dir = next(
+        (
+            s
+            for s in reversed(snaps)
+            if (store.read(s).get("security") or {}).get("status") == "ok"
+        ),
+        None,
+    )
     previous = store.read(previous_dir) if previous_dir else None
     folder = store.new_snapshot_dir(root, date.today())
     print("snapshot: %s" % folder)

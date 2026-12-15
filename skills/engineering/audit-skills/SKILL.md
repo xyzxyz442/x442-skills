@@ -48,7 +48,8 @@ python3 -I SKILL_DIR/scripts/audit-skills.py COMMAND [--audit-dir DIR]
 `snapshot` takes these flags:
 
 - `--project DIR` names the project. Overrides and plugins differ per repo. The default is the
-  current folder.
+  current folder. A diff of two different projects says so at the top. It then compares no
+  listed states and no project skills, because those depend on the project.
 - `--context FILE` and `--skill-doctor FILE` name the person's pasted output (see below).
 - `--skip-security` skips the scan, for a quick cost check. A diff against such a snapshot reports no
   finding as new.
@@ -143,7 +144,8 @@ evidence. It scans every folder that holds a `SKILL.md`, and it scans the whole 
 whole-source scan covers a plugin's hooks, scripts and MCP configs. The verdict is the worst scan.
 It never runs anything from the source. A scan that timed out or failed gives the verdict
 INCOMPLETE and exit 2. A symlink whose target is absolute or outside the source makes a SAFE
-verdict CAUTION, and the gate lists it. Accepted findings do not apply to a gate.
+verdict CAUTION, and the gate lists it. A clone stops after 300 seconds, and ssh never prompts.
+A zip larger than 512 MiB uncompressed is refused. Accepted findings do not apply to a gate.
 
 ## The first audit after step 1
 

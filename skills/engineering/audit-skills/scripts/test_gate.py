@@ -100,6 +100,50 @@ class Gate(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("skills/one/ref", text)
 
+    def fake_git(self, body: str) -> Path:
+        bindir = self.tmp / "bin"
+        bindir.mkdir(exist_ok=True)
+        git = bindir / "git"
+        git.write_text("#!/bin/sh\n" + body + "\n")
+        git.chmod(0o755)
+        os.environ["PATH"] = str(bindir) + os.pathsep + os.environ["PATH"]
+        return self.tmp / "git.log"
+
+    def test_clone_guards_its_arguments_and_ssh(self):
+        log = self.fake_git(
+            'printf "%s\\n" "$@" > "$GIT_LOG"; echo "$GIT_SSH_COMMAND" >> "$GIT_LOG"; exit 1'
+        )
+        os.environ["GIT_LOG"] = str(self.tmp / "git.log")
+        code, text = self.run_gate("https://example.invalid/acme/pack.git")
+        self.assertEqual(code, 2)
+        args = log.read_text().splitlines()
+        self.assertEqual(
+            args[args.index("--") + 1], "https://example.invalid/acme/pack.git"
+        )
+        self.assertIn("BatchMode=yes", args[-1])
+
+    def test_clone_has_a_time_limit(self):
+        self.fake_git("sleep 5")
+        old, gate.CLONE_TIMEOUT = gate.CLONE_TIMEOUT, 1
+        try:
+            code, text = self.run_gate("https://example.invalid/acme/pack.git")
+        finally:
+            gate.CLONE_TIMEOUT = old
+        self.assertEqual(code, 2)
+        self.assertIn("timed out", text)
+
+    def test_zip_over_the_size_limit_is_refused(self):
+        zpath = self.tmp / "big.zip"
+        with zipfile.ZipFile(zpath, "w") as z:
+            z.writestr("skills/one/SKILL.md", "x" * 100)
+        old, gate.ZIP_LIMIT = gate.ZIP_LIMIT, 10
+        try:
+            code, text = self.run_gate(zpath)
+        finally:
+            gate.ZIP_LIMIT = old
+        self.assertEqual(code, 2)
+        self.assertIn("larger than", text)
+
     def test_worst_wins(self):
         self.add_skill("two", ".stub-report.json", canned("CAUTION"))
         code, text = self.run_gate()

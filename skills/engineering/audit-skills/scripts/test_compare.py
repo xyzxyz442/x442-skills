@@ -222,6 +222,15 @@ class Diff(unittest.TestCase):
         text = compare.summary(self.diff(), Path("/a/diff.md"))
         self.assertEqual(text.count("Full report:"), 1)
 
+    def test_other_project_does_not_list_listed_changes(self):
+        self.new["project"] = "/q"
+        self.new["inventory"]["skills"][0]["listed"] = "hidden"
+        self.new["inventory"]["skills"].append(dict(row("acme-p"), source="project"))
+        d = self.diff()
+        self.assertEqual(d["inventory"]["listed_changed"], [])
+        self.assertEqual(d["inventory"]["added"], [])
+        self.assertIn("not compared", " ".join(d["notes"]))
+
     def test_old_side_without_security_reports_nothing_new(self):
         self.old["security"] = {"status": "skipped", "skills": {}}
         d = self.diff()

@@ -85,6 +85,15 @@ class Cli(unittest.TestCase):
     def snap(self, folder: Path) -> dict:
         return json.loads((folder / "snapshot.json").read_text())
 
+    def test_skip_security_snapshot_is_not_the_reuse_base(self):
+        self.snapshot()
+        self.snapshot("--skip-security")
+        scanned = len(self.log.read_text().splitlines())
+        third = self.snap(self.snapshot())
+        self.assertEqual(len(self.log.read_text().splitlines()), scanned)
+        states = {s["state"] for s in third["security"]["skills"].values()}
+        self.assertEqual(states, {"reused"})
+
     def test_snapshot_then_check(self):
         folder = self.snapshot()
         snap = self.snap(folder)

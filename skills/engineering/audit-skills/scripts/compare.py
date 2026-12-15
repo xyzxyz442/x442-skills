@@ -140,9 +140,11 @@ def _cost(old: dict, new: dict) -> dict:
 
 def diff(old: dict, new: dict, accepted: list[dict]) -> dict:
     notes = []
-    if old.get("project") != new.get("project"):
+    same_project = old.get("project") == new.get("project")
+    if not same_project:
         notes.append(
-            "Snapshots of different projects: %s and %s. Listed states differ by project."
+            "Snapshots of different projects: %s and %s. Listed states and project skills "
+            "depend on the project, so they are not compared."
             % (old.get("project"), new.get("project"))
         )
     for label, s in (("old", old), ("new", new)):
@@ -156,6 +158,9 @@ def diff(old: dict, new: dict, accepted: list[dict]) -> dict:
             "The old snapshot has no security part, so no finding is reported as new."
         )
     a, b = _rows(old), _rows(new)
+    if not same_project:
+        a = {k: r for k, r in a.items() if r.get("source") != "project"}
+        b = {k: r for k, r in b.items() if r.get("source") != "project"}
     common = sorted(set(a) & set(b))
     unknown = [
         k for k in common if a[k].get("hash") is None or b[k].get("hash") is None
@@ -170,7 +175,7 @@ def diff(old: dict, new: dict, accepted: list[dict]) -> dict:
             "listed_changed": [
                 {"skill": k, "from": a[k].get("listed"), "to": b[k].get("listed")}
                 for k in common
-                if a[k].get("listed") != b[k].get("listed")
+                if same_project and a[k].get("listed") != b[k].get("listed")
             ],
         },
         "plugins": _plugins(old, new),
