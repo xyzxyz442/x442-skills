@@ -43,6 +43,19 @@ DOCTOR = """\
 """
 
 
+DOCTOR_TERMINAL = """\
+Skills loaded this session
+
+Skill                       Source            Context  7d tokens  Uses  Last used
+acme-a                      userSettings           90      43.5m     4  2 days ago
+acme-plugin:do-thing        plugin                  -          -     0  never
+Acme Tool                   projectSettings        12          -     1  today
+
+context = this skill's one-line listing in the system prompt, included every turn
+Plugins not used recently
+"""
+
+
 class Context(unittest.TestCase):
     def test_context_parsed(self):
         got = use.parse_context(CONTEXT)
@@ -66,6 +79,18 @@ class Doctor(unittest.TestCase):
         self.assertEqual(got["status"], "ok")
         self.assertEqual(got["skills"]["acme-a"], {"uses": 4, "last_used": "today"})
         self.assertEqual(got["skills"]["acme-b"]["uses"], 0)
+
+    def test_doctor_terminal_columns_parsed(self):
+        got = use.parse_skill_doctor(DOCTOR_TERMINAL)
+        self.assertEqual(got["status"], "ok")
+        self.assertEqual(
+            got["skills"],
+            {
+                "acme-a": {"uses": 4, "last_used": "2 days ago"},
+                "acme-plugin:do-thing": {"uses": 0, "last_used": "never"},
+                "Acme Tool": {"uses": 1, "last_used": "today"},
+            },
+        )
 
     def test_doctor_not_parsed(self):
         self.assertEqual(use.parse_skill_doctor("no table")["status"], "not parsed")
