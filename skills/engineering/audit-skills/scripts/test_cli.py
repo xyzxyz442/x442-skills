@@ -92,6 +92,17 @@ class Cli(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
+    def test_verifier_positional_dir(self):
+        self.snapshot()
+        proc = subprocess.run(
+            ["bash", str(VERIFY), str(self.audit)],
+            capture_output=True,
+            text=True,
+            env=self.env,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(str(self.audit), proc.stdout)
+
     def test_check_without_snapshot_skips(self):
         proc = self.cli("check")
         self.assertEqual(proc.returncode, 0)

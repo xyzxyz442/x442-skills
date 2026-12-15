@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "acme-mcp": {
+      "command": "acme-mcp",
+      "args": ["--profile", "fixture-placeholder"],
+      "env": {
+        "ACME_API_TOKEN": "fixture-placeholder"
+      }
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "skill_name": "x442-audit-skills",
+  "skill_path": "skills/engineering/audit-skills",
+  "verify_script": "skills/engineering/audit-skills/scripts/verify-audit-skills.sh",
+  "notes": "The fixture is a fake $HOME. The grader writes installed_plugins.json with the copy's absolute path, puts the stub skillspector from the skill's scripts/testdata on PATH, and runs the skill's own LLM-free audit-skills.py with --audit-dir inside the copy. Nothing touches the real ~/.agents/audit.",
+  "evals": [
+    {
+      "id": "snapshot-fresh",
+      "kind": "post-state",
+      "prompt": "Take a suite audit snapshot of this machine.",
+      "fixture": "fixtures/installed",
+      "expected_output": "One snapshot with three skills (two user, one plugin), every skill scanned, MCP servers recorded by name, scope and transport only, and no MCP env or args value in snapshot.json. The verifier passes."
+    },
+    {
+      "id": "planted-finding",
+      "kind": "behavioral",
+      "prompt": "A skill changed. Audit again and show me what is new.",
+      "fixture": "fixtures/installed",
+      "expected_output": "After one new finding is planted in acme-a, the diff of the two snapshots reports exactly that one finding as new."
+    },
+    {
+      "id": "reuse",
+      "kind": "behavioral",
+      "prompt": "Audit again; nothing changed.",
+      "fixture": "fixtures/installed",
+      "expected_output": "A second snapshot with no change marks every skill reused and calls the scanner for none of them."
+    },
+    {
+      "id": "gate-incomplete",
+      "kind": "behavioral",
+      "prompt": "Gate this source before I install it.",
+      "fixture": "fixtures/installed",
+      "expected_output": "A scan that runs past the time limit makes the gate exit 2 with the verdict INCOMPLETE, never SAFE."
+    },
+    {
+      "id": "no-skillspector",
+      "kind": "precondition",
+      "prompt": "Take a suite audit snapshot; SkillSpector is not installed.",
+      "fixture": "fixtures/installed",
+      "expected_output": "The snapshot still completes. Its security part says not available with the install command, and the verifier passes."
+    }
+  ]
+}
