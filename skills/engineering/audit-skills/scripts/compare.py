@@ -266,5 +266,4 @@ def summary(d: dict, report: Path) -> str:
         if len(items) > len(shown) and budget > 0:
             lines.append("  ... %d more" % (len(items) - len(shown)))
             budget -= 1
-    lines.append("Full report: %s" % report)
-    return "\n".join(lines[: SUMMARY_LINES - 1] + [lines[-1]])
+    return "\n".join(lines[: SUMMARY_LINES - 1] + ["Full report: %s" % report])

@@ -218,6 +218,10 @@ class Diff(unittest.TestCase):
         self.assertTrue(text.splitlines()[-1].endswith("/a/diff.md"))
         self.assertIn("acme-199", compare.render_md(d))
 
+    def test_summary_names_the_report_once(self):
+        text = compare.summary(self.diff(), Path("/a/diff.md"))
+        self.assertEqual(text.count("Full report:"), 1)
+
     def test_render_md_is_json_safe(self):
         json.dumps(self.diff())
 
