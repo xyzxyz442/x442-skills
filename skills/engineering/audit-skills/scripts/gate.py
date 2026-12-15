@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import zipfile
@@ -73,33 +74,35 @@ def _links_out(copy: Path) -> list[str]:
 def _fetch(source: str, dest: Path) -> list[str]:
     """Copy the source into dest; return zip members that unzip would make into symlinks."""
     if URL.match(source):
-        env = dict(
-            os.environ,
-            GIT_TERMINAL_PROMPT="0",
-            GIT_SSH_COMMAND="ssh -o BatchMode=yes",
+        # A new session has no terminal, so neither git nor ssh can prompt, and the person's own
+        # ssh settings still apply. A timeout kills the whole group, helpers included.
+        proc = subprocess.Popen(
+            [
+                "git",
+                "clone",
+                "--depth",
+                "1",
+                "--quiet",
+                "--no-recurse-submodules",
+                "--",
+                source,
+                str(dest),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"),
+            start_new_session=True,
         )
         try:
-            proc = subprocess.run(
-                [
-                    "git",
-                    "clone",
-                    "--depth",
-                    "1",
-                    "--quiet",
-                    "--no-recurse-submodules",
-                    "--",
-                    source,
-                    str(dest),
-                ],
-                capture_output=True,
-                text=True,
-                env=env,
-                timeout=CLONE_TIMEOUT,
-            )
+            _out, err = proc.communicate(timeout=CLONE_TIMEOUT)
         except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
             raise GateError("git clone timed out after %d s" % CLONE_TIMEOUT)
         if proc.returncode != 0:
-            raise GateError("git clone failed: %s" % proc.stderr.strip())
+            raise GateError("git clone failed: %s" % err.strip())
     elif source.endswith(".zip") and Path(source).is_file():
         dest.mkdir()
         with zipfile.ZipFile(source) as z:

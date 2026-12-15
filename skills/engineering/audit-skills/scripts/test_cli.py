@@ -198,6 +198,29 @@ class Cli(unittest.TestCase):
         self.assertEqual(d["security"]["new"], [])
         self.assertEqual(d["security"]["accepted"], 2)
 
+    def test_default_diff_skips_a_skip_security_snapshot(self):
+        first = self.snap(self.snapshot())
+        self.snapshot("--skip-security")
+        (self.home / ".claude" / "skills" / "acme-a" / ".stub-report.json").write_text(
+            canned(1)
+        )
+        self.snapshot()
+        self.assertEqual(self.cli("diff").returncode, 0)
+        d = json.loads(sorted(self.audit.glob("*/diff.json"))[-1].read_text())
+        self.assertEqual(d["old"], first["created"])
+        self.assertEqual(len(d["security"]["new"]), 1)
+
+    def test_accept_reads_the_newest_scanned_snapshot(self):
+        (self.home / ".claude" / "skills" / "acme-a" / ".stub-report.json").write_text(
+            canned(1)
+        )
+        self.snapshot()
+        self.snapshot("--skip-security")
+        proc = self.cli(
+            "accept", "E1|SKILL.md|fp", "--skill", "acme-a", "--reason", "a doc example"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_accept_unknown_identity(self):
         self.snapshot()
         proc = self.cli("accept", "E9|x|y", "--skill", "acme-a", "--reason", "r")

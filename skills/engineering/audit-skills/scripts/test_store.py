@@ -93,6 +93,11 @@ class Import(unittest.TestCase):
         )
         (self.dir / "skill-doctor.md").write_text("# notes\nacme-a used 4 times\n")
 
+    def test_import_survives_a_malformed_report(self):
+        self.write("skillspector/user/acme-a.json", {"risk_assessment": []})
+        snap = store.import_step1(self.dir)
+        self.assertNotEqual(snap["security"]["skills"]["acme-a"]["state"], "scanned")
+
     def write(self, rel: str, data: dict) -> None:
         p = self.dir / rel
         p.parent.mkdir(parents=True, exist_ok=True)

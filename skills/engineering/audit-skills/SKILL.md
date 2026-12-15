@@ -36,23 +36,24 @@ you change the finding identity, the folder hash or the audit folder layout.
 python3 -I SKILL_DIR/scripts/audit-skills.py COMMAND [--audit-dir DIR]
 ```
 
-| Command                                      | What it does                                                   |
-| -------------------------------------------- | -------------------------------------------------------------- |
-| `snapshot`                                   | Writes one snapshot of the installed set for one project.      |
-| `import DIR`                                 | Turns a hand-made step-1 folder into a snapshot.               |
-| `diff [OLD NEW]`                             | Compares two snapshots, by default the two newest.             |
-| `gate SOURCE`                                | Scans a git URL, a folder or a zip before you install it.      |
-| `accept IDENTITY --skill NAME --reason TEXT` | Records a finding that stays, with a reason.                   |
-| `check`                                      | Read-only check of the newest snapshot. The verifier wraps it. |
+| Command                                      | What it does                                                    |
+| -------------------------------------------- | --------------------------------------------------------------- |
+| `snapshot`                                   | Writes one snapshot of the installed set for one project.       |
+| `import DIR`                                 | Turns a hand-made step-1 folder into a snapshot.                |
+| `diff [OLD NEW]`                             | Compares two snapshots, by default the two newest scanned ones. |
+| `gate SOURCE`                                | Scans a git URL, a folder or a zip before you install it.       |
+| `accept IDENTITY --skill NAME --reason TEXT` | Records a finding that stays, with a reason.                    |
+| `check`                                      | Read-only check of the newest snapshot. The verifier wraps it.  |
 
 `snapshot` takes these flags:
 
 - `--project DIR` names the project. Overrides and plugins differ per repo. The default is the
   current folder. A diff of two different projects says so at the top. It then compares no
-  listed states and no project skills, because those depend on the project.
+  listed states and no project skills, because those depend on the project. Cost totals and
+  security findings still include each project's own skills.
 - `--context FILE` and `--skill-doctor FILE` name the person's pasted output (see below).
 - `--skip-security` skips the scan, for a quick cost check. A diff against such a snapshot reports no
-  finding as new.
+  finding as new. When the newest snapshot scanned, the default diff passes over a skipped one.
 - `--jobs N` runs N scans at once. The default is 4.
 - `--scan-timeout S` stops one scan after S seconds. The default is 120, and 0 means no limit.
 - `--reuse-days N` and `--rescan` control reuse. Reuse is described below.
@@ -134,7 +135,7 @@ The person picks. A finding that stays is accepted with a reason:
 python3 -I SKILL_DIR/scripts/audit-skills.py accept 'E1|SKILL.md|FINGERPRINT' --skill NAME --reason "why it is safe"
 ```
 
-An accepted entry covers the count of that finding in the newest snapshot. A higher count later is
+An accepted entry covers the count of that finding in the newest scanned snapshot. A higher count later is
 new again. Nothing removes an accepted entry.
 
 ## The gate

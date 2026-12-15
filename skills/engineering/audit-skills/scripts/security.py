@@ -96,6 +96,8 @@ def scan_dir(folder: Path, out: Path, timeout: int) -> dict:
         report = json.loads(out.read_text(encoding="utf-8"))
         risk = report["risk_assessment"]
         verdict, score = risk.get("recommendation"), risk.get("score")
+        if not isinstance(verdict, (str, type(None))):
+            raise TypeError("verdict is not text")
         found = fingerprint.findings(report)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return scan  # a report of an unexpected shape is a failed scan, never a crash

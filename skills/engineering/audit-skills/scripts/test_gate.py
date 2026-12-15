@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from datetime import date
@@ -114,16 +115,18 @@ class Gate(unittest.TestCase):
             'printf "%s\\n" "$@" > "$GIT_LOG"; echo "$GIT_SSH_COMMAND" >> "$GIT_LOG"; exit 1'
         )
         os.environ["GIT_LOG"] = str(self.tmp / "git.log")
+        os.environ["GIT_SSH_COMMAND"] = "ssh -i acme-key"
         code, text = self.run_gate("https://example.invalid/acme/pack.git")
         self.assertEqual(code, 2)
         args = log.read_text().splitlines()
         self.assertEqual(
             args[args.index("--") + 1], "https://example.invalid/acme/pack.git"
         )
-        self.assertIn("BatchMode=yes", args[-1])
+        self.assertEqual(args[-1], "ssh -i acme-key")
 
     def test_clone_has_a_time_limit(self):
-        self.fake_git("sleep 5")
+        pidfile = self.tmp / "child.pid"
+        self.fake_git('sleep 30 & echo $! > "%s"; wait' % pidfile)
         old, gate.CLONE_TIMEOUT = gate.CLONE_TIMEOUT, 1
         try:
             code, text = self.run_gate("https://example.invalid/acme/pack.git")
@@ -131,6 +134,16 @@ class Gate(unittest.TestCase):
             gate.CLONE_TIMEOUT = old
         self.assertEqual(code, 2)
         self.assertIn("timed out", text)
+        pid = int(pidfile.read_text())
+        for _ in range(50):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            os.kill(pid, 9)
+            self.fail("the clone's child process outlived the timeout")
 
     def test_zip_over_the_size_limit_is_refused(self):
         zpath = self.tmp / "big.zip"

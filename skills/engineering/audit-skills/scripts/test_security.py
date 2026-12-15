@@ -110,6 +110,10 @@ class Scan(Base):
     def test_malformed_report_is_failed(self):
         cases = {
             "risk is a list": {"risk_assessment": [], "issues": []},
+            "verdict is a list": {
+                "risk_assessment": {"score": 1, "recommendation": []},
+                "issues": [],
+            },
             "issue is a string": {
                 "risk_assessment": {"score": 1, "recommendation": "SAFE"},
                 "issues": ["x"],
