@@ -43,6 +43,16 @@ The `.agents/skills.json` cascade that decides which skills and plugins a sessio
 repository, rendered into each tool's own switches. The only source of Claude Code `skillOverrides`.
 _Avoid_: skill config, skill list
 
+**Suite audit**:
+The retro for the installed skill set: snapshot everything installed on a machine, diff it with the
+last snapshot, and propose changes. It never blocks; `check-skill` is the gate for one skill.
+_Avoid_: skill scan, retro (the project phase skill)
+
+**Audit snapshot**:
+One folder under `~/.agents/audit/` that holds a `snapshot.json`. That file records five parts of the
+installed set: inventory, cost, use, security and quality.
+_Avoid_: baseline (that is a committed count of allowed findings)
+
 ## Board
 
 **Board**:

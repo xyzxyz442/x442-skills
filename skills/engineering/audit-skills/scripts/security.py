@@ -21,7 +21,8 @@ from typing import Callable
 import fingerprint
 
 INSTALL_HINT = (
-    "SkillSpector is not on PATH. Install it with: uv tool install skillspector"
+    "SkillSpector is not on PATH. Install it with: "
+    "uv tool install git+https://github.com/NVIDIA/skillspector.git"
 )
 FINISHED = ("scanned", "reused")
 
