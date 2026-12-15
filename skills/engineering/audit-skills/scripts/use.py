@@ -39,6 +39,30 @@ def _tables(text: str) -> list[list[list[str]]]:
     return tables
 
 
+def _aligned_tables(text: str) -> list[list[list[str]]]:
+    """Each table of space-aligned columns, as the terminal prints `/skill-doctor`.
+
+    Cells are split on two or more spaces, so a value may hold single spaces ("7d tokens",
+    "2 days ago"). A table is a header line and the lines below it that split into the same
+    number of cells; it ends at the first line that does not.
+    """
+    tables = []
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        header = re.split(r"\s{2,}", line.strip())
+        if len(header) < 2:
+            continue
+        rows = [header]
+        for nxt in lines[i + 1 :]:
+            cells = re.split(r"\s{2,}", nxt.strip())
+            if len(cells) != len(header):
+                break
+            rows.append(cells)
+        if len(rows) > 1:
+            tables.append(rows)
+    return tables
+
+
 def parse_context(text: str) -> dict:
     skills_row = None
     for line in text.splitlines():
@@ -60,7 +84,7 @@ def parse_context(text: str) -> dict:
 
 
 def parse_skill_doctor(text: str) -> dict:
-    for table in _tables(text):
+    for table in _tables(text) + _aligned_tables(text):
         header = [h.lower() for h in table[0]]
         if "skill" not in header or "uses" not in header:
             continue

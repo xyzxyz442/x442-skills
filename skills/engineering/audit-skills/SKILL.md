@@ -75,7 +75,8 @@ Exit codes:
 7. Show the person the printed summary and the path of `diff.md`.
 
 No script can capture `/context` or `/skill-doctor`. `/skill-doctor` runs only in the terminal
-CLI and prints only to the screen. Without the files, the use part says "not provided". A paste
+CLI and prints only to the screen; the editor extensions report it as not found. The skill reads
+its columns as printed, or as a markdown table. Without the files, the use part says "not provided". A paste
 that does not parse is kept as raw text.
 
 ## What leaves the machine
