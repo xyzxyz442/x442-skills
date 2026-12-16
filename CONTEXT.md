@@ -53,6 +53,16 @@ One folder under `~/.agents/audit/` that holds a `snapshot.json`. That file reco
 installed set: inventory, cost, use, security and quality.
 _Avoid_: baseline (that is a committed count of allowed findings)
 
+**Upstream ledger**:
+The committed `.agents/upstream.json` in x442. It lists each upstream that x442 adapted text from.
+Each entry names the repository, folder, commit and licence, and the x442 files that hold the copy.
+_Avoid_: upstream list, sources file
+
+**Upstream watch**:
+The monthly check of every upstream folder in the upstream ledger and the `npx skills` lock against
+upstream HEAD. A person then decides, per change, to pull, adapt or ignore it.
+_Avoid_: upstream sync, update check
+
 ## Board
 
 **Board**:

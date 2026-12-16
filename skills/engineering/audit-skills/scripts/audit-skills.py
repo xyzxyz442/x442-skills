@@ -2,7 +2,7 @@
 """audit-skills — snapshot the installed skill set, diff two snapshots, gate a third-party source.
 
 No LLM runs anywhere. The only network use is SkillSpector's static stage (dependency names and
-versions to OSV.dev) and `git clone` when `gate` gets a URL.
+versions to OSV.dev), `git clone` when `gate` gets a URL, and `gh api` in `upstream`.
 
     audit-skills.py snapshot [--project DIR] [--context FILE] [--skill-doctor FILE]
                              [--skip-security] [--jobs N] [--rescan] [--reuse-days N]
@@ -12,6 +12,9 @@ versions to OSV.dev) and `git clone` when `gate` gets a URL.
     audit-skills.py gate SOURCE [--scan-timeout S]
     audit-skills.py accept IDENTITY --skill NAME --reason TEXT
     audit-skills.py check
+    audit-skills.py upstream [check] [--ledger FILE] [--lock FILE] [--jobs N]
+    audit-skills.py upstream accept ID [--commit SHA]
+    audit-skills.py upstream install-reminder [--remove] [--yes] [--settings FILE]
 
 Every command takes --audit-dir DIR (default ~/.agents/audit). Exit codes: 0 ok; 1 check failed
 or gate verdict not SAFE; 2 usage error, missing input, or an incomplete gate.
@@ -23,6 +26,7 @@ import argparse
 import json
 import os
 import platform
+import subprocess
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -37,6 +41,7 @@ import inventory  # noqa: E402
 import quality  # noqa: E402
 import security  # noqa: E402
 import store  # noqa: E402
+import upstream  # noqa: E402
 import use  # noqa: E402
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
@@ -293,6 +298,115 @@ def cmd_check(a, root: Path) -> int:
     return 1 if failed else 0
 
 
+def _git_root(cwd: Path) -> Path | None:
+    p = subprocess.run(
+        ["git", "-C", str(cwd), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+    )
+    return Path(p.stdout.strip()) if p.returncode == 0 else None
+
+
+def cmd_upstream(a, root: Path) -> int:
+    if a.action == "accept":
+        return _upstream_accept(a, root)
+    if a.action == "install-reminder":
+        return _upstream_reminder(a)
+    if a.action != "check":
+        return _err("unknown upstream action: %s" % a.action)
+    ledger = Path(a.ledger) if a.ledger else None
+    if ledger is None:
+        top = _git_root(Path.cwd())
+        if top and (top / ".agents" / "upstream.json").is_file():
+            ledger = top / ".agents" / "upstream.json"
+    lock = Path(a.lock) if a.lock else _home() / ".agents" / ".skill-lock.json"
+    if not lock.is_file():
+        lock = None
+    if ledger is None and lock is None:
+        return _err("no ledger and no lock: pass --ledger FILE or --lock FILE")
+    try:
+        adapted = upstream.load_ledger(ledger) if ledger else []
+        skip = upstream.load_skip(root)
+        locked = upstream.load_lock(lock) if lock else []
+        kept = [e for e in locked if str(e["repo"]).split("/")[0].lower() not in skip]
+        entries = adapted + kept
+        accepted_trees = upstream.load_accepted(root)
+    except (OSError, ValueError) as e:
+        return _err(str(e))
+    # The source scan runs in the repo that holds the ledger. A ledger outside a repo skips it.
+    repo = _git_root(ledger.resolve().parent) if ledger else None
+    report = {
+        "schema": 1,
+        "created": datetime.now(timezone.utc).isoformat(),
+        "ledger": str(ledger) if ledger else None,
+        "lock": str(lock) if lock else None,
+        "entries": upstream.check(entries, accepted_trees, jobs=a.jobs),
+        "skipped": len(locked) - len(kept),
+        "sources": (upstream.source_lines(repo, adapted) if ledger and repo else None),
+    }
+    path = upstream.folder(root) / ("%s.json" % date.today().isoformat())
+    upstream.write_atomic(path, json.dumps(report, indent=1) + "\n")
+    upstream.write_atomic(path.with_suffix(".md"), upstream.render_md(report))
+    print(upstream.summary(report, path))
+    return 0
+
+
+def _upstream_reminder(a) -> int:
+    settings = Path(a.settings) if a.settings else _home() / ".claude" / "settings.json"
+    # absolute(), not resolve(): keep the installed symlink path, not the checkout behind it.
+    script = Path(__file__).absolute().parent / upstream.MARK
+    command = 'python3 -I "%s" || true' % script
+    verb = "Remove the" if a.remove else "Add a"
+    if not a.yes:
+        if not sys.stdin.isatty():
+            return _err("no terminal to ask on: pass --yes to change %s" % settings)
+        answer = input("%s SessionStart hook in %s? [y/N] " % (verb, settings))
+        if answer.strip().lower() not in ("y", "yes"):
+            print("unchanged: %s" % settings)
+            return 0
+    try:
+        result = upstream.install_reminder(settings, command, remove=a.remove)
+    except (OSError, ValueError) as e:
+        return _err(str(e))
+    print("%s: %s" % (result, settings))
+    return 0
+
+
+def _upstream_accept(a, root: Path) -> int:
+    if not a.id:
+        return _err("upstream accept needs an ID")
+    newest = upstream.newest_report(root)
+    if newest is None:
+        return _err(
+            "no upstream report under %s; run upstream first" % upstream.folder(root)
+        )
+    try:
+        report = json.loads(newest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return _err("cannot read %s: %s" % (newest, e))
+    hits = [e for e in report["entries"] if e["id"] == a.id]
+    hits.sort(key=lambda e: e["kind"] != "adapted")
+    if not hits or hits[0]["state"] != "changed":
+        return _err("%s is not changed in the newest report (%s)" % (a.id, newest))
+    e = hits[0]
+    if e["kind"] == "adapted":
+        sha = a.commit or (e["commits"][0]["sha"] if e["commits"] else None)
+        if not sha:
+            return _err("%s lists no commit; pass --commit SHA" % a.id)
+        if not report.get("ledger"):
+            return _err("the newest report names no ledger")
+        try:
+            upstream.accept_adapted(Path(report["ledger"]), a.id, sha, date.today())
+        except (OSError, ValueError, KeyError) as e:
+            return _err(str(e))
+        print("accepted: %s at %s in %s" % (a.id, sha[:7], report["ledger"]))
+        print("Update the Source: line in each file the entry lists.")
+    else:
+        upstream.accept_installed(root, a.id, e["tree"], e["head_tree"], date.today())
+        print("accepted: %s at upstream tree %s" % (a.id, e["head_tree"][:7]))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--audit-dir", help="audit root (default ~/.agents/audit)")
@@ -332,6 +446,23 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("check", parents=[common])
     s.set_defaults(fn=cmd_check)
+
+    s = sub.add_parser("upstream", parents=[common])
+    s.add_argument(
+        "action",
+        nargs="?",
+        default="check",
+        choices=("check", "accept", "install-reminder"),
+    )
+    s.add_argument("id", nargs="?")
+    s.add_argument("--ledger")
+    s.add_argument("--lock")
+    s.add_argument("--jobs", type=int, default=8)
+    s.add_argument("--commit")
+    s.add_argument("--settings")
+    s.add_argument("--remove", action="store_true")
+    s.add_argument("--yes", action="store_true")
+    s.set_defaults(fn=cmd_upstream)
 
     a = p.parse_args(argv)
     root = Path(a.audit_dir) if a.audit_dir else _home() / ".agents" / "audit"

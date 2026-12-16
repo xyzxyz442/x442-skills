@@ -3,15 +3,17 @@ name: x442-audit-skills
 description: >-
   Use when the installed skill set changed or is about to change — "audit my skills", "scan this
   skill before I install it", "is this plugin safe", "what changed in my skills since the last
-  audit", "skill suite retro", or before and after a big x442 release or the monthly upstream
-  watch. Snapshots every installed skill, plugin and MCP server, diffs two snapshots, and gates a
-  third-party source with SkillSpector static. No LLM runs. Chains after check-skill.
+  audit", "skill suite retro", "what changed upstream", "upstream check due", or before and after
+  a big x442 release. Snapshots every installed skill, plugin and MCP server, diffs two snapshots,
+  gates a third-party source with SkillSpector static, and lists upstream changes to adapted and
+  installed skills each month. No LLM runs. Chains after check-skill.
 ---
 
 # audit-skills
 
-> **Status: beta.** The audit writes only under `~/.agents/audit/`. It never edits a skill, a
-> setting, a plugin or a baseline file that it did not write.
+> **Status: beta.** The audit writes only under `~/.agents/audit/`, with two exceptions.
+> `upstream accept` edits the ledger the report names. `upstream install-reminder` adds one hook to
+> `~/.claude/settings.json`, after it asks. It never edits a skill, a plugin or a baseline file.
 
 The suite audit is the retro for the skill suite itself. [check-skill](../check-skill/SKILL.md)
 grades one skill in its repo at commit time, and it blocks. This skill looks at everything installed
@@ -29,6 +31,7 @@ you change the finding identity, the folder hash or the audit folder layout.
 | Before and after a big x442 change or release   | `snapshot`, then `snapshot` and `diff`     |
 | After the monthly upstream watch pulls changes  | `snapshot` and `diff`                      |
 | A person asks what changed in the installed set | `snapshot` and `diff` against the last one |
+| Monthly, or a session says `upstream check due` | `upstream` (see "Upstream watch")          |
 
 ## The command
 
@@ -44,6 +47,9 @@ python3 -I SKILL_DIR/scripts/audit-skills.py COMMAND [--audit-dir DIR]
 | `gate SOURCE`                                | Scans a git URL, a folder or a zip before you install it.       |
 | `accept IDENTITY --skill NAME --reason TEXT` | Records a finding that stays, with a reason.                    |
 | `check`                                      | Read-only check of the newest snapshot. The verifier wraps it.  |
+| `upstream`                                   | Lists upstream changes to adapted and installed skills.         |
+| `upstream accept ID [--commit SHA]`          | Records the decision on one changed entry.                      |
+| `upstream install-reminder [--remove]`       | Adds or takes out the session-start reminder.                   |
 
 `snapshot` takes these flags:
 
@@ -89,6 +95,7 @@ Say this to the person before the first scan.
 | SkillSpector static     | Dependency names and versions, to OSV.dev. No file content. |
 | `gate` on a URL         | A `git clone` of that URL.                                  |
 | Quality (`check-skill`) | Nothing.                                                    |
+| `upstream`              | `gh api` reads: repo names, folder paths and commits.       |
 
 The audit never runs the SkillSpector LLM stage or agent-scan. It reads MCP configs and never
 starts an MCP server. A snapshot records an MCP server by name, scope and transport only, because
@@ -142,6 +149,42 @@ python3 -I SKILL_DIR/scripts/audit-skills.py accept 'E1|SKILL.md|FINGERPRINT' --
 An accepted entry covers the count of that finding in the newest scanned snapshot. A higher count later is
 new again. Nothing removes an accepted entry.
 
+## Upstream watch (monthly)
+
+x442 takes skills from upstream in two ways. It adapts text into its own files, listed in the
+committed ledger `.agents/upstream.json`. It also installs skills with `npx skills`, recorded in
+`~/.agents/.skill-lock.json`. The watch compares the git tree of each upstream folder as recorded
+with the tree at upstream HEAD. No LLM runs.
+
+```text
+python3 -I SKILL_DIR/scripts/audit-skills.py upstream [--ledger FILE] [--lock FILE]
+```
+
+Run it from the x442 checkout, so it finds the ledger. It writes
+`~/.agents/audit/upstream/YYYY-MM-DD.md` and `.json`. Each entry is `current`, `changed` with its
+commits, or `unreachable` with the reason. The report also lists each `Source:` line that names a
+commit but is missing from the ledger, or names another commit.
+
+Some installed skills belong to another suite, such as a team's internal repos. Keep them out with
+a local file, `~/.agents/audit/upstream/skip.json`: `{"owners": ["OWNER"]}`. The watch then skips
+every installed skill whose source repo has that owner, before any `gh` call. The report gives only
+a count of skipped entries. Never commit this file, and never name such an owner in x442.
+
+Show the person the report. Then decide each changed entry with them:
+
+- **Pull** an installed skill: the person runs `npx skills update NAME -g`. The lock moves, so the
+  next run shows it as `current`.
+- **Adapt** an upstream change: edit the x442 copies the entry lists and their `Source:` lines,
+  then run `upstream accept ID`. It moves the ledger commit to the newest listed commit.
+- **Ignore** a change: run `upstream accept ID`. For an installed skill, the upstream tree goes to
+  `~/.agents/audit/upstream/accepted.json` until the lock moves.
+
+Commit the ledger change with the adapted files. After a pull, run `snapshot` and `diff` over the
+pulled skills.
+
+Install the reminder once: `upstream install-reminder`. At each session start it prints
+`upstream check due` when the newest report is more than 30 days old, and nothing otherwise.
+
 ## The gate
 
 `gate SOURCE` copies the source into `~/.agents/audit/gate/NAME-YYYY-MM-DD/` and keeps it there as
@@ -176,3 +219,5 @@ is a skip, not a failure. It writes nothing and ends with a `Summary:` line.
   no PyPI release. Install it with `uv tool install git+https://github.com/NVIDIA/skillspector.git`.
   Without it, the security part says "not available".
 - `git`, for `gate` on a URL and for the quality part.
+- [`gh`](https://cli.github.com/), signed in, for `upstream`. Without it, every entry is
+  `unreachable`.

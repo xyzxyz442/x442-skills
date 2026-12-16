@@ -85,6 +85,164 @@ class Cli(unittest.TestCase):
     def snap(self, folder: Path) -> dict:
         return json.loads((folder / "snapshot.json").read_text())
 
+    def upstream_setup(self, head_tree: str) -> None:
+        lock = self.home / ".agents" / ".skill-lock.json"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(
+            json.dumps(
+                {
+                    "skills": {
+                        "acme-a": {
+                            "source": "acme/x",
+                            "sourceType": "github",
+                            "skillPath": "skills/acme-a/SKILL.md",
+                            "skillFolderHash": "t1",
+                            "updatedAt": "2026-10-01T00:00:00.000Z",
+                        }
+                    }
+                }
+            )
+        )
+        answers = {
+            "repos/acme/x/git/trees/HEAD:skills/acme-a": {
+                "out": json.dumps({"sha": head_tree})
+            },
+            "repos/acme/x/commits?path=skills/acme-a&since=2026-10-01T00:00:00.000Z"
+            "&per_page=100": {
+                "out": json.dumps(
+                    [
+                        {
+                            "sha": "c" * 40,
+                            "commit": {
+                                "message": "fix it",
+                                "committer": {"date": "2026-11-01T00:00:00Z"},
+                            },
+                        }
+                    ]
+                )
+            },
+        }
+        stub = self.tmp / "gh.json"
+        stub.write_text(json.dumps(answers))
+        self.env["STUB_GH"] = str(stub)
+
+    def test_upstream_writes_report(self):
+        self.upstream_setup("t2")
+        proc = self.cli("upstream")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        reports = sorted((self.audit / "upstream").glob("*.json"))
+        self.assertEqual(len(reports), 1)
+        report = json.loads(reports[0].read_text())
+        self.assertEqual(report["entries"][0]["state"], "changed")
+        self.assertTrue(reports[0].with_suffix(".md").is_file())
+        self.assertIn("acme-a", proc.stdout)
+
+    def test_upstream_skips_owners_in_the_local_skip_list(self):
+        self.upstream_setup("t2")
+        skip = self.audit / "upstream" / "skip.json"
+        skip.parent.mkdir(parents=True)
+        skip.write_text('{"owners": ["acme"]}')
+        self.log_gh = self.tmp / "gh.log"
+        self.env["STUB_GH_LOG"] = str(self.log_gh)
+        proc = self.cli("upstream")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        report = json.loads(
+            (self.audit / "upstream").glob("2*.json").__next__().read_text()
+        )
+        self.assertEqual(report["entries"], [])
+        self.assertEqual(report["skipped"], 1)
+        self.assertIn("Skipped: 1 installed entry", proc.stdout)
+        self.assertNotIn("acme", proc.stdout)
+        self.assertFalse(self.log_gh.exists())
+
+    def test_ledger_outside_a_repo_skips_the_source_scan(self):
+        self.upstream_setup("t2")
+        ledger = self.tmp / "elsewhere" / "upstream.json"
+        ledger.parent.mkdir()
+        ledger.write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "entries": [
+                        {
+                            "id": "acme-guide",
+                            "repo": "acme/y",
+                            "path": "skills/guide",
+                            "commit": "c" * 40,
+                            "licence": "MIT",
+                            "checked": "2026-12-03",
+                            "files": ["docs/guide.md"],
+                        }
+                    ],
+                }
+            )
+        )
+        proc = self.cli("upstream", "--ledger", str(ledger))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Source lines: not checked", proc.stdout)
+
+    def test_accept_with_a_missing_ledger_is_an_error_not_a_traceback(self):
+        folder = self.audit / "upstream"
+        folder.mkdir(parents=True)
+        entry = {
+            "id": "acme-guide",
+            "kind": "adapted",
+            "state": "changed",
+            "commits": [{"sha": "d" * 40, "date": "2026-12-01", "subject": "x"}],
+        }
+        (folder / "2026-12-16.json").write_text(
+            json.dumps({"ledger": str(self.tmp / "gone.json"), "entries": [entry]})
+        )
+        proc = self.cli("upstream", "accept", "acme-guide")
+        self.assertEqual(proc.returncode, 2)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def test_upstream_without_inputs_is_usage_error(self):
+        proc = self.cli("upstream")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("no ledger and no lock", proc.stderr)
+
+    def test_accept_unchanged_id_is_refused(self):
+        self.upstream_setup("t1")
+        self.assertEqual(self.cli("upstream").returncode, 0)
+        proc = self.cli("upstream", "accept", "acme-a")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("acme-a is not changed in the newest report", proc.stderr)
+
+    def test_accept_then_check_is_current(self):
+        self.upstream_setup("t2")
+        self.assertEqual(self.cli("upstream").returncode, 0)
+        proc = self.cli("upstream", "accept", "acme-a")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.cli("upstream").returncode, 0)
+        report = json.loads(
+            sorted((self.audit / "upstream").glob("*.json"))[0].read_text()
+        )
+        self.assertEqual(report["entries"][0]["state"], "current")
+
+    def test_install_reminder_needs_yes_without_terminal(self):
+        settings = self.tmp / "settings.json"
+        cmd = [sys.executable, "-I", str(CLI), "upstream", "install-reminder"]
+        proc = subprocess.run(
+            cmd + ["--settings", str(settings)],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("pass --yes", proc.stderr)
+        self.assertFalse(settings.exists())
+        proc = subprocess.run(
+            cmd + ["--settings", str(settings), "--yes"],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("upstream-due.py", settings.read_text())
+
     def test_skip_security_snapshot_is_not_the_reuse_base(self):
         self.snapshot()
         self.snapshot("--skip-security")
