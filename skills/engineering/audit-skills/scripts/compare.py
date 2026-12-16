@@ -58,6 +58,7 @@ def _security(old: dict, new: dict, accepted: list[dict]) -> dict:
             "accepted": 0,
             "verdict_changed": [],
             "incomplete": [],
+            "no_earlier": [],
         }
     if (old.get("security") or {}).get("status") != "ok":
         return {
@@ -66,6 +67,7 @@ def _security(old: dict, new: dict, accepted: list[dict]) -> dict:
             "accepted": 0,
             "verdict_changed": [],
             "incomplete": [],
+            "no_earlier": [],
         }
     olds = (old.get("security") or {}).get("skills") or {}
     acc: dict = {}
@@ -78,6 +80,7 @@ def _security(old: dict, new: dict, accepted: list[dict]) -> dict:
         "accepted": 0,
         "verdict_changed": [],
         "incomplete": [],
+        "no_earlier": [],
     }
     for skill in sorted(ns.get("skills") or {}):
         cur = ns["skills"][skill]
@@ -86,6 +89,17 @@ def _security(old: dict, new: dict, accepted: list[dict]) -> dict:
             continue
         prev = olds.get(skill) or {}
         prev_done = prev.get("state") in FINISHED
+        if prev and not prev_done:
+            # The skill was there, but its old scan did not finish: there is nothing to compare
+            # with, so its findings are not new since anything.
+            out["no_earlier"].append(
+                {
+                    "skill": skill,
+                    "was": prev.get("state"),
+                    "findings": sum((cur.get("findings") or {}).values()),
+                }
+            )
+            continue
         before = prev.get("findings") or {} if prev_done else {}
         for ident in sorted(cur.get("findings") or {}):
             count = cur["findings"][ident]
@@ -206,6 +220,12 @@ def _item(x) -> str:
         return "%s %s (+%d)" % (x["skill"], x["identity"], x["count"])
     if "state" in x:
         return "%s — %s" % (x["skill"], x["state"])
+    if "was" in x:
+        return "%s — %d findings now, old scan %s" % (
+            x["skill"],
+            x["findings"],
+            x["was"],
+        )
     return "%s: %s -> %s" % (x.get("skill") or x.get("key"), x.get("from"), x.get("to"))
 
 
@@ -232,6 +252,10 @@ def _sections(d: dict) -> list[tuple[str, list]]:
         (
             "Scan incomplete (timed out or failed; findings unknown)",
             d["security"]["incomplete"],
+        ),
+        (
+            "No earlier result (the old scan timed out or failed)",
+            d["security"]["no_earlier"],
         ),
         ("Skills that became unused", d["use"]["became_unused"]),
         ("Tier 0 count rose", d["quality"]["rose"]),

@@ -159,6 +159,28 @@ class Diff(unittest.TestCase):
         self.assertEqual(d["security"]["verdict_changed"], [])
         self.assertEqual(d["security"]["new"], [])
 
+    def test_old_scan_timed_out_is_no_earlier_result(self):
+        self.old["security"]["skills"]["acme-a"] = scan(
+            {}, state="timed out", verdict=None
+        )
+        d = self.diff()
+        self.assertEqual(d["security"]["new"], [])
+        self.assertEqual(
+            d["security"]["no_earlier"],
+            [{"skill": "acme-a", "was": "timed out", "findings": 3}],
+        )
+        md = compare.render_md(d)
+        self.assertIn("No earlier result", md)
+        self.assertIn("acme-a — 3 findings now, old scan timed out", md)
+
+    def test_new_skill_findings_stay_new(self):
+        del self.old["security"]["skills"]["acme-a"]
+        d = self.diff()
+        self.assertEqual(
+            d["security"]["new"], [{"skill": "acme-a", "identity": X, "count": 3}]
+        )
+        self.assertEqual(d["security"]["no_earlier"], [])
+
     def test_verdict_changed(self):
         self.new["security"]["skills"]["acme-b"] = scan({}, verdict="CAUTION")
         self.assertEqual(
