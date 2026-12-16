@@ -70,6 +70,32 @@ def write_key(settings: Path, key: str, value: dict, dry_run: bool) -> bool:
     return True
 
 
+def read_pointer(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+
+
+def write_pointer(path: Path, text: str | None, dry_run: bool) -> bool:
+    """Write a pack pointer, or remove it when `text` is None.
+
+    A removal deletes only this one named file, then its folder when nothing else is left in it
+    (ADR 0028). The caller removes only a pointer the render recorded.
+    """
+    if read_pointer(path) == text:
+        return False
+    if dry_run:
+        return True
+    if text is not None:
+        _write(path, text)
+        return True
+    path.unlink()
+    if not any(path.parent.iterdir()):
+        path.parent.rmdir()
+    return True
+
+
 def memory_line(memory: dict[str, str] | None) -> str | None:
     if not memory:
         return None

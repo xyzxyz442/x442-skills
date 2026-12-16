@@ -18,9 +18,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned  # noqa: E402
+import pointer  # noqa: E402
 import routing  # noqa: E402
 
 LOCAL_KEYS = ("skillOverrides", "enabledPlugins")
+PACK_IGNORE = ".claude/skills/pack-*/"
 
 
 @dataclass
@@ -34,6 +36,16 @@ class Target:
     @property
     def rkey(self) -> str:
         return f"{self.file}#{self.key}"
+
+    @property
+    def pointer(self) -> Path:
+        return self.file.parent / "skills" / self.key / "SKILL.md"
+
+
+def _pack_target(local: Path, key: str, new: str | None) -> Target:
+    t = Target(local, key, "pack", new, None)
+    t.current = owned.read_pointer(t.pointer)
+    return t
 
 
 def _home() -> Path:
@@ -61,8 +73,10 @@ def _empty(value: object) -> bool:
     return value is None or value == {}
 
 
-def plan(home: Path, repo: Path, user: routing.Layer) -> list[Target]:
-    """Every target with its new and current value. Reads only."""
+def plan(
+    home: Path, repo: Path, user: routing.Layer
+) -> tuple[list[Target], list[tuple[str, str]]]:
+    """Every target with its new and current value, and the pack warnings. Reads only."""
     settings, md = _settings(home), _memory_md(home)
     targets = [
         Target(
@@ -76,18 +90,37 @@ def plan(home: Path, repo: Path, user: routing.Layer) -> list[Target]:
             md, "memory", "memory", owned.memory_line(user.memory), owned.read_block(md)
         ),
     ]
+    warnings: list[tuple[str, str]] = []
     for target in routing.repo_targets(home, repo):
         skills, plugins = routing.resolve_repo(target, home)
         local = target / ".claude" / "settings.local.json"
         for key, new in zip(LOCAL_KEYS, (skills, plugins)):
             targets.append(Target(local, key, "repo", new, owned.read_key(local, key)))
+        pointers, found = routing.resolve_packs(target, home)
+        warnings += found
+        for p in pointers:
+            text, unreadable = pointer.render(p)
+            warnings += [
+                (
+                    "pack.member_description",
+                    f"{target}: {name} has no readable description",
+                )
+                for name in unreadable
+            ]
+            targets.append(
+                _pack_target(local, f"{routing.POINTER_PREFIX}{p.name}", text)
+            )
     seen = {t.rkey for t in targets}
     for rkey in owned.load_record(home):
         file, _, key = rkey.rpartition("#")
-        if key in LOCAL_KEYS and rkey not in seen:
-            path = Path(file)
+        if rkey in seen:
+            continue
+        path = Path(file)
+        if key in LOCAL_KEYS:
             targets.append(Target(path, key, "repo", {}, owned.read_key(path, key)))
-    return targets
+        elif key.startswith(routing.POINTER_PREFIX):
+            targets.append(_pack_target(path, key, None))
+    return targets, warnings
 
 
 def _hand_edit(t: Target, record: dict[str, str]) -> bool:
@@ -100,21 +133,46 @@ def _drift(t: Target, record: dict[str, str]) -> bool:
     return t.current != t.new and _hand_edit(t, record)
 
 
+def _git_ok(repo: Path, *args: str) -> bool:
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True
+    )
+    return proc.returncode == 0
+
+
+def _unignored(targets: list[Target]) -> list[Path]:
+    """Pointer paths the render would write that git would track."""
+    out = []
+    for t in targets:
+        if t.kind != "pack" or t.new is None:
+            continue
+        repo = t.file.parent.parent
+        if (
+            repo.is_dir()
+            and _git_ok(repo, "rev-parse", "--is-inside-work-tree")
+            and not _git_ok(repo, "check-ignore", "-q", str(t.pointer))
+        ):
+            out.append(t.pointer)
+    return out
+
+
 def _missing_places(user: routing.Layer) -> list[Path]:
     return [p for place in user.places for p in place.paths if not p.is_dir()]
 
 
-def _load(home: Path, repo: Path) -> tuple[routing.Layer, list[Target]]:
+def _load(
+    home: Path, repo: Path
+) -> tuple[routing.Layer, list[Target], list[tuple[str, str]]]:
     user = routing.user_layer(home)
     if user is None:
         raise LookupError("no ~/.agents/skills.json; run import first")
-    return user, plan(home, repo, user)
+    return (user, *plan(home, repo, user))
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
     home = _home()
     try:
-        user, targets = _load(home, _repo(args.repo))
+        user, targets, warnings = _load(home, _repo(args.repo))
     except LookupError as exc:
         print(exc)
         return 1
@@ -123,11 +181,23 @@ def cmd_sync(args: argparse.Namespace) -> int:
         return 1
     for path in _missing_places(user):
         print(f"[warn] place.missing {path} does not exist; skipped")
+    for check_id, msg in warnings:
+        print(f"[warn] {check_id} {msg}")
+    unignored = _unignored(targets)
+    if unignored:
+        for path in unignored:
+            print(
+                f"refused: {path} is not ignored by git. Add {PACK_IGNORE} to .gitignore "
+                "or the global ignore file."
+            )
+        print("Nothing written.")
+        return 1
     record = owned.load_record(home)
     drifted = [t for t in targets if _drift(t, record)]
     if drifted and not args.discard:
         for t in drifted:
-            print(f"drift: {t.file} {t.key} changed since the last render")
+            where = t.pointer if t.kind == "pack" else f"{t.file} {t.key}"
+            print(f"drift: {where} changed since the last render")
         print(
             "Import the entries you want to keep, or rerun with --discard. Nothing written."
         )
@@ -137,6 +207,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
         try:
             if t.kind == "memory":
                 did = owned.write_block(t.file, t.new, args.dry_run)
+            elif t.kind == "pack":
+                did = owned.write_pointer(t.pointer, t.new, args.dry_run)
             else:
                 did = owned.write_key(t.file, t.key, t.new, args.dry_run)
         except OSError as exc:
@@ -146,7 +218,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
             return 1
         if did:
             changed += 1
-            print(f"{'would write' if args.dry_run else 'wrote'} {t.file} {t.key}")
+            where = t.pointer if t.kind == "pack" else f"{t.file} {t.key}"
+            print(f"{'would write' if args.dry_run else 'wrote'} {where}")
     if not changed:
         print("no change")
     if not args.dry_run:
@@ -229,13 +302,6 @@ def cmd_import(args: argparse.Namespace) -> int:
     return 0
 
 
-def _git_ok(repo: Path, *args: str) -> bool:
-    proc = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True
-    )
-    return proc.returncode == 0
-
-
 def cmd_check(args: argparse.Namespace) -> int:
     home = _home()
     repo = _repo(args.repo)
@@ -253,7 +319,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         return 1 if counts["FAIL"] else 0
 
     try:
-        user, targets = _load(home, repo)
+        user, targets, warnings = _load(home, repo)
     except LookupError as exc:
         line("skip", "layer.none", str(exc))
         return summary()
