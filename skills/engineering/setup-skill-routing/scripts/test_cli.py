@@ -463,6 +463,16 @@ class PackSyncTests(PackBase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertNotIn("pack-acme", self.record.read_text())
 
+    def test_deleted_pointer_is_rewritten_not_drift(self):
+        self.pack_synced()
+        before = self.pointer.read_text()
+        self.pointer.unlink()
+        proc = self.run_cli("check")
+        self.assertIn(f"[FAIL] repo.pack {self.pointer}: stale, run sync", proc.stdout)
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(self.pointer.read_text(), before)
+
     def test_sync_prints_pack_warnings(self):
         self.layer_with(nope=["*.x"])
         proc = self.run_cli("sync")

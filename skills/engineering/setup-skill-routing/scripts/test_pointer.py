@@ -79,8 +79,8 @@ class RenderTests(Base):
         expected = (
             "---\n"
             "name: pack-acme\n"
-            "description: Pointer to the acme pack — Acme tools — and more. 2 skills — "
-            "acme-a, acme-b. Read the one that fits before you act.\n"
+            'description: "Pointer to the acme pack — Acme tools — and more. 2 skills — '
+            'acme-a, acme-b. Read the one that fits before you act."\n'
             "paths:\n"
             '  - "src/**/*.acme"\n'
             '  - "*.acme.ts"\n'
@@ -112,13 +112,24 @@ class RenderTests(Base):
         p = self.pack(None)
         text, _ = pointer.render(p)
         self.assertIn(
-            "description: Pointer to the acme pack — 2 skills — acme-a, acme-b. "
-            "Read the one that fits before you act.\n",
+            'description: "Pointer to the acme pack — 2 skills — acme-a, acme-b. '
+            'Read the one that fits before you act."\n',
             text,
         )
         p.members = p.members[:1]
         text, _ = pointer.render(p)
         self.assertIn("— 1 skill — acme-a.", text)
+
+    def test_hash_in_description_survives_yaml(self):
+        text, _ = pointer.render(self.pack("C# and F# tools #fast"))
+        path = self.root / "pack-acme" / "SKILL.md"
+        path.parent.mkdir()
+        path.write_text(text)
+        got = pointer.read_description(path)
+        self.assertIn("C# and F# tools #fast", got)
+        self.assertTrue(got.endswith("Read the one that fits before you act."), got)
+        line = next(x for x in text.splitlines() if x.startswith("description: "))
+        self.assertTrue(line.startswith('description: "'), line)
 
     def test_render_is_stable(self):
         p = self.pack()

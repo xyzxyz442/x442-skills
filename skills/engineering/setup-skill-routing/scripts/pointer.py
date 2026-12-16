@@ -81,7 +81,7 @@ def render(p: routing.Pointer) -> tuple[str, list[str]]:
     out = [
         "---",
         f"name: {routing.POINTER_PREFIX}{p.name}",
-        f"description: {description}",
+        f"description: {json.dumps(description, ensure_ascii=False)}",
     ]
     out += ["paths:"] + [f"  - {json.dumps(g)}" for g in p.globs]
     out += ["---", "", HEADER, "", f"# {p.name} pack", "", INTRO, ""]

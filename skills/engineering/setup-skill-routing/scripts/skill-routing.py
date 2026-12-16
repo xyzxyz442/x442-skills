@@ -124,6 +124,8 @@ def plan(
 
 
 def _hand_edit(t: Target, record: dict[str, str]) -> bool:
+    if t.kind == "pack" and t.current is None:
+        return False  # a deleted pointer holds no edit; the next sync writes it again
     if t.rkey in record:
         return owned.fingerprint(t.current) != record[t.rkey]
     return not _empty(t.current)
