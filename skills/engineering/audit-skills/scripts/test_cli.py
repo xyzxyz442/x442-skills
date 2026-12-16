@@ -160,6 +160,29 @@ class Cli(unittest.TestCase):
         )
         self.assertEqual(report["entries"][0]["state"], "current")
 
+    def test_install_reminder_needs_yes_without_terminal(self):
+        settings = self.tmp / "settings.json"
+        cmd = [sys.executable, "-I", str(CLI), "upstream", "install-reminder"]
+        proc = subprocess.run(
+            cmd + ["--settings", str(settings)],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("pass --yes", proc.stderr)
+        self.assertFalse(settings.exists())
+        proc = subprocess.run(
+            cmd + ["--settings", str(settings), "--yes"],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("upstream-due.py", settings.read_text())
+
     def test_skip_security_snapshot_is_not_the_reuse_base(self):
         self.snapshot()
         self.snapshot("--skip-security")

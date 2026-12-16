@@ -358,3 +358,58 @@ def summary(report: dict, path: Path) -> str:
         )
     lines.append("Full report: %s" % path.with_suffix(".md"))
     return "\n".join(lines)
+
+
+DUE_DAYS = 30
+MARK = "upstream-due.py"
+
+
+def due(root: Path, today: date, days: int = DUE_DAYS) -> str | None:
+    """One reminder line when the newest report is older than `days`. Reads only file names."""
+    newest = newest_report(root)
+    run = "Run audit-skills.py upstream"
+    if newest is None:
+        return "upstream check due — no upstream report yet. " + run
+    last = date.fromisoformat(newest.stem)
+    age = (today - last).days
+    if age <= days:
+        return None
+    return "upstream check due — last report %s (%d days ago). %s" % (last, age, run)
+
+
+def install_reminder(settings: Path, command: str, remove: bool = False) -> str:
+    """Add or take out the SessionStart hook that runs the reminder. Other hooks stay as they are."""
+    if settings.is_file():
+        try:
+            data = json.loads(settings.read_text(encoding="utf-8"))
+        except ValueError as e:
+            raise ValueError("%s is not JSON (%s); nothing written" % (settings, e))
+        if not isinstance(data, dict):
+            raise ValueError("%s is not a JSON object; nothing written" % settings)
+    else:
+        data = {}
+    starts = (data.get("hooks") or {}).get("SessionStart") or []
+
+    def ours(entry) -> bool:
+        return any(MARK in str(h.get("command", "")) for h in entry.get("hooks") or [])
+
+    present = [e for e in starts if ours(e)]
+    if remove:
+        if not present:
+            return "absent"
+        kept = [e for e in starts if not ours(e)]
+        if kept:
+            data["hooks"]["SessionStart"] = kept
+        else:
+            del data["hooks"]["SessionStart"]
+            if not data["hooks"]:
+                del data["hooks"]
+        result = "removed"
+    else:
+        if present:
+            return "present"
+        entry = {"hooks": [{"type": "command", "command": command, "timeout": 10}]}
+        data.setdefault("hooks", {}).setdefault("SessionStart", []).append(entry)
+        result = "added"
+    write_atomic(settings, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    return result

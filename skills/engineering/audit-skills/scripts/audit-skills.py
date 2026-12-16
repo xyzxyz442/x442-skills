@@ -14,6 +14,7 @@ versions to OSV.dev), `git clone` when `gate` gets a URL, and `gh api` in `upstr
     audit-skills.py check
     audit-skills.py upstream [check] [--ledger FILE] [--lock FILE] [--jobs N]
     audit-skills.py upstream accept ID [--commit SHA]
+    audit-skills.py upstream install-reminder [--remove] [--yes] [--settings FILE]
 
 Every command takes --audit-dir DIR (default ~/.agents/audit). Exit codes: 0 ok; 1 check failed
 or gate verdict not SAFE; 2 usage error, missing input, or an incomplete gate.
@@ -309,6 +310,8 @@ def _git_root(cwd: Path) -> Path | None:
 def cmd_upstream(a, root: Path) -> int:
     if a.action == "accept":
         return _upstream_accept(a, root)
+    if a.action == "install-reminder":
+        return _upstream_reminder(a)
     if a.action != "check":
         return _err("unknown upstream action: %s" % a.action)
     ledger = Path(a.ledger) if a.ledger else None
@@ -343,6 +346,27 @@ def cmd_upstream(a, root: Path) -> int:
     upstream.write_atomic(path, json.dumps(report, indent=1) + "\n")
     upstream.write_atomic(path.with_suffix(".md"), upstream.render_md(report))
     print(upstream.summary(report, path))
+    return 0
+
+
+def _upstream_reminder(a) -> int:
+    settings = Path(a.settings) if a.settings else _home() / ".claude" / "settings.json"
+    # absolute(), not resolve(): keep the installed symlink path, not the checkout behind it.
+    script = Path(__file__).absolute().parent / upstream.MARK
+    command = 'python3 -I "%s" || true' % script
+    verb = "Remove the" if a.remove else "Add a"
+    if not a.yes:
+        if not sys.stdin.isatty():
+            return _err("no terminal to ask on: pass --yes to change %s" % settings)
+        answer = input("%s SessionStart hook in %s? [y/N] " % (verb, settings))
+        if answer.strip().lower() not in ("y", "yes"):
+            print("unchanged: %s" % settings)
+            return 0
+    try:
+        result = upstream.install_reminder(settings, command, remove=a.remove)
+    except (OSError, ValueError) as e:
+        return _err(str(e))
+    print("%s: %s" % (result, settings))
     return 0
 
 
@@ -414,12 +438,20 @@ def main(argv: list[str] | None = None) -> int:
     s.set_defaults(fn=cmd_check)
 
     s = sub.add_parser("upstream", parents=[common])
-    s.add_argument("action", nargs="?", default="check", choices=("check", "accept"))
+    s.add_argument(
+        "action",
+        nargs="?",
+        default="check",
+        choices=("check", "accept", "install-reminder"),
+    )
     s.add_argument("id", nargs="?")
     s.add_argument("--ledger")
     s.add_argument("--lock")
     s.add_argument("--jobs", type=int, default=8)
     s.add_argument("--commit")
+    s.add_argument("--settings")
+    s.add_argument("--remove", action="store_true")
+    s.add_argument("--yes", action="store_true")
     s.set_defaults(fn=cmd_upstream)
 
     a = p.parse_args(argv)

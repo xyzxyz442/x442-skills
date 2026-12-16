@@ -422,5 +422,110 @@ class Report(unittest.TestCase):
         self.assertEqual(upstream.load_accepted(Path(tempfile.mkdtemp())), {})
 
 
+class Due(unittest.TestCase):
+    def root_with(self, *names: str) -> Path:
+        root = Path(tempfile.mkdtemp())
+        (root / "upstream").mkdir()
+        for n in names:
+            (root / "upstream" / n).write_text("{}")
+        return root
+
+    def test_due_without_report(self):
+        self.assertEqual(
+            upstream.due(self.root_with("accepted.json"), date(2026, 12, 16)),
+            "upstream check due — no upstream report yet. Run audit-skills.py upstream",
+        )
+
+    def test_due_at_30_days_is_quiet(self):
+        root = self.root_with("2026-11-01.json", "2026-11-16.json")
+        self.assertIsNone(upstream.due(root, date(2026, 12, 16)))
+
+    def test_due_at_31_days(self):
+        root = self.root_with("2026-11-15.json")
+        self.assertEqual(
+            upstream.due(root, date(2026, 12, 16)),
+            "upstream check due — last report 2026-11-15 (31 days ago). "
+            "Run audit-skills.py upstream",
+        )
+
+    def test_due_script_never_fails(self):
+        home = Path(tempfile.mkdtemp())
+        (home / ".agents" / "audit").mkdir(parents=True)
+        (home / ".agents" / "audit" / "upstream").write_text("not a folder")
+        p = subprocess.run(
+            [sys.executable, "-I", str(HERE / "upstream-due.py")],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, HOME=str(home)),
+        )
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stderr, "")
+
+
+MINE = 'python3 -I "/x/upstream-due.py" || true'
+
+
+class Reminder(unittest.TestCase):
+    def settings(self, data) -> Path:
+        p = Path(tempfile.mkdtemp()) / "settings.json"
+        p.write_text(
+            data if isinstance(data, str) else json.dumps(data, indent=2) + "\n"
+        )
+        return p
+
+    def other(self) -> dict:
+        return {
+            "model": "acme",
+            "hooks": {
+                "SessionStart": [
+                    {"hooks": [{"type": "command", "command": "acme-start"}]}
+                ],
+                "Stop": [{"hooks": [{"type": "command", "command": "acme-stop"}]}],
+            },
+        }
+
+    def test_install_keeps_other_hooks(self):
+        p = self.settings(self.other())
+        self.assertEqual(upstream.install_reminder(p, MINE), "added")
+        got = json.loads(p.read_text())
+        self.assertEqual(got["model"], "acme")
+        self.assertEqual(got["hooks"]["Stop"], self.other()["hooks"]["Stop"])
+        starts = got["hooks"]["SessionStart"]
+        self.assertEqual(starts[0], self.other()["hooks"]["SessionStart"][0])
+        self.assertEqual(
+            starts[1], {"hooks": [{"type": "command", "command": MINE, "timeout": 10}]}
+        )
+
+    def test_install_twice_is_present(self):
+        p = self.settings(self.other())
+        upstream.install_reminder(p, MINE)
+        before = p.read_text()
+        self.assertEqual(upstream.install_reminder(p, MINE), "present")
+        self.assertEqual(p.read_text(), before)
+
+    def test_remove_takes_only_ours(self):
+        p = self.settings(self.other())
+        upstream.install_reminder(p, MINE)
+        self.assertEqual(upstream.install_reminder(p, MINE, remove=True), "removed")
+        self.assertEqual(json.loads(p.read_text()), self.other())
+        self.assertEqual(upstream.install_reminder(p, MINE, remove=True), "absent")
+
+    def test_install_refuses_bad_json(self):
+        p = self.settings("{ not json")
+        with self.assertRaises(ValueError):
+            upstream.install_reminder(p, MINE)
+        self.assertEqual(p.read_text(), "{ not json")
+
+    def test_install_creates_missing_file(self):
+        p = Path(tempfile.mkdtemp()) / "sub" / "settings.json"
+        self.assertEqual(upstream.install_reminder(p, MINE), "added")
+        self.assertEqual(
+            json.loads(p.read_text())["hooks"]["SessionStart"][0]["hooks"][0][
+                "command"
+            ],
+            MINE,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
