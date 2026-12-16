@@ -32,6 +32,12 @@ class Base(unittest.TestCase):
     def user(self, data: dict) -> None:
         write_json(self.home / ".agents" / "skills.json", data)
 
+    def skill(self, name: str, desc: str, root: Path | None = None) -> Path:
+        path = (root or self.home / ".claude" / "skills") / name / "SKILL.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"---\nname: {name}\ndescription: {desc}\n---\n\nBody.\n")
+        return path
+
 
 class ExpandTests(Base):
     def test_exact_beats_pattern(self):
@@ -181,6 +187,121 @@ class TargetTests(Base):
     def test_current_without_layer_is_not_a_target(self):
         self.user({"skills": {"acme-c": "off"}})
         self.assertEqual(routing.repo_targets(self.home, self.repo), [])
+
+
+class PackTests(Base):
+    PLACE = {"paths": ["~/work/repo"], "packs": {"acme": ["src/**/*.acme"]}}
+
+    def test_user_layer_defines_packs(self):
+        self.user(
+            {"packs": {"acme": {"skills": ["acme-*"], "description": "Acme tools"}}}
+        )
+        layer = routing.user_layer(self.home)
+        self.assertEqual(layer.packs["acme"], routing.PackDef(["acme-*"], "Acme tools"))
+
+    def test_pack_definition_shape_refused(self):
+        for bad in (
+            {"acme": ["x"]},
+            {"acme": {"skills": []}},
+            {"acme": {"skills": ["pack-x"]}},
+            {"acme": {"skills": ["a"], "extra": 1}},
+            {"Acme Pack": {"skills": ["a"]}},
+            {"acme": {"skills": ["a"], "description": 3}},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(routing.LayerError):
+                self.user({"packs": bad})
+                routing.user_layer(self.home)
+
+    def test_pack_globs_shape_refused(self):
+        for bad in ([], True, ["a:b"], [""], {"g": 1}):
+            with self.subTest(bad=bad), self.assertRaises(routing.LayerError):
+                write_json(
+                    self.repo / ".agents" / "skills.json", {"packs": {"acme": bad}}
+                )
+                routing.cascade(self.repo, self.home)
+
+    def test_place_globs_shape_refused(self):
+        with self.assertRaises(routing.LayerError):
+            self.user({"places": [{"paths": ["~/work/repo"], "packs": {"acme": []}}]})
+            routing.user_layer(self.home)
+
+    def test_resolve_packs_from_place(self):
+        for name in ("acme-b", "acme-a", "acme-c"):
+            self.skill(name, f"Use for {name}")
+        self.user({"packs": {"acme": {"skills": ["acme-*"]}}, "places": [self.PLACE]})
+        pointers, warnings = routing.resolve_packs(self.repo, self.home)
+        sk = self.home / ".claude" / "skills"
+        members = [(n, sk / n / "SKILL.md") for n in ("acme-a", "acme-b", "acme-c")]
+        self.assertEqual(
+            pointers, [routing.Pointer("acme", ["src/**/*.acme"], None, members)]
+        )
+        self.assertEqual(warnings, [])
+
+    def test_repo_false_turns_place_pack_off(self):
+        self.skill("acme-c", "Use for c")
+        self.user({"packs": {"acme": {"skills": ["acme-c"]}}, "places": [self.PLACE]})
+        write_json(self.repo / ".agents" / "skills.json", {"packs": {"acme": False}})
+        self.assertEqual(routing.resolve_packs(self.repo, self.home), ([], []))
+
+    def test_false_without_earlier_layer_does_nothing(self):
+        self.user({"packs": {"acme": {"skills": ["acme-c"]}}})
+        write_json(self.repo / ".agents" / "skills.json", {"packs": {"acme": False}})
+        self.assertEqual(routing.resolve_packs(self.repo, self.home), ([], []))
+
+    def test_undefined_pack_warns(self):
+        self.user({})
+        write_json(self.repo / ".agents" / "skills.json", {"packs": {"nope": ["*.x"]}})
+        pointers, warnings = routing.resolve_packs(self.repo, self.home)
+        self.assertEqual(pointers, [])
+        self.assertEqual([w[0] for w in warnings], ["pack.undefined"])
+        self.assertIn("nope", warnings[0][1])
+
+    def test_member_missing_and_empty(self):
+        self.user({"packs": {"acme": {"skills": ["gone"]}}, "places": [self.PLACE]})
+        pointers, warnings = routing.resolve_packs(self.repo, self.home)
+        self.assertEqual(pointers, [])
+        self.assertEqual(
+            [w[0] for w in warnings], ["pack.member_missing", "pack.empty"]
+        )
+
+    def test_repo_local_member_used_when_no_user_copy(self):
+        local = self.skill("acme-l", "Local", root=self.repo / ".claude" / "skills")
+        self.user({"packs": {"acme": {"skills": ["acme-l"]}}, "places": [self.PLACE]})
+        pointers, _ = routing.resolve_packs(self.repo, self.home)
+        self.assertEqual(pointers[0].members, [("acme-l", local)])
+
+    def test_user_copy_wins_over_repo_copy(self):
+        self.skill("acme-l", "Local", root=self.repo / ".claude" / "skills")
+        home_copy = self.skill("acme-l", "Home")
+        self.user({"packs": {"acme": {"skills": ["acme-*"]}}, "places": [self.PLACE]})
+        pointers, _ = routing.resolve_packs(self.repo, self.home)
+        self.assertIn(("acme-l", home_copy), pointers[0].members)
+
+    def test_repo_pointer_is_never_a_member(self):
+        self.skill("acme-c", "Use for c")
+        self.skill("pack-acme", "Pointer", root=self.repo / ".claude" / "skills")
+        self.user({"packs": {"acme": {"skills": ["*"]}}, "places": [self.PLACE]})
+        pointers, _ = routing.resolve_packs(self.repo, self.home)
+        self.assertNotIn("pack-acme", [m for m, _ in pointers[0].members])
+
+    def test_installed_user_pack_skill_refused(self):
+        (self.home / ".claude" / "skills" / "pack-x").mkdir()
+        self.user({"packs": {"acme": {"skills": ["acme-c"]}}, "places": [self.PLACE]})
+        with self.assertRaises(routing.LayerError) as ctx:
+            routing.resolve_packs(self.repo, self.home)
+        self.assertIn("pack-x", str(ctx.exception))
+
+    def test_pattern_never_expands_to_pointer(self):
+        got = routing.expand(
+            {"*": "off", "pack-acme": "on"}, {"pack-acme", "pack-b", "x"}
+        )
+        self.assertEqual(got, {"pack-acme": "on", "x": "off"})
+
+    def test_repo_states_include_unnamed_as_on(self):
+        self.user({"skills": {"acme-*": "off"}})
+        states = routing.repo_states(self.repo, self.home)
+        self.assertEqual(states.get("acme-c"), "off")
+        self.assertNotIn("x442-a", states)
 
 
 if __name__ == "__main__":
