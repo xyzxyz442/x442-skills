@@ -1771,7 +1771,9 @@ printf '\ndedicated board — a lost race is retried, never merged (ADR 0019)\n'
 # The race is staged for real: a pre-push hook on machine one lets machine two claim first, so
 # machine one's push is a genuine non-fast-forward rejection against a remote that moved.
 remote_leases() { # board -> the lease keys committed on its remote, space-separated
-  git -C "$1" ls-tree -r --name-only origin/HEAD | sed -n 's|^.*\.locks/\([^/]*\)/owner$|\1|p' | sort | tr '\n' ' ' | sed 's/ $//'
+  # @{upstream}, not origin/HEAD: mkshared adds the remote rather than cloning it, and before git
+  # 2.48 a fetch never creates origin/HEAD, so every caller would read an empty lease list.
+  git -C "$1" ls-tree -r --name-only '@{upstream}' | sed -n 's|^.*\.locks/\([^/]*\)/owner$|\1|p' | sort | tr '\n' ' ' | sed 's/ $//'
 }
 race_hook() { # board clone group id -> installs a one-shot pre-push hook that claims first
   cat > "$1/.git/hooks/pre-push" << HOOK

@@ -71,6 +71,7 @@ refuse_symlink() { # PATH
     exit 2
   fi
 }
+refuse_symlink "$TARGET/.agents"
 refuse_symlink "$DEST"
 refuse_symlink "$DEST/principles"
 refuse_symlink "$DEST/.version"
