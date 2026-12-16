@@ -604,6 +604,16 @@ class Reminder(unittest.TestCase):
         self.assertEqual(len(mine), 1)
         self.assertEqual(mine[0]["hooks"][0]["command"], MINE)
 
+    def test_selftest_flag_passes(self):
+        proc = subprocess.run(
+            [sys.executable, "-I", str(HERE / "upstream.py"), "--selftest"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("upstream.py selftest", proc.stdout)
+        self.assertIn(" 0 failed", proc.stdout)
+
     def test_install_creates_missing_file(self):
         p = Path(tempfile.mkdtemp()) / "sub" / "settings.json"
         self.assertEqual(upstream.install_reminder(p, MINE), "added")
@@ -616,4 +626,6 @@ class Reminder(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    # The agents-md-blocks harness runs every hook-merge file with --selftest; here that means
+    # the whole suite.
+    unittest.main(argv=[a for a in sys.argv if a != "--selftest"])

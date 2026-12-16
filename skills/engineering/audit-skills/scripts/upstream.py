@@ -14,6 +14,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -461,3 +462,72 @@ def install_reminder(settings: Path, command: str, remove: bool = False) -> str:
             result = "added"
     write_atomic(settings, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return result
+
+
+def _selftest() -> int:
+    """python3 upstream.py --selftest — the hook-ownership contract the agents-md-blocks harness checks.
+
+    The merge owns only the SessionStart entry whose command names upstream-due.py. Every other
+    hook, in any event, must survive an install, a re-install, a move and a removal.
+    """
+    import tempfile
+
+    mine = 'python3 -I "/a/upstream-due.py" || true'
+    moved = 'python3 -I "/b/upstream-due.py" || true'
+    other = {
+        "model": "acme",
+        "hooks": {
+            "SessionStart": [{"hooks": [{"type": "command", "command": "acme-start"}]}],
+            "Stop": [{"hooks": [{"type": "command", "command": "acme-stop"}]}],
+        },
+    }
+    p = Path(tempfile.mkdtemp()) / "settings.json"
+    p.write_text(json.dumps(other, indent=2) + "\n", encoding="utf-8")
+    cases = [("install adds one entry", install_reminder(p, mine) == "added")]
+    data = json.loads(p.read_text(encoding="utf-8"))
+    cases.append(
+        (
+            "other SessionStart hook kept",
+            data["hooks"]["SessionStart"][0] == other["hooks"]["SessionStart"][0],
+        )
+    )
+    cases.append(("other events kept", data["hooks"]["Stop"] == other["hooks"]["Stop"]))
+    cases.append(("re-install is present", install_reminder(p, mine) == "present"))
+    cases.append(("a moved script is updated", install_reminder(p, moved) == "updated"))
+    data = json.loads(p.read_text(encoding="utf-8"))
+    cases.append(
+        (
+            "one entry is ours after a move",
+            sum(MARK in json.dumps(e) for e in data["hooks"]["SessionStart"]) == 1,
+        )
+    )
+    cases.append(
+        ("remove takes only ours", install_reminder(p, moved, remove=True) == "removed")
+    )
+    cases.append(
+        (
+            "the file is back to what it was",
+            json.loads(p.read_text(encoding="utf-8")) == other,
+        )
+    )
+    bad = p.with_name("bad.json")
+    bad.write_text("{ not json", encoding="utf-8")
+    try:
+        install_reminder(bad, mine)
+        cases.append(("bad JSON is refused", False))
+    except ValueError:
+        cases.append(
+            ("bad JSON is refused", bad.read_text(encoding="utf-8") == "{ not json")
+        )
+    failed = [name for name, ok in cases if not ok]
+    for name in failed:
+        print("FAIL %s" % name)
+    print(
+        "upstream.py selftest: %d passed, %d failed"
+        % (len(cases) - len(failed), len(failed))
+    )
+    return 1 if failed else 0
+
+
+if __name__ == "__main__" and "--selftest" in sys.argv:
+    sys.exit(_selftest())
