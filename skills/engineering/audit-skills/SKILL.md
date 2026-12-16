@@ -122,6 +122,9 @@ The diff is the report. It shows new security findings only, verdict changes and
 It also shows skills added or removed, listed states that changed, and plugins that moved. Last, it
 shows folders that changed and skills that became unused.
 
+A skill whose scan timed out or failed in the old snapshot has no earlier result. Its findings are
+listed under "No earlier result", not as new findings.
+
 For each finding, pick the first fix in this order that removes it:
 
 1. A structural change to the skill or the install.
