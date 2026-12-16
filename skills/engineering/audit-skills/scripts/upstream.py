@@ -250,6 +250,17 @@ def write_atomic(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def load_skip(root: Path) -> set[str]:
+    """Owners whose repos the watch leaves out, from the local, uncommitted skip.json."""
+    p = folder(root) / "skip.json"
+    if not p.is_file():
+        return set()
+    return {
+        str(o).lower()
+        for o in json.loads(p.read_text(encoding="utf-8")).get("owners") or []
+    }
+
+
 def load_accepted(root: Path) -> dict:
     p = folder(root) / "accepted.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
@@ -307,6 +318,8 @@ def render_md(report: dict) -> str:
         "Lock: %s" % (report["lock"] or "none"),
         "",
         "Adapted: %s. Installed: %s." % (_counts(adapted), _counts(installed)),
+        "Skipped: %d installed entries from owners in skip.json."
+        % report.get("skipped", 0),
         "",
         "## Adapted",
         "",
@@ -348,6 +361,12 @@ def summary(report: dict, path: Path) -> str:
         )
     if len(changed) > 20:
         lines.append("  ... %d more" % (len(changed) - 20))
+    if report.get("skipped"):
+        n = report["skipped"]
+        lines.append(
+            "Skipped: %d installed %s from owners in skip.json"
+            % (n, "entry" if n == 1 else "entries")
+        )
     src = report.get("sources")
     if src is None:
         lines.append("Source lines: not checked (no ledger)")

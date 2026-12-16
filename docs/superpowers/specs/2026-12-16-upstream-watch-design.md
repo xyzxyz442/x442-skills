@@ -34,6 +34,9 @@ starts one review session and decides, per change, to pull, adapt or ignore it.
 - Builder's call, from a check on 2026-12-16. The lock's `skillFolderHash` is that tree SHA at
   install. 48 of the 88 lock entries record no `commit`, but each has this hash. For those, DATE is
   the lock's `updatedAt`. For a ledger entry, the recorded tree is the tree at its `commit`.
+- Added by the owner on 2026-12-16: internal team repos stay out of the personal suite's watch. A
+  local, uncommitted `~/.agents/audit/upstream/skip.json` (`{"owners": [...]}`) drops installed
+  entries by repo owner before any `gh` call. The report gives only a count of skipped entries.
 - It writes `~/.agents/audit/upstream/YYYY-MM-DD.md` and `.json`, and prints a short summary.
 - Each entry gets one state: `current`, `changed` (with its commits), or `unreachable` (repo gone,
   path gone, or `gh` missing). An unreachable entry never stops the run.

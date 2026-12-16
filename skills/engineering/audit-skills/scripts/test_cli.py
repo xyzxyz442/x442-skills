@@ -137,6 +137,24 @@ class Cli(unittest.TestCase):
         self.assertTrue(reports[0].with_suffix(".md").is_file())
         self.assertIn("acme-a", proc.stdout)
 
+    def test_upstream_skips_owners_in_the_local_skip_list(self):
+        self.upstream_setup("t2")
+        skip = self.audit / "upstream" / "skip.json"
+        skip.parent.mkdir(parents=True)
+        skip.write_text('{"owners": ["acme"]}')
+        self.log_gh = self.tmp / "gh.log"
+        self.env["STUB_GH_LOG"] = str(self.log_gh)
+        proc = self.cli("upstream")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        report = json.loads(
+            (self.audit / "upstream").glob("2*.json").__next__().read_text()
+        )
+        self.assertEqual(report["entries"], [])
+        self.assertEqual(report["skipped"], 1)
+        self.assertIn("Skipped: 1 installed entry", proc.stdout)
+        self.assertNotIn("acme", proc.stdout)
+        self.assertFalse(self.log_gh.exists())
+
     def test_upstream_without_inputs_is_usage_error(self):
         proc = self.cli("upstream")
         self.assertEqual(proc.returncode, 2)

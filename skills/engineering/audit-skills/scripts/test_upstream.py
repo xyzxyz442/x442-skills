@@ -422,6 +422,17 @@ class Report(unittest.TestCase):
         self.assertEqual(upstream.load_accepted(Path(tempfile.mkdtemp())), {})
 
 
+class Skip(unittest.TestCase):
+    def test_skip_missing_is_empty(self):
+        self.assertEqual(upstream.load_skip(Path(tempfile.mkdtemp())), set())
+
+    def test_skip_owners_fold_case(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "upstream").mkdir()
+        (root / "upstream" / "skip.json").write_text('{"owners": ["Acme-Team"]}')
+        self.assertEqual(upstream.load_skip(root), {"acme-team"})
+
+
 class Due(unittest.TestCase):
     def root_with(self, *names: str) -> Path:
         root = Path(tempfile.mkdtemp())

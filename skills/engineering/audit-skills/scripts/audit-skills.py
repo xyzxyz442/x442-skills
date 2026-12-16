@@ -326,7 +326,10 @@ def cmd_upstream(a, root: Path) -> int:
         return _err("no ledger and no lock: pass --ledger FILE or --lock FILE")
     try:
         adapted = upstream.load_ledger(ledger) if ledger else []
-        entries = adapted + (upstream.load_lock(lock) if lock else [])
+        skip = upstream.load_skip(root)
+        locked = upstream.load_lock(lock) if lock else []
+        kept = [e for e in locked if str(e["repo"]).split("/")[0].lower() not in skip]
+        entries = adapted + kept
         accepted_trees = upstream.load_accepted(root)
     except (OSError, ValueError) as e:
         return _err(str(e))
@@ -336,6 +339,7 @@ def cmd_upstream(a, root: Path) -> int:
         "ledger": str(ledger) if ledger else None,
         "lock": str(lock) if lock else None,
         "entries": upstream.check(entries, accepted_trees, jobs=a.jobs),
+        "skipped": len(locked) - len(kept),
         "sources": (
             upstream.source_lines(ledger.resolve().parent.parent, adapted)
             if ledger

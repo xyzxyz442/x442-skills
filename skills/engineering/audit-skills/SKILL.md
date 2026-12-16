@@ -165,6 +165,11 @@ Run it from the x442 checkout, so it finds the ledger. It writes
 commits, or `unreachable` with the reason. The report also lists each `Source:` line that names a
 commit but is missing from the ledger, or names another commit.
 
+Some installed skills belong to another suite, such as a team's internal repos. Keep them out with
+a local file, `~/.agents/audit/upstream/skip.json`: `{"owners": ["OWNER"]}`. The watch then skips
+every installed skill whose source repo has that owner, before any `gh` call. The report gives only
+a count of skipped entries. Never commit this file, and never name such an owner in x442.
+
 Show the person the report. Then decide each changed entry with them:
 
 - **Pull** an installed skill: the person runs `npx skills update NAME -g`. The lock moves, so the
