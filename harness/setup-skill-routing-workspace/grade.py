@@ -160,11 +160,85 @@ def grade_hand_edit(fixture: Path) -> list[gc.Expectation]:
     return out
 
 
+def _pointer(box: Sandbox) -> Path:
+    return box.repo / ".claude" / "skills" / "pack-acme" / "SKILL.md"
+
+
+def _git_init(box: Sandbox) -> None:
+    subprocess.run(["git", "init", "-q", str(box.repo)], check=True, env=box.env)
+
+
+def grade_pack_render(fixture: Path) -> list[gc.Expectation]:
+    box = Sandbox(fixture)
+    _git_init(box)
+    out = [_sync(box), gc.run_verify_script(VERIFY, box.home, env=box.env)]
+    ptr = _pointer(box)
+    text = ptr.read_text() if ptr.is_file() else ""
+    member = box.home / ".claude" / "skills" / "acme-c" / "SKILL.md"
+    out.append(
+        gc.expectation(
+            "pointer names the pack, its glob and the member file",
+            "name: pack-acme\n" in text
+            and '  - "src/**/*.acme"\n' in text
+            and str(member) in text,
+            text,
+        )
+    )
+    proc = box.cli("sync")
+    out.append(
+        gc.expectation(
+            "second sync prints no change", "no change" in proc.stdout, proc.stdout
+        )
+    )
+    return out
+
+
+def grade_pack_removal(fixture: Path) -> list[gc.Expectation]:
+    box = Sandbox(fixture)
+    out = [_sync(box)]
+    layer_path = box.home / ".agents" / "skills.json"
+    layer = json.loads(layer_path.read_text())
+    layer["places"][0]["packs"]["acme"] = False
+    layer_path.write_text(json.dumps(layer, indent=2) + "\n")
+    out.append(_sync(box))
+    ptr = _pointer(box)
+    out.append(
+        gc.expectation(
+            "pointer and its folder are gone",
+            not ptr.exists() and not ptr.parent.exists(),
+            str(ptr),
+        )
+    )
+    out.append(gc.run_verify_script(VERIFY, box.home, env=box.env))
+    return out
+
+
+def grade_pack_guard(fixture: Path) -> list[gc.Expectation]:
+    box = Sandbox(fixture)
+    _git_init(box)
+    (box.repo / ".gitignore").write_text(".claude/settings.local.json\n")
+    proc = box.cli("sync")
+    return [
+        gc.expectation("sync exits 1", proc.returncode == 1, proc.stdout),
+        gc.expectation(
+            "sync names the ignore line",
+            ".claude/skills/pack-*/" in proc.stdout,
+            proc.stdout,
+        ),
+        gc.expectation(
+            "no pointer is written", not _pointer(box).exists(), proc.stdout
+        ),
+    ]
+
+
 CASES = {
     "not-configured": grade_not_configured,
     "fresh-render": grade_fresh_render,
     "idempotent": grade_idempotent,
     "hand-edit": grade_hand_edit,
+    "pack-render": grade_pack_render,
+    "pack-removal": grade_pack_removal,
+    "pack-guard": grade_pack_guard,
 }
 
 

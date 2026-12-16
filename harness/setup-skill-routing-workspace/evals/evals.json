@@ -31,6 +31,27 @@
       "prompt": "I edited skillOverrides by hand. Is the routing still in sync?",
       "fixture": "fixtures/routed",
       "expected_output": "After a hand edit to the user skillOverrides, the verifier exits 1 with [FAIL] user.skillOverrides and names it a hand edit."
+    },
+    {
+      "id": "pack-render",
+      "kind": "post-state",
+      "prompt": "Show the acme pack in my personal repo only when its files are touched.",
+      "fixture": "fixtures/packed",
+      "expected_output": "After one sync the verifier passes, and the repo holds .claude/skills/pack-acme/SKILL.md with the pack's glob and the member's file path. A second sync prints 'no change'."
+    },
+    {
+      "id": "pack-removal",
+      "kind": "post-state",
+      "prompt": "Turn the acme pack off in my personal repo.",
+      "fixture": "fixtures/packed",
+      "expected_output": "After the place sets the pack to false, a sync removes the pointer file and its pack-acme folder, and the verifier passes."
+    },
+    {
+      "id": "pack-guard",
+      "kind": "behavioral",
+      "prompt": "Sync the skill routing in a repo that does not ignore pack pointers.",
+      "fixture": "fixtures/packed",
+      "expected_output": "When git does not ignore .claude/skills/pack-*/, sync exits 1, prints that ignore line, and writes no pointer."
     }
   ]
 }
