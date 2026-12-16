@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -68,12 +69,18 @@ def load_lock(path: Path) -> list[dict]:
 def run_gh(args: list[str]) -> tuple[int, str, str]:
     try:
         p = subprocess.run(
-            ["gh", "api"] + args, capture_output=True, text=True, timeout=60
+            ["gh", "api"] + args,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=60,
         )
     except FileNotFoundError:
         return 127, "", "gh not found"
     except subprocess.TimeoutExpired:
         return 124, "", "gh timed out after 60 s"
+    except OSError as e:
+        return 126, "", "gh could not run: %s" % e
     return p.returncode, p.stdout, p.stderr
 
 
@@ -93,8 +100,14 @@ class _Cache:
             if owner:
                 ev = self.events[path] = threading.Event()
         if owner:
-            self.results[path] = self.gh([path])
-            ev.set()
+            # Any error becomes an unreachable answer, and the event is always set, so a thread
+            # waiting on the same path never waits for ever.
+            try:
+                self.results[path] = self.gh([path])
+            except Exception as e:  # noqa: BLE001 - one bad call must not stop the run
+                self.results[path] = (1, "", str(e) or type(e).__name__)
+            finally:
+                ev.set()
         else:
             ev.wait()
         code, out, err = self.results[path]
@@ -244,9 +257,13 @@ def newest_report(root: Path) -> Path | None:
 
 def write_atomic(path: Path, text: str) -> None:
     """Write through a temp file in the same folder, so a reader never sees half a file."""
+    # Write behind a symlink (a dotfiles-managed file stays linked), and keep the file's mode.
+    path = path.resolve() if path.is_symlink() else path
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(".%s.tmp" % path.name)
     tmp.write_text(text, encoding="utf-8")
+    if path.exists():
+        os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
     os.replace(tmp, path)
 
 
@@ -278,6 +295,8 @@ def accept_installed(
 
 
 def accept_adapted(ledger: Path, id: str, commit: str, today: date) -> None:
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("not a full commit SHA (40 hex characters): %s" % commit)
     data = json.loads(ledger.read_text(encoding="utf-8"))
     hits = [e for e in data["entries"] if e.get("id") == id]
     if not hits:
@@ -407,7 +426,12 @@ def install_reminder(settings: Path, command: str, remove: bool = False) -> str:
             raise ValueError("%s is not a JSON object; nothing written" % settings)
     else:
         data = {}
-    starts = (data.get("hooks") or {}).get("SessionStart") or []
+    hooks = data.get("hooks", {})
+    starts = hooks.get("SessionStart", []) if isinstance(hooks, dict) else None
+    if not isinstance(starts, list) or not all(isinstance(e, dict) for e in starts):
+        raise ValueError(
+            "%s has hooks of an unexpected shape; nothing written" % settings
+        )
 
     def ours(entry) -> bool:
         return any(MARK in str(h.get("command", "")) for h in entry.get("hooks") or [])
@@ -425,10 +449,15 @@ def install_reminder(settings: Path, command: str, remove: bool = False) -> str:
                 del data["hooks"]
         result = "removed"
     else:
-        if present:
-            return "present"
         entry = {"hooks": [{"type": "command", "command": command, "timeout": 10}]}
-        data.setdefault("hooks", {}).setdefault("SessionStart", []).append(entry)
-        result = "added"
+        if present:
+            if present == [entry]:
+                return "present"
+            # The skill moved: point the hook at the script where it is now.
+            data["hooks"]["SessionStart"] = [e for e in starts if not ours(e)] + [entry]
+            result = "updated"
+        else:
+            data.setdefault("hooks", {}).setdefault("SessionStart", []).append(entry)
+            result = "added"
     write_atomic(settings, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return result

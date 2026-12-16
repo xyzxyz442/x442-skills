@@ -155,6 +155,48 @@ class Cli(unittest.TestCase):
         self.assertNotIn("acme", proc.stdout)
         self.assertFalse(self.log_gh.exists())
 
+    def test_ledger_outside_a_repo_skips_the_source_scan(self):
+        self.upstream_setup("t2")
+        ledger = self.tmp / "elsewhere" / "upstream.json"
+        ledger.parent.mkdir()
+        ledger.write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "entries": [
+                        {
+                            "id": "acme-guide",
+                            "repo": "acme/y",
+                            "path": "skills/guide",
+                            "commit": "c" * 40,
+                            "licence": "MIT",
+                            "checked": "2026-12-03",
+                            "files": ["docs/guide.md"],
+                        }
+                    ],
+                }
+            )
+        )
+        proc = self.cli("upstream", "--ledger", str(ledger))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Source lines: not checked", proc.stdout)
+
+    def test_accept_with_a_missing_ledger_is_an_error_not_a_traceback(self):
+        folder = self.audit / "upstream"
+        folder.mkdir(parents=True)
+        entry = {
+            "id": "acme-guide",
+            "kind": "adapted",
+            "state": "changed",
+            "commits": [{"sha": "d" * 40, "date": "2026-12-01", "subject": "x"}],
+        }
+        (folder / "2026-12-16.json").write_text(
+            json.dumps({"ledger": str(self.tmp / "gone.json"), "entries": [entry]})
+        )
+        proc = self.cli("upstream", "accept", "acme-guide")
+        self.assertEqual(proc.returncode, 2)
+        self.assertNotIn("Traceback", proc.stderr)
+
     def test_upstream_without_inputs_is_usage_error(self):
         proc = self.cli("upstream")
         self.assertEqual(proc.returncode, 2)

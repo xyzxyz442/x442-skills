@@ -333,6 +333,8 @@ def cmd_upstream(a, root: Path) -> int:
         accepted_trees = upstream.load_accepted(root)
     except (OSError, ValueError) as e:
         return _err(str(e))
+    # The source scan runs in the repo that holds the ledger. A ledger outside a repo skips it.
+    repo = _git_root(ledger.resolve().parent) if ledger else None
     report = {
         "schema": 1,
         "created": datetime.now(timezone.utc).isoformat(),
@@ -340,11 +342,7 @@ def cmd_upstream(a, root: Path) -> int:
         "lock": str(lock) if lock else None,
         "entries": upstream.check(entries, accepted_trees, jobs=a.jobs),
         "skipped": len(locked) - len(kept),
-        "sources": (
-            upstream.source_lines(ledger.resolve().parent.parent, adapted)
-            if ledger
-            else None
-        ),
+        "sources": (upstream.source_lines(repo, adapted) if ledger and repo else None),
     }
     path = upstream.folder(root) / ("%s.json" % date.today().isoformat())
     upstream.write_atomic(path, json.dumps(report, indent=1) + "\n")
@@ -382,7 +380,10 @@ def _upstream_accept(a, root: Path) -> int:
         return _err(
             "no upstream report under %s; run upstream first" % upstream.folder(root)
         )
-    report = json.loads(newest.read_text(encoding="utf-8"))
+    try:
+        report = json.loads(newest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return _err("cannot read %s: %s" % (newest, e))
     hits = [e for e in report["entries"] if e["id"] == a.id]
     hits.sort(key=lambda e: e["kind"] != "adapted")
     if not hits or hits[0]["state"] != "changed":
@@ -392,7 +393,12 @@ def _upstream_accept(a, root: Path) -> int:
         sha = a.commit or (e["commits"][0]["sha"] if e["commits"] else None)
         if not sha:
             return _err("%s lists no commit; pass --commit SHA" % a.id)
-        upstream.accept_adapted(Path(report["ledger"]), a.id, sha, date.today())
+        if not report.get("ledger"):
+            return _err("the newest report names no ledger")
+        try:
+            upstream.accept_adapted(Path(report["ledger"]), a.id, sha, date.today())
+        except (OSError, ValueError, KeyError) as e:
+            return _err(str(e))
         print("accepted: %s at %s in %s" % (a.id, sha[:7], report["ledger"]))
         print("Update the Source: line in each file the entry lists.")
     else:

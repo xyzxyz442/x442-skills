@@ -422,6 +422,53 @@ class Report(unittest.TestCase):
         self.assertEqual(upstream.load_accepted(Path(tempfile.mkdtemp())), {})
 
 
+class Raising(unittest.TestCase):
+    def test_gh_raising_does_not_hang(self):
+        # Run in a child process: on a hang the pool threads would also block this one at exit.
+        code = (
+            "import sys; sys.path.insert(0, %r); import upstream\n"
+            "def gh(args):\n"
+            "    raise OSError('gh is not executable')\n"
+            "e = dict(kind='installed', repo='acme/x', commit='c0', tree='t1',\n"
+            "         since='2026-10-01T00:00:00Z', type='github')\n"
+            "es = [dict(e, id='a', path='skills/a'), dict(e, id='b', path='skills/b')]\n"
+            "r = upstream.check(es, {}, gh=gh, jobs=2)\n"
+            "print(sorted((x['state'], x['reason']) for x in r))\n"
+        ) % str(HERE)
+        try:
+            p = subprocess.run(
+                [sys.executable, "-I", "-c", code],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail("check() hung when the gh callable raised")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("('unreachable', 'gh is not executable')", p.stdout)
+
+    def test_run_gh_survives_an_os_error(self):
+        d = Path(tempfile.mkdtemp())
+        (d / "gh").write_text("#!/bin/sh\n")  # not executable
+        old = os.environ.get("PATH", "")
+        os.environ["PATH"] = str(d)
+        try:
+            code, _, err = upstream.run_gh(["repos/acme/x"])
+        finally:
+            os.environ["PATH"] = old
+        self.assertNotEqual(code, 0)
+        self.assertTrue(err)
+
+    def test_accept_adapted_refuses_a_short_commit(self):
+        p = Path(tempfile.mkdtemp()) / "upstream.json"
+        one = {k: v for k, v in adapted().items() if k != "kind"}
+        p.write_text(json.dumps({"schema": 1, "entries": [one]}, indent=2) + "\n")
+        before = p.read_text()
+        with self.assertRaises(ValueError):
+            upstream.accept_adapted(p, "acme-guide", "abc", date(2026, 12, 16))
+        self.assertEqual(p.read_text(), before)
+
+
 class Skip(unittest.TestCase):
     def test_skip_missing_is_empty(self):
         self.assertEqual(upstream.load_skip(Path(tempfile.mkdtemp())), set())
@@ -526,6 +573,36 @@ class Reminder(unittest.TestCase):
         with self.assertRaises(ValueError):
             upstream.install_reminder(p, MINE)
         self.assertEqual(p.read_text(), "{ not json")
+
+    def test_install_follows_a_symlinked_settings_and_keeps_its_mode(self):
+        d = Path(tempfile.mkdtemp())
+        real = d / "dotfiles" / "settings.json"
+        real.parent.mkdir()
+        real.write_text(json.dumps(self.other(), indent=2) + "\n")
+        os.chmod(real, 0o600)
+        link = d / "settings.json"
+        link.symlink_to(real)
+        self.assertEqual(upstream.install_reminder(link, MINE), "added")
+        self.assertTrue(link.is_symlink())
+        self.assertIn("upstream-due.py", real.read_text())
+        self.assertEqual(os.stat(real).st_mode & 0o777, 0o600)
+
+    def test_install_refuses_a_wrong_shape(self):
+        for bad in ('{"hooks": []}', '{"hooks": {"SessionStart": {}}}'):
+            p = self.settings(bad)
+            with self.assertRaises(ValueError):
+                upstream.install_reminder(p, MINE)
+            self.assertEqual(p.read_text(), bad)
+
+    def test_install_updates_a_moved_script(self):
+        old = 'python3 -I "/old/place/upstream-due.py" || true'
+        p = self.settings(self.other())
+        upstream.install_reminder(p, old)
+        self.assertEqual(upstream.install_reminder(p, MINE), "updated")
+        starts = json.loads(p.read_text())["hooks"]["SessionStart"]
+        mine = [e for e in starts if "upstream-due.py" in e["hooks"][0]["command"]]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(mine[0]["hooks"][0]["command"], MINE)
 
     def test_install_creates_missing_file(self):
         p = Path(tempfile.mkdtemp()) / "sub" / "settings.json"
