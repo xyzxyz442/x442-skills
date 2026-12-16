@@ -470,5 +470,54 @@ class PackSyncTests(PackBase):
         self.assertIn("[warn] pack.undefined", proc.stdout)
 
 
+class PackCheckTests(PackBase):
+    def test_check_passes_after_pack_sync(self):
+        self.pack_synced()
+        proc = self.run_cli("check", "--repo", str(self.repo))
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn(f"[PASS] repo.pack {self.pointer}", proc.stdout)
+
+    def test_check_names_pointer_hand_edit(self):
+        self.pack_synced()
+        self.pointer.write_text("edited\n")
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(f"[FAIL] repo.pack {self.pointer}: hand edit", proc.stdout)
+
+    def test_check_names_stale_pointer(self):
+        self.pack_synced()
+        self.layer_with(acme=["*.acme"])
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(f"[FAIL] repo.pack {self.pointer}: stale, run sync", proc.stdout)
+
+    def test_check_fails_unignored_pointer(self):
+        self.git_repo(ignore_pack=False)
+        write_json(self.layer, PACK_LAYER)
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(
+            f"[FAIL] repo.pack_ignored {self.pointer}: git does not ignore it",
+            proc.stdout,
+        )
+
+    def test_check_warns_member_on(self):
+        data = json.loads(json.dumps(PACK_LAYER))
+        data["places"][0]["skills"]["acme-c"] = "name-only"
+        write_json(self.layer, data)
+        self.assertEqual(self.run_cli("sync").returncode, 0)
+        proc = self.run_cli("check")
+        self.assertIn("[warn] pack.member_on", proc.stdout)
+        self.assertIn("acme-c is name-only", proc.stdout)
+
+    def test_check_quiet_when_members_off(self):
+        self.pack_synced()
+        self.assertNotIn("pack.member_on", self.run_cli("check").stdout)
+
+    def test_check_prints_pack_warnings(self):
+        self.layer_with(nope=["*.x"])
+        self.assertIn("[warn] pack.undefined", self.run_cli("check").stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

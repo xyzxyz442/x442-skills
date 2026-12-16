@@ -328,13 +328,34 @@ def cmd_check(args: argparse.Namespace) -> int:
         return summary()
     line("PASS", "layer.valid", "every layer parses")
     record = owned.load_record(home)
+    for check_id, msg in warnings:
+        line("warn", check_id, msg)
     for t in targets:
-        check_id = "memory.block" if t.kind == "memory" else f"{t.kind}.{t.key}"
+        if t.kind == "memory":
+            check_id, where = "memory.block", t.file
+        elif t.kind == "pack":
+            check_id, where = "repo.pack", t.pointer
+        else:
+            check_id, where = f"{t.kind}.{t.key}", t.file
         if t.current == t.new:
-            line("PASS", check_id, str(t.file))
+            line("PASS", check_id, str(where))
         else:
             why = "hand edit" if _hand_edit(t, record) else "stale, run sync"
-            line("FAIL", check_id, f"{t.file}: {why}")
+            line("FAIL", check_id, f"{where}: {why}")
+    for path in _unignored(targets):
+        line("FAIL", "repo.pack_ignored", f"{path}: git does not ignore it")
+    for target in routing.repo_targets(home, repo):
+        states = routing.repo_states(target, home)
+        for p in routing.resolve_packs(target, home)[0]:
+            for name, _ in p.members:
+                state = states.get(name, "on")
+                if state != "off":
+                    line(
+                        "warn",
+                        "pack.member_on",
+                        f"{target}: {name} is {state}, so "
+                        f"{routing.POINTER_PREFIX}{p.name} lists it twice",
+                    )
     installed = routing.installed_skills(home / ".claude" / "skills")
     exact = {
         k
