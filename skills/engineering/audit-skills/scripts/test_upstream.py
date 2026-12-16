@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -294,6 +295,58 @@ class Check(unittest.TestCase):
             },
         )
         self.assertEqual(gh.calls.count("repos/acme/x/commits/c0"), 1)
+
+
+SHA_A = "a" * 40
+SHA_B = "b" * 40
+
+
+class SourceLines(unittest.TestCase):
+    def repo(self, files: dict) -> Path:
+        root = Path(tempfile.mkdtemp())
+        for rel, text in files.items():
+            f = root / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+        for cmd in (["init", "-q"], ["add", "-A"]):
+            subprocess.run(["git", "-C", str(root)] + cmd, check=True, env=env)
+        return root
+
+    def ledger(self, commit=SHA_A):
+        return [adapted(commit=commit, files=["docs/guide.md"])]
+
+    def test_listed_matching_line_is_clean(self):
+        root = self.repo(
+            {"docs/guide.md": "# G\n\nSource: acme at commit `%s`.\n" % SHA_A}
+        )
+        self.assertEqual(
+            upstream.source_lines(root, self.ledger()), {"unlisted": [], "stale": []}
+        )
+
+    def test_unlisted_source_line(self):
+        root = self.repo({"docs/x.md": "a\nb\nSource: acme, commit %s, MIT\n" % SHA_A})
+        self.assertEqual(
+            upstream.source_lines(root, self.ledger())["unlisted"], ["docs/x.md:3"]
+        )
+
+    def test_stale_source_line(self):
+        root = self.repo({"docs/guide.md": "a\nb\nSource: acme at `%s`.\n" % SHA_B})
+        got = upstream.source_lines(root, self.ledger())
+        self.assertEqual(got["stale"], ["docs/guide.md:3"])
+        self.assertEqual(got["unlisted"], [])
+
+    def test_line_without_sha_is_ignored(self):
+        root = self.repo({"docs/x.md": "Source: written for this repo.\n"})
+        self.assertEqual(
+            upstream.source_lines(root, self.ledger()), {"unlisted": [], "stale": []}
+        )
+
+    def test_harness_files_are_skipped(self):
+        root = self.repo({"harness/w/f/docs/x.md": "Source: acme %s\n" % SHA_B})
+        self.assertEqual(
+            upstream.source_lines(root, self.ledger()), {"unlisted": [], "stale": []}
+        )
 
 
 if __name__ == "__main__":

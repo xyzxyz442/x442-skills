@@ -10,6 +10,7 @@ tree SHA at install. GitHub is reached only through `gh api`. No LLM runs.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -186,3 +187,36 @@ def check(entries: list[dict], accepted: dict, gh=run_gh, jobs: int = 8) -> list
     cache = _Cache(gh)
     with ThreadPoolExecutor(max(1, jobs)) as pool:
         return list(pool.map(lambda e: _one(e, accepted, cache), entries))
+
+
+_SOURCE = re.compile(r"^Source:.*?\b([0-9a-f]{40})\b")
+
+
+def source_lines(repo: Path, ledger: list[dict]) -> dict:
+    """`Source:` lines naming a commit: in no entry's files (unlisted), or another commit (stale)."""
+    owner = {f: e for e in ledger for f in e["files"]}
+    out: dict = {"unlisted": [], "stale": []}
+    listed = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", "-z", "--", "*.md"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    for rel in sorted(f for f in listed.split("\0") if f):
+        if rel.startswith("harness/"):
+            continue
+        try:
+            text = (repo / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            m = _SOURCE.match(line)
+            if not m:
+                continue
+            where = "%s:%d" % (rel, n)
+            e = owner.get(rel)
+            if e is None:
+                out["unlisted"].append(where)
+            elif m.group(1) != e["commit"]:
+                out["stale"].append(where)
+    return out
