@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Tests for upstream.py — the upstream watch. GitHub is never called: check() gets a fake gh.
+
+Run: python3 -I test_upstream.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import upstream  # noqa: E402
+
+
+class FakeGh:
+    """Answers API paths from a dict; a missing path is a 404. Records every call."""
+
+    def __init__(self, answers: dict):
+        self.answers = answers
+        self.calls: list[str] = []
+
+    def __call__(self, args: list[str]) -> tuple[int, str, str]:
+        path = args[0]
+        self.calls.append(path)
+        a = self.answers.get(path)
+        if a is None:
+            return 1, "", "gh: Not Found (HTTP 404)"
+        if isinstance(a, tuple):
+            return a
+        return 0, json.dumps(a), ""
+
+
+def tree(sha: str) -> dict:
+    return {"sha": sha}
+
+
+def commit(sha: str, date: str, subject: str = "change") -> dict:
+    return {
+        "sha": sha,
+        "commit": {"message": subject + "\n\nbody", "committer": {"date": date}},
+    }
+
+
+def installed(**over) -> dict:
+    e = {
+        "id": "acme-a",
+        "kind": "installed",
+        "repo": "acme/x",
+        "path": "skills/acme-a",
+        "commit": None,
+        "tree": "t1",
+        "since": "2026-10-01T00:00:00.000Z",
+        "type": "github",
+    }
+    e.update(over)
+    return e
+
+
+def adapted(**over) -> dict:
+    e = {
+        "id": "acme-guide",
+        "kind": "adapted",
+        "repo": "acme/y",
+        "path": "skills/guide",
+        "commit": "c0",
+        "licence": "MIT",
+        "checked": "2026-12-03",
+        "files": ["docs/guide.md"],
+    }
+    e.update(over)
+    return e
+
+
+class Ledger(unittest.TestCase):
+    def write(self, data) -> Path:
+        p = Path(tempfile.mkdtemp()) / "upstream.json"
+        p.write_text(json.dumps(data))
+        return p
+
+    def test_ledger_rejects_duplicate_id(self):
+        e = {k: v for k, v in adapted().items() if k != "kind"}
+        with self.assertRaises(ValueError):
+            upstream.load_ledger(self.write({"schema": 1, "entries": [e, e]}))
+
+    def test_ledger_rejects_missing_key(self):
+        e = {k: v for k, v in adapted().items() if k not in ("kind", "licence")}
+        with self.assertRaises(ValueError):
+            upstream.load_ledger(self.write({"schema": 1, "entries": [e]}))
+
+    def test_ledger_entries_are_adapted(self):
+        e = {k: v for k, v in adapted().items() if k != "kind"}
+        got = upstream.load_ledger(self.write({"schema": 1, "entries": [e]}))
+        self.assertEqual(got[0]["kind"], "adapted")
+
+
+class Lock(unittest.TestCase):
+    def test_lock_entry_shape(self):
+        p = Path(tempfile.mkdtemp()) / "lock.json"
+        p.write_text(
+            json.dumps(
+                {
+                    "version": 3,
+                    "skills": {
+                        "acme-a": {
+                            "source": "acme/x",
+                            "sourceType": "github",
+                            "skillPath": "skills/acme-a/SKILL.md",
+                            "skillFolderHash": "t1",
+                            "commit": "c1",
+                            "updatedAt": "2026-10-01T00:00:00.000Z",
+                        },
+                        "acme-root": {
+                            "source": "acme/r",
+                            "sourceType": "github",
+                            "skillPath": "SKILL.md",
+                            "skillFolderHash": "t9",
+                            "installedAt": "2026-09-01T00:00:00.000Z",
+                        },
+                    },
+                }
+            )
+        )
+        got = {e["id"]: e for e in upstream.load_lock(p)}
+        self.assertEqual(got["acme-a"]["path"], "skills/acme-a")
+        self.assertEqual(got["acme-a"]["commit"], "c1")
+        self.assertEqual(got["acme-a"]["kind"], "installed")
+        self.assertEqual(got["acme-root"]["path"], "")
+        self.assertIsNone(got["acme-root"]["commit"])
+        self.assertEqual(got["acme-root"]["since"], "2026-09-01T00:00:00.000Z")
+
+
+class Check(unittest.TestCase):
+    def run_check(self, entries, answers, accepted=None):
+        gh = FakeGh(answers)
+        return upstream.check(entries, accepted or {}, gh=gh, jobs=4), gh
+
+    def test_equal_trees_are_current(self):
+        (r,), gh = self.run_check(
+            [installed()], {"repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t1")}
+        )
+        self.assertEqual(r["state"], "current")
+        self.assertFalse([c for c in gh.calls if "/commits" in c])
+
+    def test_different_trees_list_commits(self):
+        e = installed(commit="c0")
+        (r,), _ = self.run_check(
+            [e],
+            {
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/commits/c0": commit("c0", "2026-10-01T00:00:00Z"),
+                "repos/acme/x/commits?path=skills/acme-a"
+                "&since=2026-10-01T00:00:00Z&per_page=100": [
+                    commit("c2", "2026-11-02T00:00:00Z", "second"),
+                    commit("c1", "2026-11-01T00:00:00Z", "first"),
+                    commit("c0", "2026-10-01T00:00:00Z", "recorded"),
+                ],
+            },
+        )
+        self.assertEqual(r["state"], "changed")
+        self.assertEqual(r["head_tree"], "t2")
+        self.assertEqual([c["sha"] for c in r["commits"]], ["c2", "c1"])
+        self.assertEqual(r["commits"][0]["subject"], "second")
+        self.assertEqual(r["url"], "https://github.com/acme/x/compare/c0...HEAD")
+        self.assertFalse(r["more"])
+
+    def test_root_skill_uses_head_alone(self):
+        e = installed(path="")
+        (r,), gh = self.run_check(
+            [e],
+            {
+                "repos/acme/x/git/trees/HEAD": tree("t2"),
+                "repos/acme/x/commits?since=2026-10-01T00:00:00.000Z&per_page=100": [],
+            },
+        )
+        self.assertEqual(r["state"], "changed")
+        self.assertIn("repos/acme/x/git/trees/HEAD", gh.calls)
+
+    def test_no_commit_uses_since_and_commits_url(self):
+        (r,), gh = self.run_check(
+            [installed()],
+            {
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/commits?path=skills/acme-a"
+                "&since=2026-10-01T00:00:00.000Z&per_page=100": [
+                    commit("c5", "2026-11-01T00:00:00Z")
+                ],
+            },
+        )
+        self.assertEqual(r["state"], "changed")
+        self.assertEqual(
+            r["url"], "https://github.com/acme/x/commits/HEAD/skills/acme-a"
+        )
+
+    def test_gh_failure_is_unreachable(self):
+        other = installed(id="acme-b", path="skills/acme-b")
+        res, _ = self.run_check(
+            [installed(), other],
+            {
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": (
+                    1,
+                    "",
+                    "HTTP 403 rate limit\nmore",
+                ),
+                "repos/acme/x/git/trees/HEAD:skills/acme-b": tree("t1"),
+            },
+        )
+        got = {r["id"]: r for r in res}
+        self.assertEqual(got["acme-a"]["state"], "unreachable")
+        self.assertEqual(got["acme-a"]["reason"], "HTTP 403 rate limit")
+        self.assertEqual(got["acme-b"]["state"], "current")
+
+    def test_gh_missing_is_unreachable(self):
+        old = os.environ.get("PATH", "")
+        os.environ["PATH"] = tempfile.mkdtemp()
+        try:
+            code, _, err = upstream.run_gh(["repos/acme/x"])
+        finally:
+            os.environ["PATH"] = old
+        self.assertEqual((code, err), (127, "gh not found"))
+
+    def test_no_folder_hash_and_non_github(self):
+        res, gh = self.run_check(
+            [installed(tree=None), installed(id="acme-b", type="local")], {}
+        )
+        got = {r["id"]: r for r in res}
+        self.assertEqual(got["acme-a"]["reason"], "lock records no folder hash")
+        self.assertEqual(got["acme-b"]["reason"], "not a github source")
+        self.assertEqual({r["state"] for r in res}, {"unreachable"})
+        self.assertEqual(gh.calls, [])
+
+    def test_hundred_commits_sets_more(self):
+        many = [commit("c%d" % i, "2026-11-01T00:00:00Z") for i in range(100)]
+        (r,), _ = self.run_check(
+            [installed()],
+            {
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/commits?path=skills/acme-a"
+                "&since=2026-10-01T00:00:00.000Z&per_page=100": many,
+            },
+        )
+        self.assertTrue(r["more"])
+        self.assertEqual(len(r["commits"]), 100)
+
+    def test_accepted_tree_counts_as_recorded(self):
+        (r,), _ = self.run_check(
+            [installed()],
+            {"repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2")},
+            {"acme-a": {"lock_tree": "t1", "tree": "t2", "date": "2026-12-16"}},
+        )
+        self.assertEqual(r["state"], "current")
+
+    def test_accepted_dropped_when_lock_moves(self):
+        (r,), _ = self.run_check(
+            [installed(tree="t3")],
+            {
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/commits?path=skills/acme-a"
+                "&since=2026-10-01T00:00:00.000Z&per_page=100": [],
+            },
+            {"acme-a": {"lock_tree": "t1", "tree": "t2", "date": "2026-12-16"}},
+        )
+        self.assertEqual(r["state"], "changed")
+
+    def test_adapted_entry_reads_tree_at_commit(self):
+        (r,), gh = self.run_check(
+            [adapted()],
+            {
+                "repos/acme/y/git/trees/c0:skills/guide": tree("g1"),
+                "repos/acme/y/git/trees/HEAD:skills/guide": tree("g1"),
+            },
+        )
+        self.assertEqual(r["state"], "current")
+        self.assertIn("repos/acme/y/git/trees/c0:skills/guide", gh.calls)
+
+    def test_one_call_per_api_path(self):
+        a = installed(commit="c0")
+        b = installed(id="acme-b", path="skills/acme-b", commit="c0")
+        _, gh = self.run_check(
+            [a, b],
+            {
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/git/trees/HEAD:skills/acme-b": tree("t2"),
+                "repos/acme/x/commits/c0": commit("c0", "2026-10-01T00:00:00Z"),
+                "repos/acme/x/commits?path=skills/acme-a"
+                "&since=2026-10-01T00:00:00Z&per_page=100": [],
+                "repos/acme/x/commits?path=skills/acme-b"
+                "&since=2026-10-01T00:00:00Z&per_page=100": [],
+            },
+        )
+        self.assertEqual(gh.calls.count("repos/acme/x/commits/c0"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
