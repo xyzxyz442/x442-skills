@@ -170,6 +170,16 @@ chk "a symlinked .agents/governance folder: exit 2" "2" "$?"
 chk "a symlinked .agents/governance folder: nothing written through it" "0" "$(find "$ELSEWHERE" -type f | wc -l | tr -d ' ')"
 chk "a symlinked .agents/governance folder: no AGENTS.md written" "no" "$([ -e "$R/AGENTS.md" ] && echo yes || echo no)"
 
+# An ancestor link counts too: every path below a symlinked .agents is a real path, but each write
+# under it lands outside the repo.
+AGENTS_ELSEWHERE="$SCRATCH/agents-elsewhere"
+mkdir -p "$AGENTS_ELSEWHERE"
+R="$(new_repo)"
+ln -s "$AGENTS_ELSEWHERE" "$R/.agents"
+"$INSTALL" "$R" > /dev/null 2>&1
+chk "a symlinked .agents folder: exit 2" "2" "$?"
+chk "a symlinked .agents folder: nothing written through it" "0" "$(find "$AGENTS_ELSEWHERE" -type f | wc -l | tr -d ' ')"
+
 R="$(new_repo)"
 mkdir -p "$R/.agents/governance"
 ln -s "$ELSEWHERE/target.md" "$R/.agents/governance/writing-rules.md"
