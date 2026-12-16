@@ -85,6 +85,81 @@ class Cli(unittest.TestCase):
     def snap(self, folder: Path) -> dict:
         return json.loads((folder / "snapshot.json").read_text())
 
+    def upstream_setup(self, head_tree: str) -> None:
+        lock = self.home / ".agents" / ".skill-lock.json"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(
+            json.dumps(
+                {
+                    "skills": {
+                        "acme-a": {
+                            "source": "acme/x",
+                            "sourceType": "github",
+                            "skillPath": "skills/acme-a/SKILL.md",
+                            "skillFolderHash": "t1",
+                            "updatedAt": "2026-10-01T00:00:00.000Z",
+                        }
+                    }
+                }
+            )
+        )
+        answers = {
+            "repos/acme/x/git/trees/HEAD:skills/acme-a": {
+                "out": json.dumps({"sha": head_tree})
+            },
+            "repos/acme/x/commits?path=skills/acme-a&since=2026-10-01T00:00:00.000Z"
+            "&per_page=100": {
+                "out": json.dumps(
+                    [
+                        {
+                            "sha": "c" * 40,
+                            "commit": {
+                                "message": "fix it",
+                                "committer": {"date": "2026-11-01T00:00:00Z"},
+                            },
+                        }
+                    ]
+                )
+            },
+        }
+        stub = self.tmp / "gh.json"
+        stub.write_text(json.dumps(answers))
+        self.env["STUB_GH"] = str(stub)
+
+    def test_upstream_writes_report(self):
+        self.upstream_setup("t2")
+        proc = self.cli("upstream")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        reports = sorted((self.audit / "upstream").glob("*.json"))
+        self.assertEqual(len(reports), 1)
+        report = json.loads(reports[0].read_text())
+        self.assertEqual(report["entries"][0]["state"], "changed")
+        self.assertTrue(reports[0].with_suffix(".md").is_file())
+        self.assertIn("acme-a", proc.stdout)
+
+    def test_upstream_without_inputs_is_usage_error(self):
+        proc = self.cli("upstream")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("no ledger and no lock", proc.stderr)
+
+    def test_accept_unchanged_id_is_refused(self):
+        self.upstream_setup("t1")
+        self.assertEqual(self.cli("upstream").returncode, 0)
+        proc = self.cli("upstream", "accept", "acme-a")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("acme-a is not changed in the newest report", proc.stderr)
+
+    def test_accept_then_check_is_current(self):
+        self.upstream_setup("t2")
+        self.assertEqual(self.cli("upstream").returncode, 0)
+        proc = self.cli("upstream", "accept", "acme-a")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.cli("upstream").returncode, 0)
+        report = json.loads(
+            sorted((self.audit / "upstream").glob("*.json"))[0].read_text()
+        )
+        self.assertEqual(report["entries"][0]["state"], "current")
+
     def test_skip_security_snapshot_is_not_the_reuse_base(self):
         self.snapshot()
         self.snapshot("--skip-security")

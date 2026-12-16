@@ -10,15 +10,18 @@ tree SHA at install. GitHub is reached only through `gh api`. No LLM runs.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
 LEDGER_KEYS = ("id", "repo", "path", "commit", "licence", "checked", "files")
 PAGE = 100
+STATES = ("current", "changed", "unreachable")
 
 
 def load_ledger(path: Path) -> list[dict]:
@@ -220,3 +223,138 @@ def source_lines(repo: Path, ledger: list[dict]) -> dict:
             elif m.group(1) != e["commit"]:
                 out["stale"].append(where)
     return out
+
+
+_REPORT = re.compile(r"^\d{4}-\d{2}-\d{2}\.json$")
+
+
+def folder(root: Path) -> Path:
+    return root / "upstream"
+
+
+def newest_report(root: Path) -> Path | None:
+    d = folder(root)
+    names = (
+        sorted(p.name for p in d.iterdir() if _REPORT.match(p.name))
+        if d.is_dir()
+        else []
+    )
+    return d / names[-1] if names else None
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write through a temp file in the same folder, so a reader never sees half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(".%s.tmp" % path.name)
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def load_accepted(root: Path) -> dict:
+    p = folder(root) / "accepted.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+
+
+def accept_installed(
+    root: Path, id: str, lock_tree: str, tree: str, today: date
+) -> None:
+    data = load_accepted(root)
+    data[id] = {"lock_tree": lock_tree, "tree": tree, "date": today.isoformat()}
+    write_atomic(
+        folder(root) / "accepted.json",
+        json.dumps(data, indent=1, sort_keys=True) + "\n",
+    )
+
+
+def accept_adapted(ledger: Path, id: str, commit: str, today: date) -> None:
+    data = json.loads(ledger.read_text(encoding="utf-8"))
+    hits = [e for e in data["entries"] if e.get("id") == id]
+    if not hits:
+        raise ValueError("%s has no entry %s" % (ledger, id))
+    hits[0]["commit"] = commit
+    hits[0]["checked"] = today.isoformat()
+    write_atomic(ledger, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def _counts(entries: list[dict]) -> str:
+    n = {s: sum(1 for e in entries if e["state"] == s) for s in STATES}
+    parts = ", ".join("%d %s" % (n[s], s) for s in STATES if n[s])
+    return "%d (%s)" % (len(entries), parts) if parts else "0"
+
+
+def _entry_md(e: dict, head: str) -> list[str]:
+    line = "%s — %s" % (head, e["state"])
+    if e.get("reason"):
+        line += " (%s)" % e["reason"]
+    out = [line]
+    if e["state"] == "changed":
+        if e.get("url"):
+            out.append("  - %s" % e["url"])
+        for c in e["commits"]:
+            out.append("  - `%s` %s %s" % (c["sha"][:7], c["date"][:10], c["subject"]))
+        if e.get("more"):
+            out.append("  - 100+ commits; the list stops at 100")
+    return out
+
+
+def render_md(report: dict) -> str:
+    adapted = [e for e in report["entries"] if e["kind"] == "adapted"]
+    installed = [e for e in report["entries"] if e["kind"] == "installed"]
+    lines = [
+        "# Upstream watch — %s" % report["created"][:10],
+        "",
+        "Ledger: %s" % (report["ledger"] or "none"),
+        "Lock: %s" % (report["lock"] or "none"),
+        "",
+        "Adapted: %s. Installed: %s." % (_counts(adapted), _counts(installed)),
+        "",
+        "## Adapted",
+        "",
+    ]
+    for e in adapted:
+        lines += _entry_md(e, "- **%s** `%s/%s`" % (e["id"], e["repo"], e["path"]))
+    if not adapted:
+        lines.append("None.")
+    lines += ["", "## Installed", ""]
+    for repo in sorted({str(e["repo"]) for e in installed}):
+        lines += ["### %s" % repo, ""]
+        for e in (x for x in installed if str(x["repo"]) == repo):
+            lines += _entry_md(e, "- **%s**" % e["id"])
+        lines.append("")
+    src = report.get("sources")
+    if src is not None:
+        lines += ["## Source lines", ""]
+        for key, title in (
+            ("unlisted", "Not in the ledger"),
+            ("stale", "Commit differs from the ledger"),
+        ):
+            lines.append("%s: %s" % (title, ", ".join(src[key]) or "none"))
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def summary(report: dict, path: Path) -> str:
+    adapted = [e for e in report["entries"] if e["kind"] == "adapted"]
+    installed = [e for e in report["entries"] if e["kind"] == "installed"]
+    lines = [
+        "Upstream watch: adapted %s; installed %s"
+        % (_counts(adapted), _counts(installed))
+    ]
+    changed = [e for e in report["entries"] if e["state"] == "changed"]
+    for e in changed[:20]:
+        lines.append(
+            "  changed  %s (%d commits%s)"
+            % (e["id"], len(e["commits"]), "+" if e["more"] else "")
+        )
+    if len(changed) > 20:
+        lines.append("  ... %d more" % (len(changed) - 20))
+    src = report.get("sources")
+    if src is None:
+        lines.append("Source lines: not checked (no ledger)")
+    else:
+        lines.append(
+            "Source lines: %d not in the ledger, %d with another commit"
+            % (len(src["unlisted"]), len(src["stale"]))
+        )
+    lines.append("Full report: %s" % path.with_suffix(".md"))
+    return "\n".join(lines)

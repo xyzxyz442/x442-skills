@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "id": "karpathy-guidelines",
+      "repo": "multica-ai/andrej-karpathy-skills",
+      "path": "skills/karpathy-guidelines",
+      "commit": "2c606141936f1eeef17fa3043a72095b4765b9c2",
+      "licence": "MIT",
+      "checked": "2026-12-03",
+      "files": [
+        ".agents/governance/karpathy-guidelines.md",
+        "skills/engineering/initial-project/assets/governance/karpathy-guidelines.md"
+      ]
+    },
+    {
+      "id": "pstack-laziness-protocol",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/principle-laziness-protocol",
+      "commit": "eb55343ae3a4756eb49fee9367d1e870992414b4",
+      "licence": "MIT",
+      "checked": "2026-12-03",
+      "files": [
+        ".agents/governance/principles/laziness-protocol.md",
+        "skills/engineering/initial-project/assets/governance/principles/laziness-protocol.md"
+      ]
+    },
+    {
+      "id": "pstack-prove-it-works",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/principle-prove-it-works",
+      "commit": "eb55343ae3a4756eb49fee9367d1e870992414b4",
+      "licence": "MIT",
+      "checked": "2026-12-03",
+      "files": [
+        ".agents/governance/principles/prove-it-works.md",
+        "skills/engineering/initial-project/assets/governance/principles/prove-it-works.md"
+      ]
+    },
+    {
+      "id": "pstack-subtract-before-you-add",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/principle-subtract-before-you-add",
+      "commit": "eb55343ae3a4756eb49fee9367d1e870992414b4",
+      "licence": "MIT",
+      "checked": "2026-12-03",
+      "files": [
+        ".agents/governance/principles/subtract-before-you-add.md",
+        "skills/engineering/initial-project/assets/governance/principles/subtract-before-you-add.md"
+      ]
+    },
+    {
+      "id": "pstack-test-behavior-not-implementation",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/principle-test-behavior-not-implementation",
+      "commit": "eb55343ae3a4756eb49fee9367d1e870992414b4",
+      "licence": "MIT",
+      "checked": "2026-12-03",
+      "files": [
+        ".agents/governance/principles/test-behavior-not-implementation.md",
+        "skills/engineering/initial-project/assets/governance/principles/test-behavior-not-implementation.md"
+      ]
+    }
+  ]
+}

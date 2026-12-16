@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""A stand-in for `gh`, for tests. It never reaches the network.
+
+`gh api PATH` looks PATH up in the JSON map at $STUB_GH: {PATH: {"out": TEXT, "code": N, "err":
+TEXT}}. A missing PATH exits 1 with "gh: Not Found (HTTP 404)". Each PATH is appended to
+$STUB_GH_LOG when it is set.
+"""
+
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+if len(args) < 2 or args[0] != "api":
+    sys.stderr.write("stub gh: only `gh api PATH` is supported\n")
+    sys.exit(2)
+path = args[1]
+if os.environ.get("STUB_GH_LOG"):
+    with open(os.environ["STUB_GH_LOG"], "a", encoding="utf-8") as f:
+        f.write(path + "\n")
+answers = {}
+if os.environ.get("STUB_GH"):
+    with open(os.environ["STUB_GH"], encoding="utf-8") as f:
+        answers = json.load(f)
+a = answers.get(path)
+if a is None:
+    sys.stderr.write("gh: Not Found (HTTP 404)\n")
+    sys.exit(1)
+sys.stdout.write(a.get("out", ""))
+sys.stderr.write(a.get("err", ""))
+sys.exit(a.get("code", 0))

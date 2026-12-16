@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -347,6 +348,78 @@ class SourceLines(unittest.TestCase):
         self.assertEqual(
             upstream.source_lines(root, self.ledger()), {"unlisted": [], "stale": []}
         )
+
+
+def result(e: dict, state: str, **over) -> dict:
+    r = dict(
+        e, state=state, head_tree="t2", commits=[], more=False, url=None, reason=None
+    )
+    r.update(over)
+    return r
+
+
+class Report(unittest.TestCase):
+    def report(self, entries) -> dict:
+        return {
+            "schema": 1,
+            "created": "2026-12-16T00:00:00+00:00",
+            "ledger": None,
+            "lock": "/lock.json",
+            "entries": entries,
+            "sources": None,
+        }
+
+    def test_render_groups_installed_by_repo(self):
+        md = upstream.render_md(
+            self.report(
+                [
+                    result(installed(id="acme-b", repo="acme/z"), "current"),
+                    result(
+                        installed(),
+                        "changed",
+                        commits=[
+                            {
+                                "sha": "c" * 40,
+                                "date": "2026-11-01T00:00:00Z",
+                                "subject": "fix it",
+                            }
+                        ],
+                        url="https://github.com/acme/x/commits/HEAD/skills/acme-a",
+                    ),
+                ]
+            )
+        )
+        self.assertLess(md.index("### acme/x"), md.index("### acme/z"))
+        self.assertIn("fix it", md)
+        self.assertIn("https://github.com/acme/x/commits/HEAD/skills/acme-a", md)
+
+    def test_render_prints_more(self):
+        md = upstream.render_md(
+            self.report([result(installed(), "changed", more=True)])
+        )
+        self.assertIn("100+ commits", md)
+
+    def test_accept_adapted_changes_only_that_entry(self):
+        p = Path(tempfile.mkdtemp()) / "upstream.json"
+        one = {k: v for k, v in adapted().items() if k != "kind"}
+        two = dict(one, id="acme-other")
+        p.write_text(json.dumps({"schema": 1, "entries": [one, two]}, indent=2) + "\n")
+        upstream.accept_adapted(p, "acme-guide", "d" * 40, date(2026, 12, 16))
+        got = json.loads(p.read_text())["entries"]
+        self.assertEqual(
+            (got[0]["commit"], got[0]["checked"]), ("d" * 40, "2026-12-16")
+        )
+        self.assertEqual(got[1], two)
+        self.assertEqual(list(got[0]), list(one))
+
+    def test_accept_installed_writes_accepted(self):
+        root = Path(tempfile.mkdtemp())
+        upstream.accept_installed(root, "acme-a", "t1", "t2", date(2026, 12, 16))
+        self.assertEqual(
+            upstream.load_accepted(root),
+            {"acme-a": {"lock_tree": "t1", "tree": "t2", "date": "2026-12-16"}},
+        )
+        self.assertEqual(upstream.load_accepted(Path(tempfile.mkdtemp())), {})
 
 
 if __name__ == "__main__":
