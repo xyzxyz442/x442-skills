@@ -340,8 +340,9 @@ class PackBase(Base):
         self.record = self.home / ".agents" / "skills.rendered.json"
 
     def env(self) -> dict:
+        # No $XDG_CONFIG_HOME: git reads its git/ignore even without a global config.
         return {
-            **os.environ,
+            **{k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"},
             "HOME": str(self.home),
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
@@ -433,6 +434,23 @@ class PackSyncTests(PackBase):
         self.assertEqual(proc.returncode, 2, proc.stdout)
         self.assertIn("drift:", proc.stdout)
         self.assertIn("mine", self.pointer.read_text())
+
+    def test_pointer_drift_message_names_the_map(self):
+        self.pack_synced()
+        self.pointer.write_text(self.pointer.read_text() + "mine\n")
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("move the edit into ~/.agents/skills.json", proc.stdout)
+        self.assertIn("--discard", proc.stdout)
+
+    def test_pointer_removal_prints_removed(self):
+        self.pack_synced()
+        self.layer_with(acme=False)
+        proc = self.run_cli("sync", "--dry-run")
+        self.assertIn(f"would remove {self.pointer}", proc.stdout)
+        proc = self.run_cli("sync")
+        self.assertIn(f"removed {self.pointer}", proc.stdout)
+        self.assertNotIn("wrote", proc.stdout)
 
     def test_unrecorded_pointer_is_drift(self):
         self.pointer.parent.mkdir(parents=True)

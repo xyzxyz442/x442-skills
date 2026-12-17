@@ -291,6 +291,38 @@ class PackTests(Base):
             routing.resolve_packs(self.repo, self.home)
         self.assertIn("pack-x", str(ctx.exception))
 
+    def test_installed_user_pack_skill_refused_at_layer_load(self):
+        (self.home / ".claude" / "skills" / "pack-x").mkdir()
+        self.user({"packs": {"acme": {"skills": ["acme-c"]}}})
+        with self.assertRaises(routing.LayerError) as ctx:
+            routing.user_layer(self.home)
+        self.assertIn("pack-x", str(ctx.exception))
+
+    def test_installed_user_pack_skill_allowed_without_packs(self):
+        (self.home / ".claude" / "skills" / "pack-x").mkdir()
+        self.user({})
+        self.assertIsNotNone(routing.user_layer(self.home))
+        self.assertEqual(routing.resolve_packs(self.repo, self.home), ([], []))
+
+    def test_unmatched_member_pattern_warns(self):
+        self.skill("beta-a", "Use for a")
+        self.user(
+            {
+                "packs": {"acme": {"skills": ["beta-*", "zeta-*"]}},
+                "places": [self.PLACE],
+            }
+        )
+        pointers, warnings = routing.resolve_packs(self.repo, self.home)
+        self.assertEqual([m for m, _ in pointers[0].members], ["beta-a"])
+        self.assertEqual([w[0] for w in warnings], ["pack.member_missing"])
+        self.assertIn("zeta-*", warnings[0][1])
+
+    def test_glob_list_in_user_layer_names_both_shapes(self):
+        self.user({"packs": {"acme": ["src/**"]}})
+        with self.assertRaises(routing.LayerError) as ctx:
+            routing.user_layer(self.home)
+        self.assertIn("list of globs", str(ctx.exception))
+
     def test_pattern_never_expands_to_pointer(self):
         got = routing.expand(
             {"*": "off", "pack-acme": "on"}, {"pack-acme", "pack-b", "x"}
