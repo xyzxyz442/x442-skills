@@ -164,6 +164,8 @@ Run it from the x442 checkout, so it finds the ledger. It writes
 `~/.agents/audit/upstream/YYYY-MM-DD.md` and `.json`. Each entry is `current`, `changed` with its
 commits, or `unreachable` with the reason. The report also lists each `Source:` line that names a
 commit but is missing from the ledger, or names another commit.
+A run where every entry is `unreachable` is not a completed run. It goes to
+`YYYY-MM-DD.unreachable.md` and `.json`, so it never replaces a report and the reminder stays due.
 
 Some installed skills belong to another suite, such as a team's internal repos. Keep them out with
 a local file, `~/.agents/audit/upstream/skip.json`: `{"owners": ["OWNER"]}`. The watch then skips
