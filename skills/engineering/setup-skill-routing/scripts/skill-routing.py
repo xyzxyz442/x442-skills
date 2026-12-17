@@ -200,6 +200,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
         for t in drifted:
             where = t.pointer if t.kind == "pack" else f"{t.file} {t.key}"
             print(f"drift: {where} changed since the last render")
+        if any(t.kind == "pack" for t in drifted):
+            print(
+                "A pointer is generated: move the edit into ~/.agents/skills.json, or "
+                "rerun with --discard."
+            )
         print(
             "Import the entries you want to keep, or rerun with --discard. Nothing written."
         )
@@ -221,7 +226,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
         if did:
             changed += 1
             where = t.pointer if t.kind == "pack" else f"{t.file} {t.key}"
-            print(f"{'would write' if args.dry_run else 'wrote'} {where}")
+            if t.kind == "pack" and t.new is None:
+                verb = "would remove" if args.dry_run else "removed"
+            else:
+                verb = "would write" if args.dry_run else "wrote"
+            print(f"{verb} {where}")
     if not changed:
         print("no change")
     if not args.dry_run:

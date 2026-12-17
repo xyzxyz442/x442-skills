@@ -32,7 +32,14 @@ CLI = SCRIPTS / "skill-routing.py"
 class Sandbox:
     def __init__(self, fixture: Path):
         self.home = (fixture / "home").resolve()
-        self.env = {**os.environ, "HOME": str(self.home)}
+        # Isolate git config and its default $XDG_CONFIG_HOME/git/ignore, so a global `pack-*`
+        # ignore line cannot hide the guard's refusal.
+        self.env = {
+            **{k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"},
+            "HOME": str(self.home),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
         self.settings = self.home / ".claude" / "settings.json"
         self.md = self.home / ".claude" / "CLAUDE.md"
         self.repo = self.home / "work" / "repo"

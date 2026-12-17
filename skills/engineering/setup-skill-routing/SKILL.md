@@ -110,7 +110,8 @@ The user layer defines each pack:
 }
 ```
 
-- `skills` lists member names or `*` patterns. No member may start with `pack-`.
+- `skills` lists member names or `*` patterns. No member may start with `pack-`. While the map
+  defines a pack, a user skill named `pack-*` is refused too.
 - `description` is optional text about what the pack covers.
 
 A place entry, a workspace layer or a repo layer turns a pack on with its globs:

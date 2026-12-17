@@ -39,5 +39,6 @@ may not have. `sync` asks git before it writes, and refuses a pointer that git w
 - A match does not run the pointer. The model still chooses whether to use the pack.
 - A repo needs the ignore line `.claude/skills/pack-*/` before its first pointer, in its own
   `.gitignore` or in the global ignore file.
-- The name prefix `pack-` is kept for pointers. A user skill with that prefix is refused.
+- The name prefix `pack-` is kept for pointers. A user skill with that prefix is refused while
+  the map defines a pack.
 - No payload version stamp is owed, because every `sync` regenerates each pointer.

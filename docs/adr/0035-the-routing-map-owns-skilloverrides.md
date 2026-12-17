@@ -34,3 +34,9 @@ nothing else:
 - The user `enabledPlugins` stays with `/plugin`. The map can turn a plugin off only per repo.
 - No `repair-*` sibling is owed, since the skill writes only keys it owns. No payload version stamp
   is owed either, because every run regenerates the output.
+
+## Amendment — 2026-12-16, ADR 0037
+
+[ADR 0037](0037-the-render-owns-pack-pointers.md) adds a fourth owned thing: each pack pointer file,
+`<repo>/.claude/skills/pack-<name>/SKILL.md`. The render owns that file whole. A hand edit to it is
+drift, as for the keys above.

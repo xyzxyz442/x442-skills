@@ -98,6 +98,12 @@ def _pack_defs(path: Path, data: object) -> dict[str, PackDef]:
     out = {}
     for name, entry in data.items():
         _pack_name(path, name)
+        if isinstance(entry, list):
+            raise LayerError(
+                f"{path}: pack '{name}' in the user layer is a definition with 'skills' "
+                "and 'description'; a list of globs belongs in a place, workspace or "
+                "repo layer"
+            )
         if not isinstance(entry, dict) or set(entry) - {"skills", "description"}:
             raise LayerError(
                 f"{path}: pack '{name}' takes only 'skills' and 'description'"
@@ -175,6 +181,17 @@ def load_layer(path: Path, kind: str, home: Path) -> Layer:
     places = data.get("places", [])
     if not isinstance(places, list):
         raise LayerError(f"{path}: 'places' must be a list")
+    packs = (_pack_defs if kind == "user" else _pack_globs)(path, data.get("packs", {}))
+    if kind == "user" and packs:
+        user_dir = home / ".claude" / "skills"
+        clash = sorted(
+            n for n in installed_skills(user_dir) if n.startswith(POINTER_PREFIX)
+        )
+        if clash:
+            raise LayerError(
+                f"{user_dir}: {', '.join(clash)} uses the {POINTER_PREFIX} prefix, "
+                "which is kept for pack pointers; rename it"
+            )
     return Layer(
         path,
         kind,
@@ -182,7 +199,7 @@ def load_layer(path: Path, kind: str, home: Path) -> Layer:
         _plugins(path, data.get("plugins", {})),
         memory,
         [parse_place(path, p, home) for p in places],
-        (_pack_defs if kind == "user" else _pack_globs)(path, data.get("packs", {})),
+        packs,
     )
 
 
@@ -297,14 +314,6 @@ def resolve_packs(
     """The pointers `target` needs, sorted by pack, and (check_id, message) warnings."""
     home, target = _norm(home), _norm(target)
     user_dir, repo_dir = home / ".claude" / "skills", target / ".claude" / "skills"
-    clash = sorted(
-        n for n in installed_skills(user_dir) if n.startswith(POINTER_PREFIX)
-    )
-    if clash:
-        raise LayerError(
-            f"{user_dir}: {', '.join(clash)} uses the {POINTER_PREFIX} prefix, which is "
-            "kept for pack pointers; rename it"
-        )
     layers = cascade(target, home)
     defs = next((layer.packs for layer in layers if layer.kind == "user"), {})
     globs: dict[str, list[str]] = {}
@@ -331,6 +340,16 @@ def resolve_packs(
             continue
         names = sorted(expand({s: "on" for s in pack.skills}, installed))
         members = []
+        for pattern in pack.skills:
+            if is_pattern(pattern) and not any(
+                fnmatchcase(n, pattern) for n in installed
+            ):
+                warnings.append(
+                    (
+                        "pack.member_missing",
+                        f"{target}: {pattern} of pack '{name}' matches no installed skill",
+                    )
+                )
         for member in names:
             found = next(
                 (
