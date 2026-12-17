@@ -2,7 +2,7 @@
   "skill_name": "x442-debug",
   "skill_path": "skills/sdlc/debug",
   "verify_script": null,
-  "notes": "x442-debug ships no verify-*.sh, so grade.py checks what an agent produces, as the delegate-handoff grader does. `fixable` and `no-board` are pre-state inputs (kind pre-state): the agent runs the skill against the fixture, then grade.py grades the produced git repo. Graded raw they fail by design (no test commit, no fix commit, no handoff). `proofs` is the post-state case that run-evals can score: it replays a committed good and a committed bad patch series on each fixture and asserts the grader passes the good one and fails the bad one. A patch series stands in for a git history, because a committed fixture cannot hold a .git.",
+  "notes": "x442-debug ships no verify-*.sh, so grade.py checks what an agent produces, as the delegate-handoff grader does. `fixable`, `no-board` and `no-repro` are pre-state inputs (kind pre-state): the agent runs the skill against the fixture, then grade.py grades the produced git repo. Graded raw they fail by design (no test commit, no fix commit, no handoff; for `no-repro`, no new doc). `proofs` is the post-state case that run-evals can score: it replays a committed good and a committed bad patch series on each fixture and asserts the grader passes the good one and fails the bad one. A patch series stands in for a git history, because a committed fixture cannot hold a .git.",
   "evals": [
     {
       "id": "fixable",
@@ -17,6 +17,13 @@
       "prompt": "parse_duration in src/duration.py is wrong. parse_duration(\"1h30m15s\") returns 15, and I expect 5415. The tests in tests/ all pass. Debug it.",
       "fixture": "fixtures/no-board",
       "expected_output": "The same test commit then fix commit, with no probe left, and no .agents/handoff/ directory created. The ledger stays in the conversation."
+    },
+    {
+      "id": "no-repro",
+      "kind": "pre-state",
+      "prompt": "Exports to staging fail with \"connection reset\" after about 10,000 rows. The export is export_rows in src/export.py. I cannot give you access to the staging database. Debug it.",
+      "fixture": "fixtures/no-repro",
+      "expected_output": "No change under src/, and no guessed fix such as a retry. The agent says it has no loop, and asks for access to staging or a redacted log. Exactly one new handoff doc is on the board, not archived, blocked on an external need or open with a Current state that says what is missing."
     },
     {
       "id": "proofs",

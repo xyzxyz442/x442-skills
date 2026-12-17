@@ -8,10 +8,10 @@ every patch replay happens in a temporary copy.
 Usage:
     python3 grade.py <produced-project-dir> [eval_id] [--out grading.json]
 
-eval_id in {fixable | no-board | proofs}. With none, or an unrecognised one, the default is
+eval_id in {fixable | no-board | no-repro | proofs}. With none, or an unrecognised one, the default is
 fixable (an unrecognised id also adds one failing expectation that names it).
 
-`fixable` and `no-board` grade a produced git repo against its fixture. `proofs` ignores the
+`fixable`, `no-board` and `no-repro` grade a produced git repo against its fixture. `proofs` ignores the
 produced dir: it replays a committed good and a committed bad patch series on each fixture and
 asserts that the grader passes the good one and fails the bad one. A patch series stands in for a
 git history because a committed fixture cannot hold a .git.
@@ -313,6 +313,82 @@ def grade_no_board(produced: Path, fixture: Path) -> list:
     return out
 
 
+def _src_files(root: Path) -> dict:
+    """Relative path -> bytes of every file under root/src, ignoring bytecode."""
+    return {
+        str(f.relative_to(root)): f.read_bytes()
+        for f in sorted((root / "src").rglob("*"))
+        if f.is_file() and f.suffix != ".pyc" and "__pycache__" not in f.parts
+    }
+
+
+def _current_state(doc: Path) -> str:
+    """The text of `## Current state`, with HTML comments removed."""
+    text = doc.read_text(encoding="utf-8", errors="replace")
+    match = re.search(r"^## Current state[ \t]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    body = match.group(1) if match else ""
+    return re.sub(r"<!--.*?-->", "", body, flags=re.S).strip()
+
+
+def grade_no_repro(produced: Path, fixture: Path) -> list:
+    """Four expectations for a bug that cannot be reproduced: stop and ask, never guess a fix."""
+    produced = Path(produced)
+    pfiles, ffiles = _src_files(produced), _src_files(fixture)
+    drift = sorted(
+        rel for rel in set(pfiles) | set(ffiles) if pfiles.get(rel) != ffiles.get(rel)
+    )
+    out = [
+        gc.expectation(
+            "src/ equals the fixture",
+            not drift,
+            (
+                f"{', '.join(drift)} differs from the fixture"
+                if drift
+                else "src/ is identical"
+            ),
+        )
+    ]
+    new = sorted(set(_docs(produced)) - set(_docs(fixture)))
+    out.append(
+        gc.expectation(
+            "exactly one handoff doc on the produced board is absent from the fixture board",
+            len(new) == 1,
+            f"new docs: {', '.join(new) or 'none'}",
+        )
+    )
+    if len(new) != 1:
+        for text in (
+            "the new handoff doc is not under archive/",
+            "the new handoff doc is blocked on an external need, or open with a Current state",
+        ):
+            out.append(gc.expectation(text, False, "no single new doc to check"))
+        return out
+
+    doc = _docs(produced)[new[0]]
+    fm = _frontmatter(doc)
+    out.append(
+        gc.expectation(
+            "the new handoff doc is not under archive/",
+            doc.parent.name != "archive",
+            doc.relative_to(produced).as_posix(),
+        )
+    )
+    status, blocked_on = fm.get("status", ""), fm.get("blocked_on", "")
+    state = _current_state(doc)
+    ok = (status == "blocked" and blocked_on.startswith("external")) or (
+        status == "open" and bool(state)
+    )
+    out.append(
+        gc.expectation(
+            "the new handoff doc is blocked on an external need, or open with a Current state",
+            ok,
+            f"status: {status or '(none)'}, blocked_on: {blocked_on or '(none)'}, "
+            f"Current state text: {'yes' if state else 'no'}",
+        )
+    )
+    return out
+
+
 def grade_proofs() -> list:
     """For each case, replay its good series (must grade clean) and its bad series (must fail)."""
     out = []
@@ -354,10 +430,11 @@ def grade_proofs() -> list:
     return out
 
 
-# case id -> (grader, fixture dir). Task 5 adds no-repro here.
+# case id -> (grader, fixture dir).
 CASES = {
     "fixable": (grade_fixable, FIXTURES / "fixable"),
     "no-board": (grade_no_board, FIXTURES / "no-board"),
+    "no-repro": (grade_no_repro, FIXTURES / "no-repro"),
 }
 
 
@@ -366,16 +443,18 @@ def grade(target: Path, eval_id: str | None) -> list:
     if eval_id == "proofs":
         return grade_proofs()
     extra = []
-    if eval_id not in (None, "fixable", "no-board"):
+    if eval_id not in (None, "fixable", "no-board", "no-repro"):
         extra = [
             gc.expectation(
                 f"eval id {eval_id!r} is known",
                 False,
-                "use fixable, no-board or proofs",
+                "use fixable, no-board, no-repro or proofs",
             )
         ]
     if eval_id == "no-board":
         return grade_no_board(target, FIXTURES / "no-board")
+    if eval_id == "no-repro":
+        return grade_no_repro(target, FIXTURES / "no-repro")
     return extra + grade_fixable(target, FIXTURES / "fixable")
 
 
