@@ -129,6 +129,59 @@ def _ref(repo: str, ref: str, path: str) -> str:
     )
 
 
+def _why_404(cache: _Cache, repo: str, ref: str, path: str) -> str:
+    """Name what a 404 on a tree lookup means: the repo, or the path or commit inside it."""
+    try:
+        cache.get("repos/%s" % repo)
+    except _Unreachable as x:
+        if "HTTP 404" in str(x):
+            return "HTTP 404: repo %s not found, or no access to it" % repo
+        return "HTTP 404 on %s; the repo check failed too: %s" % (path or ref, x)
+    at = ref[:7] if re.fullmatch(r"[0-9a-f]{40}", ref) else ref
+    return "HTTP 404: repo %s exists, but %s is missing at %s" % (
+        repo,
+        path or "the root folder",
+        at,
+    )
+
+
+def _tree_sha(cache: _Cache, repo: str, ref: str, path: str) -> str:
+    try:
+        return cache.get(_ref(repo, ref, path))["sha"]
+    except _Unreachable as x:
+        if "HTTP 404" in str(x):
+            raise _Unreachable(_why_404(cache, repo, ref, path))
+        raise
+
+
+def _commits(
+    e: dict, acc: dict | None, sha: str | None, cache: _Cache, repo: str, path: str
+) -> list[dict]:
+    """Commits to the folder since the recorded point. `since` comes from the accept when there is one."""
+    if acc and acc.get("since"):
+        since = acc["since"]
+    elif sha:
+        since = cache.get("repos/%s/commits/%s" % (repo, sha))["commit"]["committer"][
+            "date"
+        ]
+    else:
+        since = e.get("since")
+    if not since:
+        raise _Unreachable("no date to list commits from")
+    query = (
+        "path=%s&" % quote(path, safe="/") if path else ""
+    ) + "since=%s&per_page=%d" % (quote(since, safe=":"), PAGE)
+    return [
+        {
+            "sha": c["sha"],
+            "date": c["commit"]["committer"]["date"],
+            "subject": ((c["commit"]["message"] or "").splitlines() or [""])[0],
+        }
+        for c in cache.get("repos/%s/commits?%s" % (repo, query))
+        if c["sha"] != sha
+    ]
+
+
 def _one(e: dict, accepted: dict, cache: _Cache) -> dict:
     r = dict(
         e,
@@ -147,42 +200,22 @@ def _one(e: dict, accepted: dict, cache: _Cache) -> dict:
         if not e.get("tree"):
             r["reason"] = "lock records no folder hash"
             return r
+    acc = None
     try:
         if e["kind"] == "adapted":
-            recorded = cache.get(_ref(repo, sha, path))["sha"]
+            recorded = _tree_sha(cache, repo, sha, path)
         else:
             recorded = e["tree"]
             acc = accepted.get(e["id"])
             if acc and acc.get("lock_tree") == e["tree"]:
                 recorded = acc["tree"]
-        head = cache.get(_ref(repo, "HEAD", path))["sha"]
+            else:
+                acc = None
+        head = _tree_sha(cache, repo, "HEAD", path)
         r["head_tree"] = head
         if head == recorded:
             r["state"] = "current"
             return r
-        since = (
-            cache.get("repos/%s/commits/%s" % (repo, sha))["commit"]["committer"][
-                "date"
-            ]
-            if sha
-            else e.get("since")
-        )
-        query = (
-            "path=%s&" % quote(path, safe="/") if path else ""
-        ) + "since=%s&per_page=%d" % (
-            since,
-            PAGE,
-        )
-        listed = cache.get("repos/%s/commits?%s" % (repo, query))
-        commits = [
-            {
-                "sha": c["sha"],
-                "date": c["commit"]["committer"]["date"],
-                "subject": ((c["commit"]["message"] or "").splitlines() or [""])[0],
-            }
-            for c in listed
-            if c["sha"] != sha
-        ]
     except _Unreachable as x:
         r["reason"] = str(x)
         return r
@@ -190,13 +223,20 @@ def _one(e: dict, accepted: dict, cache: _Cache) -> dict:
         r["reason"] = "unexpected answer from gh: %s" % x
         return r
     r["state"] = "changed"
-    r["more"] = len(listed) >= PAGE
-    r["commits"] = commits
     r["url"] = (
         "https://github.com/%s/compare/%s...HEAD" % (repo, sha)
         if sha
         else "https://github.com/%s/commits/HEAD/%s" % (repo, path)
     )
+    # The trees already differ, so the entry is changed even when the commit list fails.
+    try:
+        r["commits"] = _commits(e, acc, sha, cache, repo, path)
+    except _Unreachable as x:
+        r["reason"] = "commit list not available: %s" % x
+    except (ValueError, KeyError, TypeError) as x:
+        r["reason"] = "commit list not available: unexpected answer from gh: %s" % x
+    # A full page that holds the recorded commit reaches back to it, so nothing was cut off.
+    r["more"] = len(r["commits"]) >= PAGE
     return r
 
 
@@ -273,10 +313,11 @@ def load_skip(root: Path) -> set[str]:
     p = folder(root) / "skip.json"
     if not p.is_file():
         return set()
-    return {
-        str(o).lower()
-        for o in json.loads(p.read_text(encoding="utf-8")).get("owners") or []
-    }
+    data = json.loads(p.read_text(encoding="utf-8"))
+    owners = data.get("owners") or [] if isinstance(data, dict) else None
+    if not isinstance(owners, list) or not all(isinstance(o, str) for o in owners):
+        raise ValueError('%s: expected {"owners": ["OWNER", ...]}' % p)
+    return {o.lower() for o in owners}
 
 
 def load_accepted(root: Path) -> dict:
@@ -285,10 +326,18 @@ def load_accepted(root: Path) -> dict:
 
 
 def accept_installed(
-    root: Path, id: str, lock_tree: str, tree: str, today: date
+    root: Path,
+    id: str,
+    lock_tree: str,
+    tree: str,
+    today: date,
+    since: str | None = None,
 ) -> None:
+    """`since` is when the accepted report was made: the next listing starts there."""
     data = load_accepted(root)
     data[id] = {"lock_tree": lock_tree, "tree": tree, "date": today.isoformat()}
+    if since:
+        data[id]["since"] = since
     write_atomic(
         folder(root) / "accepted.json",
         json.dumps(data, indent=1, sort_keys=True) + "\n",

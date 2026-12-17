@@ -344,7 +344,14 @@ def cmd_upstream(a, root: Path) -> int:
         "skipped": len(locked) - len(kept),
         "sources": (upstream.source_lines(repo, adapted) if ledger and repo else None),
     }
-    path = upstream.folder(root) / ("%s.json" % date.today().isoformat())
+    # A run that reached nothing is not a completed run: `due` counts only `YYYY-MM-DD.json`, so
+    # that run goes to its own file and never overwrites a good report from the same day.
+    name = date.today().isoformat()
+    if report["entries"] and all(
+        e["state"] == "unreachable" for e in report["entries"]
+    ):
+        name += ".unreachable"
+    path = upstream.folder(root) / ("%s.json" % name)
     upstream.write_atomic(path, json.dumps(report, indent=1) + "\n")
     upstream.write_atomic(path.with_suffix(".md"), upstream.render_md(report))
     print(upstream.summary(report, path))
@@ -370,6 +377,17 @@ def _upstream_reminder(a) -> int:
         return _err(str(e))
     print("%s: %s" % (result, settings))
     return 0
+
+
+def _utc_stamp(report: dict) -> str | None:
+    """The report's creation time as `YYYY-MM-DDTHH:MM:SSZ`, the form the commits API takes."""
+    try:
+        made = datetime.fromisoformat(report["created"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if made.tzinfo is None:
+        made = made.replace(tzinfo=timezone.utc)
+    return made.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _upstream_accept(a, root: Path) -> int:
@@ -402,7 +420,9 @@ def _upstream_accept(a, root: Path) -> int:
         print("accepted: %s at %s in %s" % (a.id, sha[:7], report["ledger"]))
         print("Update the Source: line in each file the entry lists.")
     else:
-        upstream.accept_installed(root, a.id, e["tree"], e["head_tree"], date.today())
+        upstream.accept_installed(
+            root, a.id, e["tree"], e["head_tree"], date.today(), _utc_stamp(report)
+        )
         print("accepted: %s at upstream tree %s" % (a.id, e["head_tree"][:7]))
     return 0
 

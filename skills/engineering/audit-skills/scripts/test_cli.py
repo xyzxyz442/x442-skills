@@ -8,16 +8,19 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CLI = HERE / "audit-skills.py"
 VERIFY = HERE / "verify-audit-skills.sh"
+REPORT = re.compile(r"^\d{4}-\d{2}-\d{2}\.json$")
 
 
 def canned(n: int) -> str:
@@ -155,6 +158,36 @@ class Cli(unittest.TestCase):
         self.assertNotIn("acme", proc.stdout)
         self.assertFalse(self.log_gh.exists())
 
+    def test_m6_all_unreachable_run_is_not_a_completed_run(self):
+        folder = self.audit / "upstream"
+        stamp = date.today().isoformat()
+        # A run that reaches nothing leaves no report that `due` counts.
+        self.upstream_setup("t2")
+        stub = Path(self.env["STUB_GH"])
+        stub.write_text("{}")
+        proc = self.cli("upstream")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("1 unreachable", proc.stdout)
+        counted = [p.name for p in folder.glob("*.json") if REPORT.match(p.name)]
+        self.assertEqual(counted, [])
+        # And it never overwrites a good report from the same day.
+        self.upstream_setup("t2")
+        self.assertEqual(self.cli("upstream").returncode, 0)
+        good = (folder / ("%s.json" % stamp)).read_text()
+        stub.write_text("{}")
+        self.assertEqual(self.cli("upstream").returncode, 0)
+        self.assertEqual((folder / ("%s.json" % stamp)).read_text(), good)
+
+    def test_m8_skip_of_the_wrong_shape_is_an_error_not_a_traceback(self):
+        self.upstream_setup("t2")
+        skip = self.audit / "upstream" / "skip.json"
+        skip.parent.mkdir(parents=True)
+        skip.write_text("[]")
+        proc = self.cli("upstream")
+        self.assertEqual(proc.returncode, 2)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("skip.json", proc.stderr)
+
     def test_ledger_outside_a_repo_skips_the_source_scan(self):
         self.upstream_setup("t2")
         ledger = self.tmp / "elsewhere" / "upstream.json"
@@ -219,6 +252,13 @@ class Cli(unittest.TestCase):
             sorted((self.audit / "upstream").glob("*.json"))[0].read_text()
         )
         self.assertEqual(report["entries"][0]["state"], "current")
+
+    def test_m2_accept_records_when_the_accepted_report_was_made(self):
+        self.upstream_setup("t2")
+        self.assertEqual(self.cli("upstream").returncode, 0)
+        self.assertEqual(self.cli("upstream", "accept", "acme-a").returncode, 0)
+        got = json.loads((self.audit / "upstream" / "accepted.json").read_text())
+        self.assertRegex(got["acme-a"]["since"], r"^\d{4}-\d{2}-\d{2}T[\d:]{8}Z$")
 
     def test_install_reminder_needs_yes_without_terminal(self):
         settings = self.tmp / "settings.json"
