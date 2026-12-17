@@ -158,6 +158,33 @@ def _unignored(targets: list[Target]) -> list[Path]:
     return out
 
 
+def _tracked_local(repo: Path) -> bool:
+    """True when git tracks the repo's settings.local.json and it is not marked skip-worktree.
+
+    A sync write to such a file shows in `git status`, so a commit would carry the routing map
+    into that repo. Skip-worktree is the owner's opt-in to keep a local copy.
+    """
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", "-v", "--", ".claude/settings.local.json"],
+        capture_output=True,
+        text=True,
+    )
+    tag = proc.stdout[:1] if proc.returncode == 0 else ""
+    return bool(tag) and tag != "S"
+
+
+def _tracked(targets: list[Target]) -> list[Path]:
+    """Local settings files the render would change that git tracks."""
+    files = {
+        t.file
+        for t in targets
+        if t.kind == "repo" and (t.current or {}) != (t.new or {})
+    }
+    return sorted(
+        f for f in files if f.parent.parent.is_dir() and _tracked_local(f.parent.parent)
+    )
+
+
 def _missing_places(user: routing.Layer) -> list[Path]:
     return [p for place in user.places for p in place.paths if not p.is_dir()]
 
@@ -185,12 +212,18 @@ def cmd_sync(args: argparse.Namespace) -> int:
         print(f"[warn] place.missing {path} does not exist; skipped")
     for check_id, msg in warnings:
         print(f"[warn] {check_id} {msg}")
-    unignored = _unignored(targets)
-    if unignored:
+    unignored, tracked = _unignored(targets), _tracked(targets)
+    if unignored or tracked:
         for path in unignored:
             print(
                 f"refused: {path} is not ignored by git. Add {PACK_IGNORE} to .gitignore "
                 "or the global ignore file."
+            )
+        for path in tracked:
+            print(
+                f"refused: {path} is tracked by git, so a commit would carry the routing "
+                "map. Untrack it (git rm --cached), or keep it local with "
+                "git update-index --skip-worktree."
             )
         print("Nothing written.")
         return 1
@@ -379,7 +412,10 @@ def cmd_check(args: argparse.Namespace) -> int:
     for path in _missing_places(user):
         line("warn", "place.missing", f"{path} does not exist")
     for target in routing.repo_targets(home, repo):
-        if _git_ok(target, "rev-parse", "--is-inside-work-tree") and not _git_ok(
+        local = target / ".claude" / "settings.local.json"
+        if target.is_dir() and _tracked_local(target):
+            line("FAIL", "repo.local_tracked", f"{local}: tracked by git")
+        elif _git_ok(target, "rev-parse", "--is-inside-work-tree") and not _git_ok(
             target, "check-ignore", "-q", ".claude/settings.local.json"
         ):
             line("warn", "repo.local_ignored", f"{target}: git does not ignore it")

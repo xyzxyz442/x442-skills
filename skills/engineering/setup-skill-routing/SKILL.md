@@ -167,6 +167,13 @@ session changes nothing until the next one.
 Every other key and every other line stays as it is. A sync rewrites each owned key whole, so an
 entry removed from the map leaves the settings at the next sync.
 
+**A tracked local file is refused.** When git tracks a repo's `settings.local.json`, a sync write
+shows in `git status`, and a commit carries the routing map into that repo. `sync` and
+`sync --dry-run` name the file and write nothing. Stop tracking it with
+`git rm --cached .claude/settings.local.json`, or keep it on this machine only with
+`git update-index --skip-worktree .claude/settings.local.json`. A skip-worktree file is written.
+`check` fails `repo.local_tracked` on a tracked file that is not marked skip-worktree.
+
 **A hand edit is drift.** When an owned value no longer matches the last render, sync names it and
 stops before it writes anything. Run `import` to keep the entries, or `sync --discard` to drop
 them. A pointer counts as hand-edited when it differs from its record, or when no record exists.

@@ -249,6 +249,90 @@ class Check(unittest.TestCase):
         self.assertTrue(r["more"])
         self.assertEqual(len(r["commits"]), 100)
 
+    def test_m1_failed_commit_list_keeps_the_entry_changed(self):
+        res, _ = self.run_check(
+            [installed(), installed(id="acme-b", path="skills/acme-b", since=None)],
+            {
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/commits?path=skills/acme-a"
+                "&since=2026-10-01T00:00:00.000Z&per_page=100": (
+                    1,
+                    "",
+                    "HTTP 403 rate limit",
+                ),
+                "repos/acme/x/git/trees/HEAD:skills/acme-b": tree("t2"),
+            },
+        )
+        for r in res:
+            self.assertEqual(r["state"], "changed", r["id"])
+            self.assertEqual(r["head_tree"], "t2", r["id"])
+            self.assertEqual(r["commits"], [], r["id"])
+            self.assertIn("commit list not available", r["reason"], r["id"])
+        self.assertIn("HTTP 403 rate limit", res[0]["reason"])
+
+    def test_m2_since_is_url_quoted(self):
+        (r,), _ = self.run_check(
+            [installed(since="2026-10-01T00:00:00+02:00")],
+            {
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/commits?path=skills/acme-a"
+                "&since=2026-10-01T00:00:00%2B02:00&per_page=100": [
+                    commit("c5", "2026-11-01T00:00:00Z")
+                ],
+            },
+        )
+        self.assertEqual(r["reason"], None)
+        self.assertEqual([c["sha"] for c in r["commits"]], ["c5"])
+
+    def test_m2_accepted_entry_lists_only_commits_after_the_accept(self):
+        (r,), _ = self.run_check(
+            [installed()],
+            {
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t3"),
+                "repos/acme/x/commits?path=skills/acme-a"
+                "&since=2026-12-16T10:00:00Z&per_page=100": [
+                    commit("c9", "2026-12-17T00:00:00Z", "new")
+                ],
+            },
+            {
+                "acme-a": {
+                    "lock_tree": "t1",
+                    "tree": "t2",
+                    "date": "2026-12-16",
+                    "since": "2026-12-16T10:00:00Z",
+                }
+            },
+        )
+        self.assertEqual(r["reason"], None)
+        self.assertEqual([c["sha"] for c in r["commits"]], ["c9"])
+
+    def test_m7_404_names_what_is_missing(self):
+        head = "repos/acme/x/git/trees/HEAD:skills/acme-a"
+        (gone,), _ = self.run_check([installed()], {})
+        self.assertIn("repo acme/x not found", gone["reason"])
+        (moved,), _ = self.run_check([installed()], {"repos/acme/x": {"id": 1}})
+        self.assertIn("acme/x exists", moved["reason"])
+        self.assertIn("skills/acme-a", moved["reason"])
+        (denied,), _ = self.run_check(
+            [installed()], {head: (1, "", "HTTP 403 rate limit")}
+        )
+        self.assertEqual(denied["reason"], "HTTP 403 rate limit")
+
+    def test_m9_more_counts_shown_commits_not_the_raw_page(self):
+        page = [commit("c%d" % i, "2026-11-01T00:00:00Z") for i in range(99)]
+        page.append(commit("c0r", "2026-10-01T00:00:00Z", "recorded"))
+        (r,), _ = self.run_check(
+            [installed(commit="c0r")],
+            {
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/commits/c0r": commit("c0r", "2026-10-01T00:00:00Z"),
+                "repos/acme/x/commits?path=skills/acme-a"
+                "&since=2026-10-01T00:00:00Z&per_page=100": page,
+            },
+        )
+        self.assertEqual(len(r["commits"]), 99)
+        self.assertFalse(r["more"])
+
     def test_accepted_tree_counts_as_recorded(self):
         (r,), _ = self.run_check(
             [installed()],
@@ -478,6 +562,15 @@ class Skip(unittest.TestCase):
         (root / "upstream").mkdir()
         (root / "upstream" / "skip.json").write_text('{"owners": ["Acme-Team"]}')
         self.assertEqual(upstream.load_skip(root), {"acme-team"})
+
+    def test_m8_skip_of_the_wrong_shape_is_a_named_error(self):
+        for body in ("[]", '{"owners": "acme"}', '{"owners": [1, {}]}'):
+            root = Path(tempfile.mkdtemp())
+            (root / "upstream").mkdir()
+            (root / "upstream" / "skip.json").write_text(body)
+            with self.assertRaises(ValueError) as ctx:
+                upstream.load_skip(root)
+            self.assertIn("skip.json", str(ctx.exception))
 
 
 class Due(unittest.TestCase):
