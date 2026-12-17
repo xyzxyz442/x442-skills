@@ -324,5 +324,210 @@ class CheckTests(Base):
         )
 
 
+PACK_LAYER = {
+    **USER_LAYER,
+    "packs": {"acme": {"skills": ["acme-*"]}},
+    "places": [{**USER_LAYER["places"][0], "packs": {"acme": ["src/**/*.acme"]}}],
+}
+
+
+class PackBase(Base):
+    def setUp(self):
+        super().setUp()
+        skill = self.home / ".claude" / "skills" / "acme-c" / "SKILL.md"
+        skill.write_text("---\nname: acme-c\ndescription: Use for acme files\n---\n")
+        self.pointer = self.repo / ".claude" / "skills" / "pack-acme" / "SKILL.md"
+        self.record = self.home / ".agents" / "skills.rendered.json"
+
+    def env(self) -> dict:
+        return {
+            **os.environ,
+            "HOME": str(self.home),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+
+    def run_cli(self, *args: str, cwd: Path | None = None):
+        return subprocess.run(
+            [sys.executable, "-I", str(CLI), *args],
+            cwd=cwd or self.home,
+            env=self.env(),
+            capture_output=True,
+            text=True,
+        )
+
+    def git_repo(self, ignore_pack: bool) -> None:
+        subprocess.run(
+            ["git", "init", "-q", str(self.repo)], check=True, env=self.env()
+        )
+        lines = [".claude/settings.local.json"] + (
+            [".claude/skills/pack-*/"] if ignore_pack else []
+        )
+        (self.repo / ".gitignore").write_text("\n".join(lines) + "\n")
+
+    def layer_with(self, **place_packs) -> None:
+        data = json.loads(json.dumps(PACK_LAYER))
+        data["places"][0]["packs"] = place_packs
+        write_json(self.layer, data)
+
+    def pack_synced(self) -> None:
+        write_json(self.layer, PACK_LAYER)
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue(self.pointer.is_file(), proc.stdout)
+
+
+class PackSyncTests(PackBase):
+    def test_sync_writes_pointer_outside_git(self):
+        self.pack_synced()
+        text = self.pointer.read_text()
+        self.assertIn("name: pack-acme\n", text)
+        self.assertIn('  - "src/**/*.acme"\n', text)
+        self.assertIn("| Use for acme files |", text)
+
+    def test_sync_twice_no_change_with_pointer(self):
+        self.pack_synced()
+        before = self.pointer.read_bytes()
+        proc = self.run_cli("sync")
+        self.assertIn("no change", proc.stdout)
+        self.assertEqual(self.pointer.read_bytes(), before)
+
+    def test_guard_refuses_unignored_pointer(self):
+        self.git_repo(ignore_pack=False)
+        write_json(self.layer, PACK_LAYER)
+        before = self.snapshot()
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(str(self.pointer), proc.stdout)
+        self.assertIn(".claude/skills/pack-*/", proc.stdout)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(self.pointer.exists())
+        self.assertFalse(self.record.exists())
+
+    def test_guard_dry_run_refuses_too(self):
+        self.git_repo(ignore_pack=False)
+        write_json(self.layer, PACK_LAYER)
+        proc = self.run_cli("sync", "--dry-run")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(".claude/skills/pack-*/", proc.stdout)
+
+    def test_guard_passes_ignored_pointer(self):
+        self.git_repo(ignore_pack=True)
+        self.pack_synced()
+        self.assertTrue(self.pointer.is_file())
+
+    def test_pack_turned_off_removes_pointer(self):
+        self.pack_synced()
+        self.layer_with(acme=False)
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertFalse(self.pointer.exists())
+        self.assertFalse(self.pointer.parent.exists())
+        self.assertNotIn("pack-acme", self.record.read_text())
+
+    def test_pointer_hand_edit_blocks_sync(self):
+        self.pack_synced()
+        self.pointer.write_text(self.pointer.read_text() + "mine\n")
+        self.layer_with(acme=["*.acme"])
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("drift:", proc.stdout)
+        self.assertIn("mine", self.pointer.read_text())
+
+    def test_unrecorded_pointer_is_drift(self):
+        self.pointer.parent.mkdir(parents=True)
+        self.pointer.write_text("hand written\n")
+        write_json(self.layer, PACK_LAYER)
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertEqual(self.pointer.read_text(), "hand written\n")
+
+    def test_edited_unresolved_pointer_is_drift_until_discard(self):
+        self.pack_synced()
+        self.pointer.write_text("edited\n")
+        self.layer_with(acme=False)
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertTrue(self.pointer.exists())
+        proc = self.run_cli("sync", "--discard")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertFalse(self.pointer.exists())
+
+    def test_removed_repo_folder_does_not_crash(self):
+        self.pack_synced()
+        self.repo.rename(self.home / "work" / "moved")
+        data = json.loads(json.dumps(PACK_LAYER))
+        data["places"] = []
+        write_json(self.layer, data)
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn("pack-acme", self.record.read_text())
+
+    def test_deleted_pointer_is_rewritten_not_drift(self):
+        self.pack_synced()
+        before = self.pointer.read_text()
+        self.pointer.unlink()
+        proc = self.run_cli("check")
+        self.assertIn(f"[FAIL] repo.pack {self.pointer}: stale, run sync", proc.stdout)
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(self.pointer.read_text(), before)
+
+    def test_sync_prints_pack_warnings(self):
+        self.layer_with(nope=["*.x"])
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("[warn] pack.undefined", proc.stdout)
+
+
+class PackCheckTests(PackBase):
+    def test_check_passes_after_pack_sync(self):
+        self.pack_synced()
+        proc = self.run_cli("check", "--repo", str(self.repo))
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn(f"[PASS] repo.pack {self.pointer}", proc.stdout)
+
+    def test_check_names_pointer_hand_edit(self):
+        self.pack_synced()
+        self.pointer.write_text("edited\n")
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(f"[FAIL] repo.pack {self.pointer}: hand edit", proc.stdout)
+
+    def test_check_names_stale_pointer(self):
+        self.pack_synced()
+        self.layer_with(acme=["*.acme"])
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(f"[FAIL] repo.pack {self.pointer}: stale, run sync", proc.stdout)
+
+    def test_check_fails_unignored_pointer(self):
+        self.git_repo(ignore_pack=False)
+        write_json(self.layer, PACK_LAYER)
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(
+            f"[FAIL] repo.pack_ignored {self.pointer}: git does not ignore it",
+            proc.stdout,
+        )
+
+    def test_check_warns_member_on(self):
+        data = json.loads(json.dumps(PACK_LAYER))
+        data["places"][0]["skills"]["acme-c"] = "name-only"
+        write_json(self.layer, data)
+        self.assertEqual(self.run_cli("sync").returncode, 0)
+        proc = self.run_cli("check")
+        self.assertIn("[warn] pack.member_on", proc.stdout)
+        self.assertIn("acme-c is name-only", proc.stdout)
+
+    def test_check_quiet_when_members_off(self):
+        self.pack_synced()
+        self.assertNotIn("pack.member_on", self.run_cli("check").stdout)
+
+    def test_check_prints_pack_warnings(self):
+        self.layer_with(nope=["*.x"])
+        self.assertIn("[warn] pack.undefined", self.run_cli("check").stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

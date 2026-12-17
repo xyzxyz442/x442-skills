@@ -43,6 +43,16 @@ The `.agents/skills.json` cascade that decides which skills and plugins a sessio
 repository, rendered into each tool's own switches. The only source of Claude Code `skillOverrides`.
 _Avoid_: skill config, skill list
 
+**Pack**:
+A group of third-party skills for one technology, defined in the routing map. Its members stay off
+in a repo, and a pack pointer lists them.
+_Avoid_: domain pack, skill bundle
+
+**Pack pointer**:
+The skill that `sync` generates in a repo's `.claude/skills/pack-<name>/`. Its `paths` make Claude
+Code list it only after a matching file is touched. Its body points at each member's file.
+_Avoid_: pack stub, proxy skill
+
 **Suite audit**:
 The retro for the installed skill set: snapshot everything installed on a machine, diff it with the
 last snapshot, and propose changes. It never blocks; `check-skill` is the gate for one skill.

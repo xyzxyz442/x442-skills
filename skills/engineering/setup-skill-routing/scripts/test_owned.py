@@ -216,5 +216,38 @@ class RecordTests(Base):
         self.assertTrue((self.dir / owned.RECORD).is_file())
 
 
+class PointerTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.ptr = self.dir / "repo" / ".claude" / "skills" / "pack-x" / "SKILL.md"
+
+    def test_write_pointer_creates_and_removes(self):
+        self.assertTrue(owned.write_pointer(self.ptr, "text\n", False))
+        self.assertEqual(owned.read_pointer(self.ptr), "text\n")
+        self.assertFalse(owned.write_pointer(self.ptr, "text\n", False))
+        self.assertTrue(owned.write_pointer(self.ptr, None, False))
+        self.assertFalse(self.ptr.exists())
+        self.assertFalse(self.ptr.parent.exists())
+        self.assertTrue(self.ptr.parent.parent.is_dir())
+        self.assertIsNone(owned.read_pointer(self.ptr))
+
+    def test_remove_keeps_folder_with_other_files(self):
+        owned.write_pointer(self.ptr, "text\n", False)
+        (self.ptr.parent / "notes.md").write_text("mine\n")
+        self.assertTrue(owned.write_pointer(self.ptr, None, False))
+        self.assertFalse(self.ptr.exists())
+        self.assertTrue((self.ptr.parent / "notes.md").is_file())
+
+    def test_remove_missing_is_no_change(self):
+        self.assertFalse(owned.write_pointer(self.ptr, None, False))
+
+    def test_write_pointer_dry_run_writes_nothing(self):
+        self.assertTrue(owned.write_pointer(self.ptr, "text\n", True))
+        self.assertFalse(self.ptr.exists())
+        owned.write_pointer(self.ptr, "text\n", False)
+        self.assertTrue(owned.write_pointer(self.ptr, None, True))
+        self.assertTrue(self.ptr.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
