@@ -210,3 +210,17 @@ show. Captured artifacts carry auth headers: quote only the lines that carry the
 redacted output is not enough, say so and ask the person.
 
 ## Sources
+
+Source: commit `61703f8f71d668e40369940cc95e0d758d02e67b` of mattpocock/skills, the `diagnosing-bugs` skill and its `hitl-loop.template.sh`, MIT. The licence is in `LICENSE-mattpocock-skills.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `522986dabe61efd8bee711a6ffe30df679cf6195` of obra/superpowers, the `systematic-debugging` skill and `root-cause-tracing.md`, MIT. The licence is in `LICENSE-superpowers.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `21fd23b108e61ccfbc99f48a07a3168dbec8e052` of cursor/plugins, the pstack `poteto-mode/playbooks/bug-fix.md` playbook, MIT. The licence is in `LICENSE-pstack.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `21fd23b108e61ccfbc99f48a07a3168dbec8e052` of cursor/plugins, the pstack `principle-fix-root-causes` skill, MIT. The licence is in `LICENSE-pstack.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `21fd23b108e61ccfbc99f48a07a3168dbec8e052` of cursor/plugins, the pstack `principle-attack-the-premise` skill, MIT. The licence is in `LICENSE-pstack.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `a1fc303b274ed06c32d405ba5a6db00ded6e5663` of thananon/9arm-skills, the `debug-mantra` skill. Ideas only. That repo has no licence, so no text is copied.
+
+Source: commit `a1fc303b274ed06c32d405ba5a6db00ded6e5663` of thananon/9arm-skills, the `post-mortem` skill. Ideas only. That repo has no licence, so no text is copied.
