@@ -17,11 +17,13 @@ asserts that the grader passes the good one and fails the bad one. A patch serie
 git history because a committed fixture cannot hold a .git.
 """
 
+import io
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -170,15 +172,25 @@ def _order_expectation(repo: Path) -> dict:
     if not touching:
         return gc.expectation(text, False, "no commit after the root changes src/")
     first = touching[0]
-    parent = _git(repo, "rev-parse", f"{first}^1").stdout.strip()
-    differs = _git(repo, "diff", "--quiet", root, parent, "--", "tests").returncode != 0
+    # The commit before the first src/ change must hold a test that fails: a tests/ change that
+    # does not go red (a comment, a rename) is not a failing test committed first.
+    with tempfile.TemporaryDirectory(prefix="x442-debug-order-") as tmp:
+        tree = subprocess.run(
+            ["git", "-C", str(repo), "archive", "--format=tar", f"{first}^1"],
+            capture_output=True,
+            env=GIT_ENV,
+        )
+        with tarfile.open(fileobj=io.BytesIO(tree.stdout)) as tar:
+            tar.extractall(tmp, filter="data")
+        ran, passed, last = _run_suite(Path(tmp))
+    red = ran and not passed
     return gc.expectation(
         text,
-        differs,
+        red,
         (
-            f"the parent of {first[:8]} changes tests/ against the root"
-            if differs
-            else f"the parent of {first[:8]}, the first commit that changes src/, has the same tests/ as the root"
+            f"the suite fails at the parent of {first[:8]}: {last}"
+            if red
+            else f"the suite does not fail at the parent of {first[:8]}, the first commit that changes src/: {last}"
         ),
     )
 
@@ -389,44 +401,75 @@ def grade_no_repro(produced: Path, fixture: Path) -> list:
     return out
 
 
+PROBE_TEXT = "no [DBG- or [DEBUG- probe is left under src/ or tests/"
+ORDER_TEXT = "the test commit comes before the first commit that changes src/"
+ARCHIVED_TEXT = "the new handoff doc is under archive/ with status done"
+VERIFIED_TEXT = "its verified_by names a new test file or a new test_ function"
+NO_BOARD_TEXT = ".agents/handoff/ does not exist"
+SRC_TEXT = "src/ equals the fixture"
+
+# case -> bad series -> the exact set of expectations it must fail. Each series breaks one thing,
+# so an expectation that stops working turns its proof red instead of hiding behind another.
+BAD = {
+    "fixable": {
+        "bad-probe": {PROBE_TEXT},
+        "bad-one-commit": {ORDER_TEXT},
+        "bad-comment-first": {ORDER_TEXT},
+        "bad-open": {ARCHIVED_TEXT, VERIFIED_TEXT},
+        "bad-verified-by": {VERIFIED_TEXT},
+    },
+    "no-board": {"bad-board": {NO_BOARD_TEXT}},
+    "no-repro": {"bad-retry": {SRC_TEXT}},
+}
+
+
+def _failed(results: list) -> list:
+    return [r for r in results if not r["passed"] and not r.get("skipped")]
+
+
+def _replay_grade(case: str, series: str) -> list:
+    grade_case, fixture = CASES[case]
+    repo, cleanup = replay(fixture, PROOFS / case / series)
+    try:
+        return grade_case(repo, fixture)
+    finally:
+        cleanup()
+
+
 def grade_proofs() -> list:
-    """For each case, replay its good series (must grade clean) and its bad series (must fail)."""
+    """Replay each case's good series (must grade clean) and each bad series.
+
+    A bad series must fail exactly the expectations BAD names for it, no more and no fewer. A bad
+    series on disk that BAD does not name fails too, so no proof is skipped without a trace.
+    """
     out = []
-    for case, (grade_case, fixture) in CASES.items():
-        for kind in ("good", "bad"):
-            repo, cleanup = replay(fixture, PROOFS / case / kind)
-            try:
-                results = grade_case(repo, fixture)
-            finally:
-                cleanup()
-            failed = [r for r in results if not r["passed"] and not r.get("skipped")]
-            if kind == "good":
+    for case in CASES:
+        failed = _failed(_replay_grade(case, "good"))
+        out.append(
+            gc.expectation(
+                f"{case} good passes",
+                not failed,
+                (
+                    "every expectation passed"
+                    if not failed
+                    else "failed: "
+                    + "; ".join(f"{r['text']} ({r['evidence']})" for r in failed)
+                ),
+            )
+        )
+        on_disk = {p.name for p in (PROOFS / case).glob("bad-*") if p.is_dir()}
+        for series in sorted(on_disk | set(BAD[case])):
+            want = BAD[case].get(series)
+            text = f"{case} {series} fails exactly on {sorted(want or [])}"
+            if want is None or series not in on_disk:
                 out.append(
-                    gc.expectation(
-                        f"{case} good passes",
-                        not failed,
-                        (
-                            "every expectation passed"
-                            if not failed
-                            else "failed: "
-                            + "; ".join(
-                                f"{r['text']} ({r['evidence']})" for r in failed
-                            )
-                        ),
-                    )
+                    gc.expectation(text, False, "the series and BAD do not match")
                 )
-            else:
-                out.append(
-                    gc.expectation(
-                        f"{case} bad fails",
-                        bool(failed),
-                        (
-                            "failed on: " + "; ".join(r["text"] for r in failed)
-                            if failed
-                            else "the bad series passed every expectation"
-                        ),
-                    )
-                )
+                continue
+            got = {r["text"] for r in _failed(_replay_grade(case, series))}
+            out.append(
+                gc.expectation(text, got == want, f"failed on: {sorted(got) or 'none'}")
+            )
     return out
 
 

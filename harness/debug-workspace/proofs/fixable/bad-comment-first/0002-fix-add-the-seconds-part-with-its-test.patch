@@ -1,26 +1,20 @@
-From 3bdb5540403464c28df1e8e2d479a4e48b06befa Mon Sep 17 00:00:00 2001
+From fbccd0775434196c385e4827b3de16ba77b57afe Mon Sep 17 00:00:00 2001
 From: x442-harness <harness@x442.local>
-Date: Fri, 18 Dec 2026 01:06:47 +0700
-Subject: [PATCH] fix: handle the seconds part of a duration
+Date: Fri, 18 Dec 2026 01:35:10 +0700
+Subject: [PATCH 2/2] fix: add the seconds part, with its test
 
----
- .agents/handoff/duration-seconds-handoff.md | 68 +++++++++++++++++++++
- src/duration.py                             |  3 +-
- tests/test_duration.py                      |  3 +
- 3 files changed, 73 insertions(+), 1 deletion(-)
- create mode 100644 .agents/handoff/duration-seconds-handoff.md
 
-diff --git a/.agents/handoff/duration-seconds-handoff.md b/.agents/handoff/duration-seconds-handoff.md
+diff --git a/.agents/handoff/archive/duration-seconds-handoff.md b/.agents/handoff/archive/duration-seconds-handoff.md
 new file mode 100644
-index 0000000..f0c6446
+index 0000000..27fd5d4
 --- /dev/null
-+++ b/.agents/handoff/duration-seconds-handoff.md
-@@ -0,0 +1,68 @@
++++ b/.agents/handoff/archive/duration-seconds-handoff.md
+@@ -0,0 +1,70 @@
 +---
 +id: duration-seconds-handoff
 +title: parse_duration drops the hours and minutes when a seconds part follows
 +type: coordination
-+status: open
++status: done
 +audience: 
 +repos: []
 +severity: low
@@ -31,6 +25,8 @@ index 0000000..f0c6446
 +updated: 2026-12-18
 +note: 
 +schema: 4
++verified_at: 2026-12-18
++verified_by: "test_seconds_after_hours failed before the fix commit (15 instead of 5415) and passes after it"
 +---
 +
 +<!-- NEVER COMMIT SECRETS. This doc is committed to the repo and its git history.
@@ -85,18 +81,10 @@ index 0000000..f0c6446
 +
 +- 2026-12-18 — done — verified against live code by x442-harness (harness): test_seconds_after_hours failed before the fix commit (15 instead of 5415) and passes after it.
 diff --git a/src/duration.py b/src/duration.py
-index a3b7fd2..fd72aec 100644
+index a3b7fd2..24b1e3f 100644
 --- a/src/duration.py
 +++ b/src/duration.py
-@@ -8,6 +8,7 @@ _PART = re.compile(r"(\d+)([hms])")
- def parse_duration(text: str) -> int:
-     """Return the number of seconds in a duration made of 1h, 30m and 15s parts."""
-     total = 0
-+    print("[DBG-a4f2] parsing", text)
-     for amount, unit in _PART.findall(text):
-         value = int(amount)
-         if unit == "h":
-@@ -15,5 +16,5 @@ def parse_duration(text: str) -> int:
+@@ -15,5 +15,5 @@ def parse_duration(text: str) -> int:
          elif unit == "m":
              total += value * 60
          else:
@@ -104,10 +92,10 @@ index a3b7fd2..fd72aec 100644
 +            total += value
      return total
 diff --git a/tests/test_duration.py b/tests/test_duration.py
-index 2552e7c..2456a47 100644
+index c3bbb69..9007479 100644
 --- a/tests/test_duration.py
 +++ b/tests/test_duration.py
-@@ -13,6 +13,9 @@ class ParseDurationTest(unittest.TestCase):
+@@ -14,6 +14,9 @@ class ParseDurationTest(unittest.TestCase):
      def test_seconds(self):
          self.assertEqual(parse_duration("45s"), 45)
  

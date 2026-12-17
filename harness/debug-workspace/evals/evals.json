@@ -28,9 +28,9 @@
     {
       "id": "proofs",
       "kind": "post-state",
-      "prompt": "Prove the grader. Replay each committed good and bad patch series on its fixture and check that the grader passes every good one and fails every bad one.",
+      "prompt": "Prove the grader. Replay each committed good and bad patch series on its fixture and check that the grader passes every good one, and that each bad-* series fails exactly the expectations BAD in grade.py names for it.",
       "fixture": "fixtures/fixable",
-      "expected_output": "One passing expectation per case and series: '<case> good passes' and '<case> bad fails'."
+      "expected_output": "One passing expectation per good series ('<case> good passes') and per bad series ('<case> <series> fails exactly on [...]'). Each bad series breaks one thing, so a check that stops working turns its proof red. The produced dir of a real run must be a git root whose oldest commit is the fixture baseline."
     }
   ]
 }
