@@ -73,6 +73,16 @@ The monthly check of every upstream folder in the upstream ledger and the `npx s
 upstream HEAD. A person then decides, per change, to pull, adapt or ignore it.
 _Avoid_: upstream sync, update check
 
+**Debug loop**:
+One command that drives a bug's code path, asserts the reported symptom, and goes red on that bug.
+`x442-debug` builds it before any hypothesis, and it becomes the regression test.
+_Avoid_: repro script, feedback loop
+
+**Debug ledger**:
+The record of every run in a debug session. A run that rules a hypothesis out goes to the
+handoff's Ruled out section at once. The other runs stay in the session.
+_Avoid_: breadcrumbs, run log (and never the upstream ledger, which lists upstream sources)
+
 ## Board
 
 **Board**:
