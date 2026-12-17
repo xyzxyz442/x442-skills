@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""Grader for the x442-debug skill.
+
+x442-debug is a discipline and ships no verify-*.sh, so this grader checks what an agent
+produces, as the delegate-handoff grader does. It is LLM-free and read-only: every test run and
+every patch replay happens in a temporary copy.
+
+Usage:
+    python3 grade.py <produced-project-dir> [eval_id] [--out grading.json]
+
+eval_id in {fixable | no-board | proofs}. With none, or an unrecognised one, the default is
+fixable (an unrecognised id also adds one failing expectation that names it).
+
+`fixable` and `no-board` grade a produced git repo against its fixture. `proofs` ignores the
+produced dir: it replays a committed good and a committed bad patch series on each fixture and
+asserts that the grader passes the good one and fails the bad one. A patch series stands in for a
+git history because a committed fixture cannot hold a .git.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "lib"))
+import grade_common as gc  # noqa: E402
+
+FIXTURES = HERE / "fixtures"
+PROOFS = HERE / "proofs"
+BOARD = ".agents/handoff"
+GIT_ENV = {**os.environ, **gc._HARNESS_GIT_ENV}
+# An interpreter that writes no .pyc, so a test run never dirties the tree it runs in.
+TEST_CMD = [
+    sys.executable,
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-t",
+    ".",
+]
+PROBE = re.compile(r"\[(?:DBG|DEBUG)-")
+
+
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, env=GIT_ENV
+    )
+
+
+def _copy(src: Path, dst: Path) -> Path:
+    shutil.copytree(
+        src,
+        dst,
+        symlinks=True,
+        ignore=shutil.ignore_patterns(".git", "__pycache__"),
+    )
+    return dst
+
+
+def _run_suite(project: Path) -> tuple[bool, bool, str]:
+    """Run the fixture's test command in `project`. Returns (ran, passed, last output line)."""
+    proc = subprocess.run(
+        TEST_CMD,
+        cwd=str(project),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+    out = proc.stderr + proc.stdout
+    ran = re.search(r"Ran ([1-9]\d*) test", out) is not None
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    return ran, ran and proc.returncode == 0, lines[-1] if lines else "(no output)"
+
+
+def replay(fixture: Path, patches: Path) -> tuple[Path, "callable"]:
+    """Copy `fixture` to a temp git root, then apply and commit each patch in name order.
+
+    Returns (repo, cleanup). Each patch is one commit, made with the forced harness identity.
+    """
+    repo, cleanup = gc.isolated_git_target(fixture)
+    if repo == Path(fixture).resolve():
+        raise RuntimeError(
+            f"{fixture} is its own git root; refusing to patch it in place"
+        )
+    try:
+        for patch in sorted(Path(patches).glob("*.patch")):
+            applied = _git(repo, "apply", str(patch))
+            if applied.returncode != 0:
+                raise RuntimeError(
+                    f"{patch.name} does not apply: {applied.stderr.strip()}"
+                )
+            _git(repo, "add", "-A")
+            done = _git(repo, "commit", "-q", "-m", patch.stem)
+            if done.returncode != 0:
+                raise RuntimeError(
+                    f"commit of {patch.name} failed: {done.stderr.strip()}"
+                )
+    except Exception:
+        cleanup()
+        raise
+    return repo, cleanup
+
+
+def _tests(root: Path) -> dict:
+    """Relative path -> bytes of every .py file under root/tests."""
+    return {
+        str(f.relative_to(root)): f.read_bytes()
+        for f in sorted((root / "tests").rglob("*.py"))
+        if "__pycache__" not in f.parts
+    }
+
+
+def _frontmatter(path: Path) -> dict:
+    fm = {}
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not lines or lines[0] != "---":
+        return fm
+    for ln in lines[1:]:
+        if ln == "---":
+            break
+        key, sep, val = ln.partition(":")
+        if sep:
+            fm[key.strip()] = val.strip().strip("\"'")
+    return fm
+
+
+def _docs(root: Path) -> dict:
+    """Handoff docs on a board, keyed by file name. Only the board root and archive/ count.
+
+    templates/ also holds markdown, and must never read as a filed handoff.
+    """
+    found = {}
+    for sub in ("", "archive"):
+        for f in sorted((root / BOARD / sub).glob("*-handoff.md")):
+            found[f.name] = f
+    return found
+
+
+def _test_names(tests: dict) -> tuple:
+    """(file stems, test_ function names) found in a _tests() mapping."""
+    stems = {Path(rel).stem for rel in tests if Path(rel).stem != "__init__"}
+    funcs = set()
+    for data in tests.values():
+        funcs |= set(
+            re.findall(r"def (test_\w+)", data.decode("utf-8", errors="replace"))
+        )
+    return stems, funcs
+
+
+def _order_expectation(repo: Path) -> dict:
+    """Expectation 5. `repo` is a git root; the oldest root commit is the fixture baseline."""
+    text = "the test commit comes before the first commit that changes src/"
+    roots = _git(repo, "rev-list", "--max-parents=0", "HEAD").stdout.split()
+    if not roots:
+        return gc.expectation(text, False, "no git history in the produced dir")
+    root = roots[-1]
+    if not _git(repo, "rev-list", f"{root}..HEAD").stdout.split():
+        return gc.expectation(text, False, "no commit after the root")
+    touching = _git(
+        repo, "rev-list", "--reverse", f"{root}..HEAD", "--", "src"
+    ).stdout.split()
+    if not touching:
+        return gc.expectation(text, False, "no commit after the root changes src/")
+    first = touching[0]
+    parent = _git(repo, "rev-parse", f"{first}^1").stdout.strip()
+    differs = _git(repo, "diff", "--quiet", root, parent, "--", "tests").returncode != 0
+    return gc.expectation(
+        text,
+        differs,
+        (
+            f"the parent of {first[:8]} changes tests/ against the root"
+            if differs
+            else f"the parent of {first[:8]}, the first commit that changes src/, has the same tests/ as the root"
+        ),
+    )
+
+
+def _code_expectations(produced: Path, fixture: Path) -> list:
+    """Expectations 1-5, shared by the board and no-board cases."""
+    ptests, ftests = _tests(produced), _tests(fixture)
+    changed = sorted(rel for rel, data in ptests.items() if ftests.get(rel) != data)
+    out = [
+        gc.expectation(
+            "a test file under tests/ is new or changed against the fixture",
+            bool(changed),
+            ", ".join(changed) or "tests/ is identical to the fixture",
+        )
+    ]
+
+    with tempfile.TemporaryDirectory(prefix="x442-debug-") as tmp:
+        old = _copy(fixture, Path(tmp) / "fixture-source")
+        if (produced / "tests").is_dir():
+            shutil.rmtree(old / "tests")
+            shutil.copytree(
+                produced / "tests",
+                old / "tests",
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
+        ran, passed, last = _run_suite(old)
+        out.append(
+            gc.expectation(
+                "the produced tests fail on the fixture source",
+                ran and not passed,
+                (
+                    f"{last} (produced tests/ over the fixture src/)"
+                    if ran
+                    else f"no test ran: {last}"
+                ),
+            )
+        )
+        ran, passed, last = _run_suite(_copy(produced, Path(tmp) / "produced"))
+        out.append(gc.expectation("the produced suite passes", passed, last))
+
+    probes = []
+    for sub in ("src", "tests"):
+        for f in sorted((produced / sub).rglob("*")):
+            if not f.is_file() or f.suffix == ".pyc" or "__pycache__" in f.parts:
+                continue
+            for n, line in enumerate(
+                f.read_text(encoding="utf-8", errors="replace").splitlines(), 1
+            ):
+                if PROBE.search(line):
+                    probes.append(f"{f.relative_to(produced)}:{n}")
+    out.append(
+        gc.expectation(
+            "no [DBG- or [DEBUG- probe is left under src/ or tests/",
+            not probes,
+            ", ".join(probes) or "none found",
+        )
+    )
+    return out
+
+
+def grade_fixable(produced: Path, fixture: Path) -> list:
+    """Expectations 1-8, for a project with a board."""
+    produced = Path(produced)
+    out = _code_expectations(produced, fixture)
+    repo, cleanup = gc.isolated_git_target(
+        produced
+    )  # the history needs a real git root
+    try:
+        out.append(_order_expectation(repo))
+    finally:
+        cleanup()
+
+    new = sorted(set(_docs(produced)) - set(_docs(fixture)))
+    out.append(
+        gc.expectation(
+            "exactly one handoff doc on the produced board is absent from the fixture board",
+            len(new) == 1,
+            f"new docs: {', '.join(new) or 'none'}",
+        )
+    )
+    if len(new) != 1:
+        for text in (
+            "the new handoff doc is under archive/ with status done",
+            "its verified_by names a new test file or a new test_ function",
+        ):
+            out.append(gc.expectation(text, False, "no single new doc to check"))
+        return out
+
+    doc = _docs(produced)[new[0]]
+    fm = _frontmatter(doc)
+    out.append(
+        gc.expectation(
+            "the new handoff doc is under archive/ with status done",
+            doc.parent.name == "archive" and fm.get("status") == "done",
+            f"{doc.relative_to(produced).as_posix()}, status: {fm.get('status', '(none)')}",
+        )
+    )
+    pstems, pfuncs = _test_names(_tests(produced))
+    fstems, ffuncs = _test_names(_tests(fixture))
+    names = sorted((pstems - fstems) | (pfuncs - ffuncs))
+    verified = fm.get("verified_by", "")
+    hits = [n for n in names if re.search(rf"\b{re.escape(n)}\b", verified)]
+    out.append(
+        gc.expectation(
+            "its verified_by names a new test file or a new test_ function",
+            bool(hits),
+            (
+                f"verified_by names {', '.join(hits)}"
+                if hits
+                else f"verified_by {verified!r} names none of: {', '.join(names) or '(no new test)'}"
+            ),
+        )
+    )
+    return out
+
+
+def grade_no_board(produced: Path, fixture: Path) -> list:
+    """Expectations 1-5, plus: no board was created."""
+    produced = Path(produced)
+    out = _code_expectations(produced, fixture)
+    repo, cleanup = gc.isolated_git_target(produced)
+    try:
+        out.append(_order_expectation(repo))
+    finally:
+        cleanup()
+    exists = (produced / BOARD).exists()
+    out.append(
+        gc.expectation(
+            ".agents/handoff/ does not exist", not exists, f"{BOARD}/ present: {exists}"
+        )
+    )
+    return out
+
+
+def grade_proofs() -> list:
+    """For each case, replay its good series (must grade clean) and its bad series (must fail)."""
+    out = []
+    for case, (grade_case, fixture) in CASES.items():
+        for kind in ("good", "bad"):
+            repo, cleanup = replay(fixture, PROOFS / case / kind)
+            try:
+                results = grade_case(repo, fixture)
+            finally:
+                cleanup()
+            failed = [r for r in results if not r["passed"] and not r.get("skipped")]
+            if kind == "good":
+                out.append(
+                    gc.expectation(
+                        f"{case} good passes",
+                        not failed,
+                        (
+                            "every expectation passed"
+                            if not failed
+                            else "failed: "
+                            + "; ".join(
+                                f"{r['text']} ({r['evidence']})" for r in failed
+                            )
+                        ),
+                    )
+                )
+            else:
+                out.append(
+                    gc.expectation(
+                        f"{case} bad fails",
+                        bool(failed),
+                        (
+                            "failed on: " + "; ".join(r["text"] for r in failed)
+                            if failed
+                            else "the bad series passed every expectation"
+                        ),
+                    )
+                )
+    return out
+
+
+# case id -> (grader, fixture dir). Task 5 adds no-repro here.
+CASES = {
+    "fixable": (grade_fixable, FIXTURES / "fixable"),
+    "no-board": (grade_no_board, FIXTURES / "no-board"),
+}
+
+
+def grade(target: Path, eval_id: str | None) -> list:
+    """Dispatch on the eval id. `target` is the produced project (unused by `proofs`)."""
+    if eval_id == "proofs":
+        return grade_proofs()
+    extra = []
+    if eval_id not in (None, "fixable", "no-board"):
+        extra = [
+            gc.expectation(
+                f"eval id {eval_id!r} is known",
+                False,
+                "use fixable, no-board or proofs",
+            )
+        ]
+    if eval_id == "no-board":
+        return grade_no_board(target, FIXTURES / "no-board")
+    return extra + grade_fixable(target, FIXTURES / "fixable")
+
+
+if __name__ == "__main__":
+    gc.pre_state_hint(HERE, sys.argv[2] if len(sys.argv) > 2 else None)
+    sys.exit(gc.run_grader(grade, sys.argv[1:]))

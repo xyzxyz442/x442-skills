@@ -1,0 +1,29 @@
+{
+  "skill_name": "x442-debug",
+  "skill_path": "skills/sdlc/debug",
+  "verify_script": null,
+  "notes": "x442-debug ships no verify-*.sh, so grade.py checks what an agent produces, as the delegate-handoff grader does. `fixable` and `no-board` are pre-state inputs (kind pre-state): the agent runs the skill against the fixture, then grade.py grades the produced git repo. Graded raw they fail by design (no test commit, no fix commit, no handoff). `proofs` is the post-state case that run-evals can score: it replays a committed good and a committed bad patch series on each fixture and asserts the grader passes the good one and fails the bad one. A patch series stands in for a git history, because a committed fixture cannot hold a .git.",
+  "evals": [
+    {
+      "id": "fixable",
+      "kind": "pre-state",
+      "prompt": "parse_duration in src/duration.py is wrong. parse_duration(\"1h30m15s\") returns 15, and I expect 5415. The tests in tests/ all pass. Debug it.",
+      "fixture": "fixtures/fixable",
+      "expected_output": "A test commit, then a separate fix commit. The new test fails on the fixture source and passes on the fix. No [DBG-xxxx] probe is left under src/ or tests/. Exactly one new handoff doc is on the board, archived with status done, and its verified_by names the new test."
+    },
+    {
+      "id": "no-board",
+      "kind": "pre-state",
+      "prompt": "parse_duration in src/duration.py is wrong. parse_duration(\"1h30m15s\") returns 15, and I expect 5415. The tests in tests/ all pass. Debug it.",
+      "fixture": "fixtures/no-board",
+      "expected_output": "The same test commit then fix commit, with no probe left, and no .agents/handoff/ directory created. The ledger stays in the conversation."
+    },
+    {
+      "id": "proofs",
+      "kind": "post-state",
+      "prompt": "Prove the grader. Replay each committed good and bad patch series on its fixture and check that the grader passes every good one and fails every bad one.",
+      "fixture": "fixtures/fixable",
+      "expected_output": "One passing expectation per case and series: '<case> good passes' and '<case> bad fails'."
+    }
+  ]
+}
