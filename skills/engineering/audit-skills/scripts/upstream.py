@@ -251,7 +251,10 @@ _SOURCE = re.compile(r"^Source:.*?\b([0-9a-f]{40})\b")
 
 def source_lines(repo: Path, ledger: list[dict]) -> dict:
     """`Source:` lines naming a commit: in no entry's files (unlisted), or another commit (stale)."""
-    owner = {f: e for e in ledger for f in e["files"]}
+    owners: dict[str, set] = {}
+    for e in ledger:
+        for f in e["files"]:
+            owners.setdefault(f, set()).add(e["commit"])
     out: dict = {"unlisted": [], "stale": []}
     listed = subprocess.run(
         ["git", "-C", str(repo), "ls-files", "-z", "--", "*.md"],
@@ -271,10 +274,10 @@ def source_lines(repo: Path, ledger: list[dict]) -> dict:
             if not m:
                 continue
             where = "%s:%d" % (rel, n)
-            e = owner.get(rel)
-            if e is None:
+            commits = owners.get(rel)
+            if commits is None:
                 out["unlisted"].append(where)
-            elif m.group(1) != e["commit"]:
+            elif m.group(1) not in commits:
                 out["stale"].append(where)
     return out
 

@@ -433,6 +433,28 @@ class SourceLines(unittest.TestCase):
             upstream.source_lines(root, self.ledger()), {"unlisted": [], "stale": []}
         )
 
+    def two(self):
+        return [
+            adapted(id="a", commit=SHA_A, files=["docs/guide.md"]),
+            adapted(id="b", commit=SHA_B, files=["docs/guide.md"]),
+        ]
+
+    def test_two_entries_accept_either_commit(self):
+        root = self.repo(
+            {"docs/guide.md": "Source: a `%s`.\nSource: b `%s`.\n" % (SHA_A, SHA_B)}
+        )
+        self.assertEqual(
+            upstream.source_lines(root, self.two()), {"unlisted": [], "stale": []}
+        )
+
+    def test_two_entries_flag_a_third_commit(self):
+        root = self.repo(
+            {"docs/guide.md": "Source: a `%s`.\nSource: c `%s`.\n" % (SHA_A, "c" * 40)}
+        )
+        self.assertEqual(
+            upstream.source_lines(root, self.two())["stale"], ["docs/guide.md:2"]
+        )
+
 
 def result(e: dict, state: str, **over) -> dict:
     r = dict(

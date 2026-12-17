@@ -163,7 +163,8 @@ python3 -I SKILL_DIR/scripts/audit-skills.py upstream [--ledger FILE] [--lock FI
 Run it from the x442 checkout, so it finds the ledger. It writes
 `~/.agents/audit/upstream/YYYY-MM-DD.md` and `.json`. Each entry is `current`, `changed` with its
 commits, or `unreachable` with the reason. The report also lists each `Source:` line that names a
-commit but is missing from the ledger, or names another commit.
+commit but is missing from the ledger, or names another commit. A file that several entries list may
+carry a `Source:` line for each of them.
 A run where every entry is `unreachable` is not a completed run. It goes to
 `YYYY-MM-DD.unreachable.md` and `.json`, so it never replaces a report and the reminder stays due.
 
