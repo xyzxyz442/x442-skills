@@ -251,10 +251,10 @@ _SOURCE = re.compile(r"^Source:.*?\b([0-9a-f]{40})\b")
 
 def source_lines(repo: Path, ledger: list[dict]) -> dict:
     """`Source:` lines naming a commit: in no entry's files (unlisted), or another commit (stale)."""
-    owners: dict[str, set] = {}
+    owners: dict[str, list] = {}
     for e in ledger:
         for f in e["files"]:
-            owners.setdefault(f, set()).add(e["commit"])
+            owners.setdefault(f, []).append(e)
     out: dict = {"unlisted": [], "stale": []}
     listed = subprocess.run(
         ["git", "-C", str(repo), "ls-files", "-z", "--", "*.md"],
@@ -274,10 +274,14 @@ def source_lines(repo: Path, ledger: list[dict]) -> dict:
             if not m:
                 continue
             where = "%s:%d" % (rel, n)
-            commits = owners.get(rel)
-            if commits is None:
+            entries = owners.get(rel)
+            if entries is None:
                 out["unlisted"].append(where)
-            elif m.group(1) not in commits:
+                continue
+            # A line is checked against the entries whose folder it names. Entries from one repo
+            # often share a commit, so matching on the SHA alone would hide a stale sibling.
+            named = [e for e in entries if e["path"].rsplit("/", 1)[-1] in line]
+            if m.group(1) not in {e["commit"] for e in (named or entries)}:
                 out["stale"].append(where)
     return out
 

@@ -455,6 +455,24 @@ class SourceLines(unittest.TestCase):
             upstream.source_lines(root, self.two())["stale"], ["docs/guide.md:2"]
         )
 
+    def test_same_commit_siblings_flag_the_bumped_entry(self):
+        # Two entries from one repo share a commit until one of them is accepted forward. The
+        # line naming the bumped entry's folder is stale, though its sibling still owns the SHA.
+        ledger = [
+            adapted(id="a", path="p/alpha", commit=SHA_B, files=["docs/guide.md"]),
+            adapted(id="b", path="p/beta", commit=SHA_A, files=["docs/guide.md"]),
+        ]
+        root = self.repo(
+            {
+                "docs/guide.md": "Source: `%s`, the `alpha` skill.\nSource: `%s`, the `beta` skill.\n"
+                % (SHA_A, SHA_A)
+            }
+        )
+        self.assertEqual(
+            upstream.source_lines(root, ledger),
+            {"unlisted": [], "stale": ["docs/guide.md:1"]},
+        )
+
 
 def result(e: dict, state: str, **over) -> dict:
     r = dict(
