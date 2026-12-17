@@ -1,0 +1,98 @@
+From a0fb9a6da9b1a21841181d932974930e3b9dfcfa Mon Sep 17 00:00:00 2001
+From: x442-harness <harness@x442.local>
+Date: Fri, 18 Dec 2026 01:06:19 +0700
+Subject: [PATCH 2/2] fix: add the seconds part to the total in parse_duration
+
+---
+ .../archive/duration-seconds-handoff.md       | 70 +++++++++++++++++++
+ src/duration.py                               |  2 +-
+ 2 files changed, 71 insertions(+), 1 deletion(-)
+ create mode 100644 .agents/handoff/archive/duration-seconds-handoff.md
+
+diff --git a/.agents/handoff/archive/duration-seconds-handoff.md b/.agents/handoff/archive/duration-seconds-handoff.md
+new file mode 100644
+index 0000000..bab5876
+--- /dev/null
++++ b/.agents/handoff/archive/duration-seconds-handoff.md
+@@ -0,0 +1,70 @@
++---
++id: duration-seconds-handoff
++title: parse_duration drops the hours and minutes when a seconds part follows
++type: coordination
++status: done
++audience: 
++repos: []
++severity: low
++environment: dev
++sensitivity: normal
++depends_on: []
++created: 2026-12-18
++updated: 2026-12-18
++note: 
++schema: 4
++verified_at: 2026-12-18
++verified_by: "test_seconds_after_hours failed before the fix commit (15 instead of 5415) and passes after it"
++---
++
++<!-- NEVER COMMIT SECRETS. This doc is committed to the repo and its git history.
++     Remove or redact any keys, API tokens, secrets, confidential data, passwords, or
++     personally identifiable information (PII) before saving. If the next agent genuinely
++     needs a credential, do NOT paste it — leave a named placeholder, prompt the user, and
++     suggest a safe channel (an environment variable, a secret-manager reference, or
++     out-of-band). Record the variable/reference NAME here, never the value. -->
++
++## Current state
++
++<!-- REWRITABLE. Where the work stands right now, in a few lines — overwrite it, do not append.
++     This is the section a session reads first and the only one that is allowed to be rewritten
++     wholesale, which is why the activity log below stays one line per event. Boards without it
++     grow hand-rolled "Resolution (date)" / "Execution log" headings that nobody can find. -->
++
++## Context
++
++<!-- What is the work? Why now? Link the symptom to the root cause.
++     Link, don't duplicate: reference existing artifacts (PRDs, plans, ADRs, issues,
++     commits, diffs) by path or URL instead of pasting their content here. -->
++
++## Where
++
++<!-- Concrete file:line locations in the target repo(s). Read the code; do not guess. -->
++
++## Verify
++
++<!-- How the NEXT agent confirms this is done against the LIVE code — a test to run,
++     a flow to exercise, a file:line to check. `release --status done` needs this as
++     `--verified-by`. Optionally add a `verify:` frontmatter command (never auto-run).
++     Evidence that names a command, a file:line, or a commit is checkable by the next reader;
++     evidence that names none of those is a claim about somebody's memory. -->
++
++## Decisions
++
++<!-- Anything settled that the next agent must not relitigate. -->
++
++## Ruled out
++
++<!-- APPEND-ONLY. Approaches that were tried and failed, one line each, so the next session does
++     not walk them again: `- <approach> — <why it failed> — <evidence>`. Add a line by hand under
++     the lease, or with `release --ruled-out "..."`. Never rewrite or delete an entry. Leave it
++     empty when nothing has failed. -->
++
++## Suggested skills
++
++<!-- Skills the next agent should invoke to pick this up (e.g. a systematic-debugging
++     process skill, a domain skill). List them so continuation starts on the right path. -->
++
++## Activity
++
++- 2026-12-18 — done — verified against live code by x442-harness (harness): test_seconds_after_hours failed before the fix commit (15 instead of 5415) and passes after it.
+diff --git a/src/duration.py b/src/duration.py
+index a3b7fd2..24b1e3f 100644
+--- a/src/duration.py
++++ b/src/duration.py
+@@ -15,5 +15,5 @@ def parse_duration(text: str) -> int:
+         elif unit == "m":
+             total += value * 60
+         else:
+-            total = value
++            total += value
+     return total

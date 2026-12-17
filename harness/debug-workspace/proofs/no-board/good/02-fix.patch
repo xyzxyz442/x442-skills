@@ -1,0 +1,20 @@
+From 9f690bbf46894213d9a8ecbe173f85689d087e67 Mon Sep 17 00:00:00 2001
+From: x442-harness <harness@x442.local>
+Date: Fri, 18 Dec 2026 01:06:29 +0700
+Subject: [PATCH 2/2] fix: add the seconds part to the total in parse_duration
+
+---
+ src/duration.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/duration.py b/src/duration.py
+index a3b7fd2..24b1e3f 100644
+--- a/src/duration.py
++++ b/src/duration.py
+@@ -15,5 +15,5 @@ def parse_duration(text: str) -> int:
+         elif unit == "m":
+             total += value * 60
+         else:
+-            total = value
++            total += value
+     return total

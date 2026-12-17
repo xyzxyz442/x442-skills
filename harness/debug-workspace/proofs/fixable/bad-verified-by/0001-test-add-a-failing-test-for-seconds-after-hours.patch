@@ -1,0 +1,20 @@
+From b8270c43233d3ea7274c7f9e4be2f9ba0968de25 Mon Sep 17 00:00:00 2001
+From: x442-harness <harness@x442.local>
+Date: Fri, 18 Dec 2026 01:35:10 +0700
+Subject: [PATCH 1/2] test: add a failing test for seconds after hours
+
+
+diff --git a/tests/test_duration.py b/tests/test_duration.py
+index 2552e7c..2456a47 100644
+--- a/tests/test_duration.py
++++ b/tests/test_duration.py
+@@ -13,6 +13,9 @@ class ParseDurationTest(unittest.TestCase):
+     def test_seconds(self):
+         self.assertEqual(parse_duration("45s"), 45)
+ 
++    def test_seconds_after_hours(self):
++        self.assertEqual(parse_duration("1h30m15s"), 5415)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

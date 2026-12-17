@@ -60,6 +60,72 @@
         ".agents/governance/principles/test-behavior-not-implementation.md",
         "skills/engineering/initial-project/assets/governance/principles/test-behavior-not-implementation.md"
       ]
+    },
+    {
+      "id": "mattpocock-diagnosing-bugs",
+      "repo": "mattpocock/skills",
+      "path": "skills/engineering/diagnosing-bugs",
+      "commit": "61703f8f71d668e40369940cc95e0d758d02e67b",
+      "licence": "MIT",
+      "checked": "2026-12-18",
+      "files": [
+        "skills/sdlc/debug/SKILL.md",
+        "skills/sdlc/debug/scripts/hitl-loop.sh"
+      ]
+    },
+    {
+      "id": "superpowers-systematic-debugging",
+      "repo": "obra/superpowers",
+      "path": "skills/systematic-debugging",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "licence": "MIT",
+      "checked": "2026-12-18",
+      "files": ["skills/sdlc/debug/SKILL.md"]
+    },
+    {
+      "id": "pstack-bug-fix",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/poteto-mode/playbooks",
+      "commit": "21fd23b108e61ccfbc99f48a07a3168dbec8e052",
+      "licence": "MIT",
+      "checked": "2026-12-18",
+      "files": ["skills/sdlc/debug/SKILL.md"]
+    },
+    {
+      "id": "pstack-fix-root-causes",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/principle-fix-root-causes",
+      "commit": "21fd23b108e61ccfbc99f48a07a3168dbec8e052",
+      "licence": "MIT",
+      "checked": "2026-12-18",
+      "files": ["skills/sdlc/debug/SKILL.md"]
+    },
+    {
+      "id": "pstack-attack-the-premise",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/principle-attack-the-premise",
+      "commit": "21fd23b108e61ccfbc99f48a07a3168dbec8e052",
+      "licence": "MIT",
+      "checked": "2026-12-18",
+      "files": ["skills/sdlc/debug/SKILL.md"]
+    },
+    {
+      "id": "9arm-debug-mantra",
+      "repo": "thananon/9arm-skills",
+      "path": "skills/engineering/debug-mantra",
+      "commit": "a1fc303b274ed06c32d405ba5a6db00ded6e5663",
+      "licence": "none (ideas only)",
+      "checked": "2026-12-18",
+      "files": ["skills/sdlc/debug/SKILL.md"]
+    },
+    {
+      "id": "9arm-post-mortem",
+      "repo": "thananon/9arm-skills",
+      "path": "skills/engineering/post-mortem",
+      "commit": "a1fc303b274ed06c32d405ba5a6db00ded6e5663",
+      "licence": "none (ideas only)",
+      "checked": "2026-12-18",
+      "files": ["skills/sdlc/debug/SKILL.md"]
     }
   ]
 }
