@@ -498,6 +498,60 @@ class PackSyncTests(PackBase):
         self.assertIn("[warn] pack.undefined", proc.stdout)
 
 
+class TrackedLocalTests(PackBase):
+    def track_local(self, skip_worktree: bool) -> None:
+        """A repo that committed its settings.local.json before it ignored it."""
+        self.git_repo(ignore_pack=True)
+        write_json(self.local, {"model": "m"})
+        git = ["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+        rel = ".claude/settings.local.json"
+        env = self.env()
+        subprocess.run([*git, "add", "-f", rel], check=True, env=env)
+        subprocess.run([*git, "commit", "-q", "-m", "init"], check=True, env=env)
+        if skip_worktree:
+            subprocess.run(
+                [*git, "update-index", "--skip-worktree", rel], check=True, env=env
+            )
+
+    def test_sync_refuses_tracked_local_settings(self):
+        self.track_local(skip_worktree=False)
+        write_json(self.layer, USER_LAYER)
+        before = self.snapshot()
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(f"refused: {self.local} is tracked by git", proc.stdout)
+        self.assertIn("Nothing written.", proc.stdout)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(self.record.exists())
+
+    def test_dry_run_refuses_tracked_local_settings(self):
+        self.track_local(skip_worktree=False)
+        write_json(self.layer, USER_LAYER)
+        before = self.snapshot()
+        proc = self.run_cli("sync", "--dry-run")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(f"refused: {self.local} is tracked by git", proc.stdout)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_sync_writes_skip_worktree_local_settings(self):
+        self.track_local(skip_worktree=True)
+        write_json(self.layer, USER_LAYER)
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        local = json.loads(self.local.read_text())
+        self.assertEqual(local["model"], "m")
+        self.assertEqual(local["skillOverrides"], {"acme-c": "off", "x442-a": "on"})
+
+    def test_check_fails_tracked_local_settings(self):
+        self.track_local(skip_worktree=False)
+        write_json(self.layer, USER_LAYER)
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(
+            f"[FAIL] repo.local_tracked {self.local}: tracked by git", proc.stdout
+        )
+
+
 class PackCheckTests(PackBase):
     def test_check_passes_after_pack_sync(self):
         self.pack_synced()
