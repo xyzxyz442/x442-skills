@@ -18,6 +18,9 @@ from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "testdata"))
+import gitfixture as gf  # noqa: E402  (sets the git environment first)
+
 CLI = HERE / "audit-skills.py"
 VERIFY = HERE / "verify-audit-skills.sh"
 REPORT = re.compile(r"^\d{4}-\d{2}-\d{2}\.json$")
@@ -450,6 +453,287 @@ class Cli(unittest.TestCase):
 
     def test_usage_error(self):
         self.assertEqual(self.cli("frobnicate").returncode, 2)
+
+
+SKILL = "---\nname: %s\ndescription: Use when %s.\n---\nbody\n"
+INSTALL = (
+    "pnpm dlx skills add acme/skills@%s --skill %s -g -y --no-telemetry "
+    "-a claude-code -a github-copilot -a antigravity -a gemini-cli"
+)
+NONE = {"new": [], "changed": [], "moved": [], "removed": []}
+
+
+class UpstreamSources(unittest.TestCase):
+    """The run over local source clones. Real git in temp folders; `gh` is not on PATH."""
+
+    FOO = "acme/skills/skills/foo"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.audit = self.tmp / "audit"
+        self.env = dict(os.environ, HOME=str(self.home), PATH="/usr/bin:/bin")
+        self.clone, self.bare = gf.make_source(self.tmp)
+        self.sources([{"path": str(self.clone)}])
+
+    def sources(self, entries: list) -> None:
+        f = self.audit / "upstream" / "sources.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"sources": entries}))
+
+    def cli(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-I", str(CLI), *args, "--audit-dir", str(self.audit)],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            cwd=self.tmp,
+        )
+
+    def push(self, tag: str | None = None) -> None:
+        if tag:
+            gf.tag(self.clone, tag)
+        gf.run(self.clone, "push", "-q", "--tags", "origin", "main")
+
+    def publish(self, files: dict, tag: str | None = None) -> str:
+        sha = gf.commit(self.clone, files, "change")
+        self.push(tag)
+        return sha
+
+    def unskill(self, tag: str) -> None:
+        """Release a commit after which `skills/foo` is no longer a skill folder."""
+        gf.run(self.clone, "mv", "skills/foo/SKILL.md", "skills/foo/README.md")
+        gf.run(self.clone, "commit", "-q", "-m", "stop being a skill")
+        self.push(tag)
+
+    def run_check(self) -> dict:
+        proc = self.cli("upstream", "check")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return self.report()
+
+    def report(self) -> dict:
+        reports = sorted((self.audit / "upstream").glob("2*.json"))
+        return json.loads(reports[-1].read_text())
+
+    def md(self) -> str:
+        return sorted((self.audit / "upstream").glob("2*.md"))[-1].read_text()
+
+    def seen(self) -> dict:
+        return json.loads((self.audit / "upstream" / "seen.json").read_text())
+
+    def lock(self, name: str, path: str) -> None:
+        f = self.home / ".agents" / ".skill-lock.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(
+            json.dumps(
+                {
+                    "skills": {
+                        name: {
+                            "source": "acme/skills",
+                            "sourceType": "github",
+                            "skillPath": path + "/SKILL.md",
+                            "skillFolderHash": "t1",
+                            "updatedAt": "2026-10-01T00:00:00.000Z",
+                        }
+                    }
+                }
+            )
+        )
+
+    def decided_foo(self, word: str = "watch") -> None:
+        self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "foo")}, "v1.0.0")
+        self.run_check()
+        proc = self.cli("upstream", "decide", self.FOO, word, "--reason", "r")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_run_lists_new_items_with_commands(self):
+        sha = self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "foo")}, "v1.0.0")
+        report = self.run_check()
+        self.assertEqual(report["schema"], 2)
+        self.assertEqual(report["groups"]["new"], [self.FOO])
+        md = self.md()
+        self.assertIn("## New", md)
+        self.assertIn(self.FOO, md)
+        self.assertIn("`%s`" % (INSTALL % (sha, "foo")), md)
+        self.assertIn("## Sources", md)
+
+    def test_agent_item_gets_no_install_command(self):
+        self.publish({"agents/helper.md": "---\nname: helper\n---\nbody\n"}, "v1.0.0")
+        report = self.run_check()
+        self.assertEqual(report["groups"]["new"], ["acme/skills/agents/helper.md"])
+        self.assertIn("acme/skills/agents/helper.md", self.md())
+        self.assertNotIn("pnpm dlx", self.md())
+
+    def test_decide_then_rerun_lists_nothing(self):
+        self.decided_foo()
+        self.assertEqual(self.run_check()["groups"], NONE)
+
+    def test_changed_after_tree_moves(self):
+        self.decided_foo()
+        self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "bar")}, "v1.1.0")
+        report = self.run_check()
+        self.assertEqual(report["groups"]["changed"], [self.FOO])
+        self.assertIn("## Changed", self.md())
+
+    def test_unreleased_commit_is_not_changed(self):
+        self.decided_foo()
+        self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "bar")})
+        report = self.run_check()
+        self.assertEqual(report["groups"]["changed"], [])
+        self.assertEqual(report["clones"][0]["unreleased"], 1)
+        self.assertIn("unreleased: 1 commits", self.md())
+
+    def test_seed_from_report_table(self):
+        self.publish(
+            {
+                "skills/foo/SKILL.md": SKILL % ("foo", "foo"),
+                "skills/bar/SKILL.md": SKILL % ("bar", "bar"),
+            },
+            "v1.0.0",
+        )
+        self.run_check()
+        seed = self.tmp / "seed.md"
+        seed.write_text(
+            "## Seed\n\n| Item | Decision | Reason |\n| --- | --- | --- |\n"
+            "| acme/skills/skills/foo | skip | not needed |\n"
+        )
+        proc = self.cli("upstream", "seed", str(seed))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("skip 1", proc.stdout)
+        self.assertIn("watch 1", proc.stdout)
+        self.assertEqual(self.run_check()["groups"], NONE)
+
+    def test_dirty_clone_is_skipped_and_its_items_stay(self):
+        self.decided_foo()
+        (self.clone / "README.md").write_text("local edit\n")
+        report = self.run_check()
+        self.assertIn("skipped — local changes", self.md())
+        self.assertIsNone(report["clones"][0]["release"])
+        self.assertEqual(report["groups"]["removed"], [])
+        self.assertIn(self.FOO, self.seen()["items"])
+
+    def test_removed_installed_prints_remove_command(self):
+        self.lock("foo", "skills/foo")
+        self.decided_foo("install")
+        self.unskill("v2.0.0")
+        report = self.run_check()
+        self.assertEqual(report["groups"]["removed"], [self.FOO])
+        md = self.md()
+        self.assertIn("## Removed", md)
+        self.assertIn("`pnpm dlx skills remove foo -g --no-telemetry`", md)
+
+    def test_installed_item_deleted_upstream_stays_in_seen(self):
+        self.lock("foo", "skills/foo")
+        self.decided_foo("install")
+        self.unskill("v2.0.0")
+        self.run_check()
+        self.assertIn(self.FOO, self.seen()["items"])
+
+    def test_plain_item_deleted_upstream_leaves_seen(self):
+        self.decided_foo()
+        self.unskill("v2.0.0")
+        report = self.run_check()
+        self.assertEqual(report["groups"]["removed"], [self.FOO])
+        self.assertNotIn(self.FOO, self.seen()["items"])
+
+    def test_moved_item_keeps_its_decision_and_takes_the_new_release(self):
+        self.decided_foo()
+        gf.run(self.clone, "mv", "skills/foo", "skills/foo2")
+        gf.run(self.clone, "commit", "-q", "-m", "move foo")
+        self.push("v2.0.0")
+        report = self.run_check()
+        new = "acme/skills/skills/foo2"
+        self.assertEqual(report["groups"]["moved"], [{"id": new, "from": self.FOO}])
+        entry = self.seen()["items"][new]
+        self.assertEqual(entry["decision"], "watch")
+        self.assertEqual(entry["release"], gf.run(self.clone, "rev-parse", "v2.0.0"))
+        self.assertNotIn(self.FOO, self.seen()["items"])
+
+    def test_other_files_changed_between_releases(self):
+        self.decided_foo()
+        self.publish({"hooks/run.sh": "echo hi\n"}, "v1.1.0")
+        report = self.run_check()
+        self.assertEqual(report["clones"][0]["other"], ["hooks/run.sh"])
+        self.assertIn("## Other files changed", self.md())
+        self.assertIn("hooks/run.sh", self.md())
+
+    def test_bad_seen_stops_the_run_and_writes_nothing(self):
+        self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "foo")}, "v1.0.0")
+        seen = self.audit / "upstream" / "seen.json"
+        seen.write_text('{"items": {"acme/skills/x": {"decision": "maybe"}}}')
+        proc = self.cli("upstream", "check")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("maybe", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertEqual(list((self.audit / "upstream").glob("2*")), [])
+        self.assertIn("maybe", seen.read_text())
+
+    def test_source_without_origin_names_its_path(self):
+        solo = self.tmp / "solo"
+        solo.mkdir()
+        gf.run(solo, "init", "-q", "-b", "main")
+        gf.commit(solo, {"README.md": "x\n"})
+        self.sources([{"path": str(solo)}])
+        report = self.run_check()
+        self.assertIsNone(report["clones"][0]["repo"])
+        self.assertIn("`%s`" % solo, self.md())
+
+    def test_decide_unknown_id_names_the_report(self):
+        self.decided_foo()
+        proc = self.cli(
+            "upstream", "decide", "acme/skills/nope", "watch", "--reason", "r"
+        )
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("acme/skills/nope", proc.stderr)
+        self.assertIn(".json", proc.stderr)
+
+    def test_decide_input_needs_a_handoff(self):
+        self.decided_foo()
+        proc = self.cli("upstream", "decide", self.FOO, "input", "--reason", "r")
+        self.assertEqual(proc.returncode, 2)
+        proc = self.cli(
+            "upstream", "decide", self.FOO, "input", "--reason", "r", "--handoff", "h1"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.seen()["items"][self.FOO]["handoff"], "h1")
+
+    def test_accept_gone_marks_the_ledger_entry(self):
+        ledger = self.tmp / "upstream.json"
+        entry = {
+            "id": "acme-guide",
+            "repo": "acme/y",
+            "path": "skills/guide",
+            "commit": "c" * 40,
+            "licence": "MIT",
+            "checked": "2026-12-03",
+            "files": ["docs/guide.md"],
+        }
+        ledger.write_text(json.dumps({"schema": 1, "entries": [entry]}))
+        found = {"id": "acme-guide", "kind": "adapted", "state": "gone", "commits": []}
+        (self.audit / "upstream" / "2026-12-16.json").write_text(
+            json.dumps({"ledger": str(ledger), "entries": [found]})
+        )
+        proc = self.cli("upstream", "accept", "acme-guide")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        got = json.loads(ledger.read_text())["entries"][0]
+        self.assertEqual(got["upstream"], "gone")
+
+    def test_check_fails_on_bad_seen(self):
+        seen = self.audit / "upstream" / "seen.json"
+        seen.write_text('{"items": {"acme/skills/x": {"decision": "maybe"}}}')
+        proc = self.cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("[FAIL] seen.decisions", proc.stdout)
+
+    def test_check_passes_on_good_seen_and_skips_without_one(self):
+        proc = self.cli("check")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("[skip] seen.decisions", proc.stdout)
+        self.decided_foo()
+        proc = self.cli("check")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("[ok] seen.decisions", proc.stdout)
 
 
 if __name__ == "__main__":

@@ -809,6 +809,48 @@ class Report(unittest.TestCase):
         self.assertEqual(upstream.load_accepted(Path(tempfile.mkdtemp())), {})
 
 
+class Commands(unittest.TestCase):
+    SHA = "a" * 40
+
+    def item(self, **over) -> dict:
+        i = {"kind": "skill", "name": "foo", "repo": "acme/skills"}
+        i.update(over)
+        return i
+
+    def test_install_command_exact_form(self):
+        self.assertEqual(
+            upstream.install_command(self.item(), self.SHA),
+            "pnpm dlx skills add acme/skills@%s --skill foo -g -y --no-telemetry "
+            "-a claude-code -a github-copilot -a antigravity -a gemini-cli" % self.SHA,
+        )
+
+    def test_install_command_refuses_short_sha(self):
+        for bad in ("abc1234", "A" * 40, "a" * 39, "a" * 41, "", None):
+            self.assertIsNone(upstream.install_command(self.item(), bad), bad)
+
+    def test_install_command_none_for_agent_command_and_ahead(self):
+        for over in ({"kind": "agent"}, {"kind": "command"}, {"state": "ahead"}):
+            self.assertIsNone(upstream.install_command(self.item(**over), self.SHA))
+
+    def test_remove_command_exact_form(self):
+        self.assertEqual(
+            upstream.remove_command("foo"),
+            "pnpm dlx skills remove foo -g --no-telemetry",
+        )
+
+    def test_tag_with_hash_is_quoted_in_tree_and_compare_urls(self):
+        gh = FakeGh(
+            {
+                RELEASES_X: [{"tag_name": "v2#1", "draft": False, "prerelease": False}],
+                "repos/acme/x/git/trees/v2%231:skills/acme-a": tree("t2"),
+                "repos/acme/x/compare/v2%231...c9": {"status": "ahead"},
+            }
+        )
+        (r,) = upstream.check([installed(commit="c9")], {}, gh=gh, jobs=1)
+        self.assertEqual(r["state"], "ahead", gh.calls)
+        self.assertTrue(all("#" not in c for c in gh.calls), gh.calls)
+
+
 class Raising(unittest.TestCase):
     def test_gh_raising_does_not_hang(self):
         # Run in a child process: on a hang the pool threads would also block this one at exit.

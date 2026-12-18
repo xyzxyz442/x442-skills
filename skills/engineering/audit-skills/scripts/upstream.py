@@ -129,7 +129,7 @@ class _Unreachable(Exception):
 def _ref(repo: str, ref: str, path: str) -> str:
     return "repos/%s/git/trees/%s" % (
         repo,
-        ref + (":" + quote(path, safe="/") if path else ""),
+        quote(ref, safe="/") + (":" + quote(path, safe="/") if path else ""),
     )
 
 
@@ -201,6 +201,32 @@ def _commits(
     ]
 
 
+AGENTS = "-a claude-code -a github-copilot -a antigravity -a gemini-cli"
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def install_command(item: dict, release_sha: str | None) -> str | None:
+    """The pinned `skills add` line for a skill, or None when no safe line exists.
+
+    An agent or a command never gets one, nor an `ahead` entry, nor a `release_sha` that is not
+    40 lower-case hex characters.
+    """
+    if item.get("kind") != "skill" or item.get("state") == "ahead":
+        return None
+    if not isinstance(release_sha, str) or not FULL_SHA.fullmatch(release_sha):
+        return None
+    return "pnpm dlx skills add %s@%s --skill %s -g -y --no-telemetry %s" % (
+        item["repo"],
+        release_sha,
+        item["name"],
+        AGENTS,
+    )
+
+
+def remove_command(name: str) -> str:
+    return "pnpm dlx skills remove %s -g --no-telemetry" % name
+
+
 def _blank(e: dict) -> dict:
     return dict(
         e,
@@ -255,7 +281,9 @@ def _release_gh(cache: _Cache, repo: str) -> dict:
 def _ahead_gh(cache: _Cache, repo: str, ref: str, sha: str) -> bool:
     """True when `sha` is ahead of the release. A failed or odd answer means not ahead."""
     try:
-        status = cache.get("repos/%s/compare/%s...%s" % (repo, ref, sha))["status"]
+        status = cache.get(
+            "repos/%s/compare/%s...%s" % (repo, quote(ref, safe="/"), sha)
+        )["status"]
     except (_Unreachable, ValueError, KeyError, TypeError):
         return False
     return status == "ahead"
@@ -579,11 +607,93 @@ def _entry_md(e: dict, head: str) -> list[str]:
     if e["state"] == "changed":
         if e.get("url"):
             out.append("  - %s" % e["url"])
+        if e["kind"] == "installed":
+            skill = {"kind": "skill", "name": e["id"], "repo": e["repo"]}
+            cmd = install_command(skill, (e.get("release") or {}).get("sha"))
+            if cmd:
+                out.append("  - `%s`" % cmd)
         for c in e["commits"]:
             out.append("  - `%s` %s %s" % (c["sha"][:7], c["date"][:10], c["subject"]))
         if e.get("more"):
             out.append("  - 100+ commits; the list stops at 100")
     return out
+
+
+def _item_md(item: dict, note: str | None = None) -> list[str]:
+    labels = ", ".join(item.get("labels") or []) or "none"
+    out = [
+        "- `%s` — %s — %s — %s"
+        % (item["id"], item["kind"], labels, item.get("description") or "")
+    ]
+    if item.get("command"):
+        out.append("  `%s`" % item["command"])
+    if note:
+        out.append("  %s" % note)
+    return out
+
+
+def _source_md(c: dict) -> str:
+    name = c["repo"] or str(c["path"])
+    rel, pull = c.get("release"), c["pull"]
+    if rel is None:
+        return "- `%s` — skipped — %s" % (name, pull["skipped"])
+    state = "pulled" if pull["skipped"] is None else "not pulled — %s" % pull["skipped"]
+    return "- `%s` — %s %s — `%s` — %s — unreleased: %d commits" % (
+        name,
+        rel["kind"],
+        rel["name"],
+        rel["sha"][:7],
+        state,
+        c["unreleased"],
+    )
+
+
+def _sources_md(report: dict) -> list[str]:
+    """The sections of the sources run, from `## Sources` to `## Plugin migration`."""
+    clones = report["clones"]
+    items = {i["id"]: i for i in report.get("items") or []}
+    groups = report.get("groups") or {}
+    lines = ["## Sources", ""] + [_source_md(c) for c in clones]
+    for title, key in (("New", "new"), ("Changed", "changed")):
+        lines += ["", "## %s" % title, ""]
+        for i in groups.get(key) or []:
+            lines += _item_md(items[i])
+        if not groups.get(key):
+            lines.append("None.")
+    lines += ["", "## Moved", ""]
+    for m in groups.get("moved") or []:
+        lines += _item_md(items[m["id"]], "Moved from `%s`." % m["from"])
+    if not groups.get("moved"):
+        lines.append("None.")
+    lines += ["", "## Removed", ""]
+    for r in report.get("removed_items") or []:
+        lines += _item_md(dict(r, description="no longer in the release"))
+    if not report.get("removed_items"):
+        lines.append("None.")
+    lines += ["", "## Other files changed", ""]
+    other = [c for c in clones if c.get("other")]
+    for c in other:
+        lines.append(
+            "- `%s` — %s"
+            % (c["repo"] or c["path"], ", ".join("`%s`" % p for p in c["other"]))
+        )
+    if not other:
+        lines.append("None.")
+    lines += ["", "## Plugin migration", ""]
+    n = len(lines)
+    for c in clones:
+        for x in c.get("plugins") or []:
+            lines.append(
+                "- `%s` — plugin root `%s` — a move to `pnpm dlx skills` drops: %s"
+                % (
+                    c["repo"] or c["path"],
+                    x["root"] or ".",
+                    ", ".join("`%s`" % d for d in x["drops"]),
+                )
+            )
+    if len(lines) == n:
+        lines.append("None.")
+    return lines + [""]
 
 
 def render_md(report: dict) -> str:
@@ -599,9 +709,10 @@ def render_md(report: dict) -> str:
         "Skipped: %d installed entries from owners in skip.json."
         % report.get("skipped", 0),
         "",
-        "## Adapted",
-        "",
     ]
+    if report.get("clones"):
+        lines += _sources_md(report)
+    lines += ["## Adapted", ""]
     for e in adapted:
         lines += _entry_md(e, "- **%s** `%s/%s`" % (e["id"], e["repo"], e["path"]))
     if not adapted:
@@ -639,6 +750,15 @@ def summary(report: dict, path: Path) -> str:
         )
     if len(changed) > 20:
         lines.append("  ... %d more" % (len(changed) - 20))
+    clones = report.get("clones") or []
+    if clones:
+        read = sum(1 for c in clones if c.get("release"))
+        lines.append("Sources: %d read, %d skipped" % (read, len(clones) - read))
+        g = report.get("groups") or {}
+        lines.append(
+            "Items: %d new, %d changed, %d moved, %d removed"
+            % tuple(len(g.get(k) or []) for k in ("new", "changed", "moved", "removed"))
+        )
     if report.get("skipped"):
         n = report["skipped"]
         lines.append(
