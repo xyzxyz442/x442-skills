@@ -18,8 +18,8 @@ narrows it to one bundle. A text-only pick is applied in place. Every other pick
 
 **A retro reads one board section since the last retro record, through a read-only script.** The
 script `retro-evidence.py` turns the section and the git history of the named repos into one
-digest. It writes nothing. The agent does only the judgment: it groups the items and picks a fix
-level. The newest standalone doc with a `retro-` id is the marker. It sets where the window starts.
+digest. It writes nothing. The agent does only the judgment: it groups the items and proposes a fix
+level, and the person picks. The newest standalone doc with a `retro-` id is the marker. It sets where the window starts.
 
 **A mistake class needs two cases.** A case is a doc or a commit. Two items from one doc are one
 case. A lone item is not a class. It goes on the watch list and gets no proposal.
@@ -27,16 +27,19 @@ case. A lone item is not a class. It goes on the watch list and gets no proposal
 **A lone item carries over once.** The retro record lists it under `## Watch`. The next run adds it
 to its window, whatever its date, so that it can meet its repeat. If it is still alone, the record
 marks it `[expired]` and the next run does not carry it again. The record also cites every key of a
-handled class. The next run drops those keys, so no mistake is counted twice.
+handled class. The next run drops those keys, so no mistake is counted twice. The designer made
+the carry-over-once ruling while planning, because a lone item that never carries over can never
+meet its repeat.
 
 **Each class gets the highest fix level that removes it.** The levels are a structure change, a
 check, a hook or lint, a test, and a text line. A text line is right only for a judgment call that
 no check can catch.
 
-**Text picks are applied in place, and each check, hook or test becomes a handoff.** A small
-text-only pick is applied in one commit after the person approves it. A pick that builds something
-becomes a handoff whose `## Verify` shows the new check failing on the real past mistake. The
-retro session builds no check.
+**Text picks are applied in place, and every other pick becomes a handoff.** A small text-only
+pick is applied in one commit after the person approves it. A check, hook, lint or test pick
+becomes a handoff whose `## Verify` shows the new check failing on the real past mistake. A
+structure pick becomes a handoff whose `## Verify` shows that the old way is gone. The retro
+session builds neither.
 
 **Every retro leaves a retro record.** It is a standalone board doc with five sections. A run with
 no class still writes it, and it says so.
@@ -47,7 +50,7 @@ no class still writes it, and it says so.
   of many archived docs costs many tokens in each run, and two runs read the board in different
   ways. The gathering is mechanical and has one right answer, so a script does it.
 - **A `handoff retro` CLI command (approach C).** It needs a payload change, a version bump and a
-  team port. The owner ruled out that kind of change for `x442-review-handoff` too. The script
+  team port. The owner kept the CLI unchanged for `x442-review-handoff` too. The script
   reads the board files and needs no change to the CLI.
 - **Transcript mining.** The skill does not read session logs. The board is the record that every
   tool can read, and the skill must pass its harness with no memory tool. A recall tool, when one
