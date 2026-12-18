@@ -203,15 +203,31 @@ def _commits(
 
 AGENTS = "-a claude-code -a github-copilot -a antigravity -a gemini-cli"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
+SAFE_NAME = re.compile(r"[A-Za-z0-9._-]+")
+SAFE_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+UNSAFE_NOTE = "(no command — unsafe name)"
+
+
+def unsafe(repo: object, name: object) -> bool:
+    """True when a repo or a skill name holds a character that a printed command must not carry."""
+    return not (
+        isinstance(repo, str)
+        and isinstance(name, str)
+        and SAFE_REPO.fullmatch(repo)
+        and SAFE_NAME.fullmatch(name)
+    )
 
 
 def install_command(item: dict, release_sha: str | None) -> str | None:
     """The pinned `skills add` line for a skill, or None when no safe line exists.
 
     An agent or a command never gets one, nor an `ahead` entry, nor a `release_sha` that is not
-    40 lower-case hex characters.
+    40 lower-case hex characters, nor a name or repo outside `[A-Za-z0-9._-]`: those texts come
+    from a third-party repo, and the line is one a person pastes into a shell.
     """
     if item.get("kind") != "skill" or item.get("state") == "ahead":
+        return None
+    if unsafe(item.get("repo"), item.get("name")):
         return None
     if not isinstance(release_sha, str) or not FULL_SHA.fullmatch(release_sha):
         return None
@@ -223,7 +239,10 @@ def install_command(item: dict, release_sha: str | None) -> str | None:
     )
 
 
-def remove_command(name: str) -> str:
+def remove_command(name: str) -> str | None:
+    """The `skills remove` line, or None when `name` holds a character outside `[A-Za-z0-9._-]`."""
+    if not isinstance(name, str) or not SAFE_NAME.fullmatch(name):
+        return None
     return "pnpm dlx skills remove %s -g --no-telemetry" % name
 
 
@@ -260,9 +279,9 @@ def _recorded(e: dict, accepted: dict) -> tuple:
 
 def _url(repo: str, sha: str | None, ref: str, path: str) -> str:
     return (
-        "https://github.com/%s/compare/%s...%s" % (repo, sha, ref)
+        "https://github.com/%s/compare/%s...%s" % (repo, sha, quote(ref, safe="/"))
         if sha
-        else "https://github.com/%s/commits/%s/%s" % (repo, ref, path)
+        else "https://github.com/%s/commits/%s/%s" % (repo, quote(ref, safe="/"), path)
     )
 
 
@@ -627,6 +646,8 @@ def _item_md(item: dict, note: str | None = None) -> list[str]:
     ]
     if item.get("command"):
         out.append("  `%s`" % item["command"])
+    elif item.get("note"):
+        out.append("  %s" % item["note"])
     if note:
         out.append("  %s" % note)
     return out

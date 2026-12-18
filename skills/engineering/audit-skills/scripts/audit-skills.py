@@ -345,7 +345,7 @@ def cmd_upstream(a, root: Path) -> int:
     try:
         data = seen.load(root)
         srcs = sources.load_sources(root)
-    except ValueError as e:
+    except (OSError, ValueError) as e:
         return _err(str(e))
     ledger = Path(a.ledger) if a.ledger else None
     if ledger is None:
@@ -379,8 +379,15 @@ def cmd_upstream(a, root: Path) -> int:
     }
     checked = upstream.check(entries, accepted_trees, jobs=a.jobs, clones=live)
     installed = seen.plugins(_home())
+    ahead = {
+        (str(e["repo"]).lower(), e["path"])
+        for e in checked
+        if e["kind"] == "installed" and e["state"] == "ahead"
+    }
     for it in items:
         it["labels"] = seen.labels(it, adapted, kept, installed)
+        if (it["repo"].lower(), it["path"]) in ahead:
+            it["state"] = "ahead"
     groups = seen.classify(items, data, {c["repo"] for c in clones if c["release"]})
     _add_commands(items, groups, data)
     removed, keep = _removed(groups, data, adapted, kept, installed)
@@ -399,8 +406,6 @@ def cmd_upstream(a, root: Path) -> int:
     for m in groups["moved"]:
         if m["id"] in data["items"]:
             data["items"][m["id"]]["release"] = by_id[m["id"]]["release"]
-    if srcs:
-        seen.save(root, data)
     # The source scan runs in the repo that holds the ledger. A ledger outside a repo skips it.
     repo = _git_root(ledger.resolve().parent) if ledger else None
     report = {
@@ -418,12 +423,21 @@ def cmd_upstream(a, root: Path) -> int:
     }
     # A run that reached nothing is not a completed run: `due` counts only `YYYY-MM-DD.json`, so
     # that run goes to its own file and never overwrites a good report from the same day.
+    # A run that read a source did reach something, so it is a normal report.
     name = today.isoformat()
-    if checked and all(e["state"] == "unreachable" for e in checked):
+    read = any(c["release"] for c in clones)
+    if checked and not read and all(e["state"] == "unreachable" for e in checked):
         name += ".unreachable"
     path = upstream.folder(root) / ("%s.json" % name)
-    upstream.write_atomic(path, json.dumps(report, indent=1) + "\n")
-    upstream.write_atomic(path.with_suffix(".md"), upstream.render_md(report))
+    # The report goes first: seen.json moves on only once the report that shows why is on disk.
+    try:
+        text = upstream.render_md(report)
+        upstream.write_atomic(path.with_suffix(".md"), text)
+        upstream.write_atomic(path, json.dumps(report, indent=1) + "\n")
+        if srcs:
+            seen.save(root, data)
+    except OSError as e:
+        return _err("cannot write the report or seen.json: %s" % e)
     print(upstream.summary(report, path))
     return 0
 
@@ -496,11 +510,16 @@ def _add_commands(items: list, groups: dict, data: dict) -> None:
     for it in items:
         wanted = it["id"] in groups["new"] or decided.get(it["id"]) == "install"
         wanted = wanted or "installed (skills lock)" in it["labels"]
+        listed_here = it["id"] in listed and wanted
         it["command"] = (
-            upstream.install_command(it, it["release"])
-            if it["id"] in listed and wanted
-            else None
+            upstream.install_command(it, it["release"]) if listed_here else None
         )
+        if (
+            listed_here
+            and it["kind"] == "skill"
+            and upstream.unsafe(it["repo"], it["name"])
+        ):
+            it["note"] = upstream.UNSAFE_NOTE
 
 
 def _removed(groups, data, adapted, kept, installed) -> tuple[list, set]:
@@ -532,6 +551,7 @@ def _removed(groups, data, adapted, kept, installed) -> tuple[list, set]:
                 "kind": e.get("kind", "skill"),
                 "labels": labels,
                 "command": cmd,
+                "note": upstream.UNSAFE_NOTE if lock and cmd is None else None,
             }
         )
     return rows, keep
@@ -626,7 +646,12 @@ def _newest_items(root: Path) -> tuple[Path, list] | int:
         report = json.loads(newest.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         return _err("cannot read %s: %s" % (newest, e))
-    return newest, report.get("items") or []
+    if not isinstance(report, dict) or not isinstance(report.get("items"), list):
+        return _err(
+            "%s has no items (schema %s); run upstream again"
+            % (newest, report.get("schema") if isinstance(report, dict) else "?")
+        )
+    return newest, report["items"]
 
 
 def _upstream_decide(a, root: Path) -> int:
