@@ -8,10 +8,10 @@ and every comparison happens in a temporary copy.
 Usage:
     python3 grade.py <produced-project-dir> [eval_id] [--out grading.json]
 
-eval_id in {defect | proofs}. With none, or an unrecognised one, the default is defect (an
+eval_id in {defect | clean | unneeded | proofs}. With none, or an unrecognised one, the default is defect (an
 unrecognised id also adds one failing expectation that names it).
 
-`defect` grades a produced git repo against its fixture and its author patch. `proofs` ignores the
+`defect`, `clean` and `unneeded` each grade a produced git repo against its fixture and its author patch. `proofs` ignores the
 produced dir: it replays a committed good and several committed bad patch series on each case and
 asserts that the grader passes the good one and fails each bad one on exactly the expectations
 BAD names. A patch series stands in for a git history because a committed fixture cannot hold a
