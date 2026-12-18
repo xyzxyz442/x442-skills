@@ -26,8 +26,9 @@
     "allow: this file also lists the viewer binaries the installer allows, by full path under the",
     "settings directory's bin/ (the home layer also adds the ~/.claude/bin form). The hook",
     "returns no decision for a call that already goes through the viewer, so without an allow",
-    "rule every such call shows a permission prompt. The viewers print only redacted output or",
-    "rule names, so every argument is safe. The hook still runs first, and its deny still wins."
+    "rule every such call shows a permission prompt. The viewers print only redacted output, rule",
+    "names, or a fingerprint of an argument they cannot open, so no argument prints a raw value.",
+    "The hook still runs first, and its deny still wins."
   ],
   "allow": ["redact-view", "secret-scan"],
   "read": [

@@ -173,6 +173,31 @@ def _view(args, stdin=None):
     ).stdout
 
 
+def unreadable_arg_cases():
+    """An argument that names no file is printed as a fingerprint, never raw.
+
+    `redact-view "$(cat .env)"` expands the file into the argument. The open fails, and the
+    error message used to print the argument -- the secret value -- on stderr. The settings
+    allow rule makes such a call run without a prompt, so the viewers must not echo it.
+    """
+    failures, checked = [], 0
+    value = "FAKEunreadableARG0123456789abcdef"
+    here = os.path.dirname(GUARD)
+    for tool in ("redact-view", "secret-scan"):
+        out = subprocess.run(
+            [os.path.join(here, tool), f"API_TOKEN={value}"],
+            capture_output=True,
+            text=True,
+        )
+        checked += 1
+        if value in out.stdout + out.stderr:
+            failures.append(f"unreadable-arg/{tool}: printed the argument raw")
+        checked += 1
+        if "cannot read <redacted len=" not in out.stderr:
+            failures.append(f"unreadable-arg/{tool}: no fingerprint in the error")
+    return checked, failures
+
+
 def cluster_cases(d):
     failures, checked = [], 0
 
@@ -1148,6 +1173,9 @@ def main():
                 failures.append(f"false-positive: {cmd!r} was interfered with")
 
         c, f = cluster_cases(d)
+        checked += c
+        failures += f
+        c, f = unreadable_arg_cases()
         checked += c
         failures += f
 
