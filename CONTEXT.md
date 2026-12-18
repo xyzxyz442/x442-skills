@@ -250,6 +250,13 @@ A defect reported with the command that shows it, the output of that command, an
 spec requires. A finding with no run behind it is a question, not a defect.
 _Avoid_: issue, concern, risk
 
+**Mistake class**:
+One cause behind repeated mistakes, seen in two or more docs or commits.
+_Avoid_: pattern, theme
+
+**Retro record**:
+The standalone board doc that a retro writes, which marks where the next retro starts.
+
 **Approval**:
 A person's decision on a handoff's ask — approve, approve with changes, or reject — signed with
 that person's hardware key. It is **verified** only when a **signer** made it with a touch and the
