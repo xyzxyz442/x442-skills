@@ -125,7 +125,7 @@
       "commit": "a1fc303b274ed06c32d405ba5a6db00ded6e5663",
       "licence": "none (ideas only)",
       "checked": "2026-12-18",
-      "files": ["skills/sdlc/debug/SKILL.md"]
+      "files": ["skills/sdlc/debug/SKILL.md", "skills/sdlc/retro/SKILL.md"]
     },
     {
       "id": "mattpocock-code-review",
@@ -178,6 +178,33 @@
       "licence": "none (ideas only)",
       "checked": "2026-12-18",
       "files": ["skills/sdlc/review-handoff/SKILL.md"]
+    },
+    {
+      "id": "mattpocock-retro",
+      "repo": "mattpocock/skills",
+      "path": "skills/engineering/retro",
+      "commit": "349eb107553f051004ac8fb48323ba4e0e804193",
+      "licence": "MIT",
+      "checked": "2026-12-19",
+      "files": ["skills/sdlc/retro/SKILL.md"]
+    },
+    {
+      "id": "pstack-correct",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/correct",
+      "commit": "6ddd43568b1b1629fa4a51a7e834324e8fae88eb",
+      "licence": "MIT",
+      "checked": "2026-12-19",
+      "files": ["skills/sdlc/retro/SKILL.md"]
+    },
+    {
+      "id": "pstack-reflect",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/reflect",
+      "commit": "6ddd43568b1b1629fa4a51a7e834324e8fae88eb",
+      "licence": "MIT",
+      "checked": "2026-12-19",
+      "files": ["skills/sdlc/retro/SKILL.md"]
     }
   ]
 }

@@ -188,3 +188,11 @@ appears in it once.
 | "No class this time, so skip the record." | Write it. The next run needs the marker.                 |
 
 ## Sources
+
+Source: commit `349eb107553f051004ac8fb48323ba4e0e804193` of mattpocock/skills, the `retro` skill, MIT. The licence is in `LICENSE-mattpocock-skills.txt` in this folder. The wording is restated in x442's own words. The bar of an observed failure comes from that repo's `SCOPE.md`, as an idea only.
+
+Source: commit `6ddd43568b1b1629fa4a51a7e834324e8fae88eb` of cursor/plugins, the pstack `correct` skill, MIT. The licence is in `LICENSE-pstack.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `6ddd43568b1b1629fa4a51a7e834324e8fae88eb` of cursor/plugins, the pstack `reflect` skill, MIT. The licence is in `LICENSE-pstack.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `a1fc303b274ed06c32d405ba5a6db00ded6e5663` of thananon/9arm-skills, the `post-mortem` skill. Ideas only. That repo has no licence, so no text is copied.
