@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""merge-settings.py — put the secret guard's hook and deny rules into a tool settings file.
+"""merge-settings.py — put the secret guard's hook, deny and allow rules into a settings file.
 
     merge-settings.py --file <settings.json> --rules <deny-rules.json> --guard <path> \\
                       [--inventory <path>] [--dry-run]
@@ -16,6 +16,11 @@ reported rather than deleted, because a deny rule removed on a guess is a silent
 
 The hook entry is matched by the script it runs, not by position, so re-running relocates
 nothing and a user's own Bash hooks in the same matcher survive.
+
+Allow rules go the other way: removing one is safe, and adding one widens what runs without a
+prompt. So the installer adds only full-path rules for its own viewers, and withdraws only an
+allow rule that its inventory lists. Deny and allow rules share one flat inventory. Each merge
+withdraws only entries of its own shape (Read/Edit for deny, Bash for allow).
 """
 
 import argparse
@@ -111,7 +116,9 @@ def owned_allow(rules, settings_file):
     """The allow rules the installer owns: the viewers, by full path, never by bare name.
 
     The viewers are deliberately not on PATH. A bare-name rule would approve whatever program
-    that name resolves to first, which for a redactor is the silent failure. The tilde form is added only when the settings file is the one in ~/.claude, where the
+    that name resolves to first, which for a redactor is the silent failure.
+
+    The tilde form is added only when the settings file is the one in ~/.claude, where the
     documented invocation uses it.
     """
     settings_dir = os.path.dirname(os.path.abspath(settings_file))
@@ -431,11 +438,14 @@ def _selftest():
                 "keeps an allow rule we never owned",
                 "Bash(mine:*)" in s_stale["permissions"]["allow"],
             )
-            s_keep = {"permissions": {"allow": ["Bash(mine:*)"]}}
+            # A deny-shaped inventory entry that also sits in allow is not merge_allow's to
+            # withdraw: only Bash-shaped entries are.
+            s_keep = {"permissions": {"allow": ["Bash(mine:*)", "Read(**/legacy)"]}}
             merge_allow(s_keep, arules, ["Read(**/legacy)"], f_other)
             check(
                 "an inventory deny rule never touches allow",
-                "Bash(mine:*)" in s_keep["permissions"]["allow"],
+                "Bash(mine:*)" in s_keep["permissions"]["allow"]
+                and "Read(**/legacy)" in s_keep["permissions"]["allow"],
             )
 
             # An allow rule in the inventory never reaches deny.
