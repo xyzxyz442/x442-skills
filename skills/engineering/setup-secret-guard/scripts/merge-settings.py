@@ -32,6 +32,7 @@ HOOK_MARK = "secret-file-guard.py"
 # ~60 ms; the timeout exists for a stalled machine, where 5 s let commands through. An install
 # carrying an older value is raised in place by merge_hook.
 HOOK_TIMEOUT = 30
+DENY_PREFIXES = ("Read(", "Edit(")
 
 
 def _load(path, default):
@@ -79,11 +80,12 @@ def merge_deny(settings, rules, previous):
     """
     perms = settings.setdefault("permissions", {})
     deny = perms.setdefault("deny", [])
-    ours = ["Read(%s)" % p for p in rules.get("read", [])]
-    ours += ["Edit(%s)" % p for p in rules.get("edit", [])]
+    ours = owned_deny(rules)
 
     before = list(deny)
-    stale = [r for r in previous if r not in ours]
+    # The inventory is one flat list that also holds allow rules; only deny-shaped entries
+    # are ours to withdraw here.
+    stale = [r for r in previous if r not in ours and r.startswith(DENY_PREFIXES)]
     deny[:] = [r for r in deny if r not in stale]
     for rule in ours:
         if rule not in deny:
@@ -96,6 +98,51 @@ def merge_deny(settings, rules, previous):
         seen.add(r)
     deny[:] = list(dict.fromkeys(deny))
     return deny != before, sorted(set(dupes))
+
+
+def owned_deny(rules):
+    """The deny rules the installer owns."""
+    ours = ["Read(%s)" % p for p in rules.get("read", [])]
+    ours += ["Edit(%s)" % p for p in rules.get("edit", [])]
+    return ours
+
+
+def owned_allow(rules, settings_file):
+    """The allow rules the installer owns: the viewers, by full path, never by bare name.
+
+    The viewers are deliberately not on PATH, so a bare-name rule would match nothing. The
+    tilde form is added only when the settings file is the one in ~/.claude, where the
+    documented invocation uses it.
+    """
+    settings_dir = os.path.dirname(os.path.abspath(settings_file))
+    bin_dir = os.path.join(settings_dir, "bin")
+    names = rules.get("allow", [])
+    ours = ["Bash(%s/%s:*)" % (bin_dir, n) for n in names]
+    claude_dir = os.path.expanduser("~/.claude")
+    if os.path.realpath(settings_dir) == os.path.realpath(claude_dir):
+        ours += ["Bash(~/.claude/bin/%s:*)" % n for n in names]
+    return ours
+
+
+def merge_allow(settings, rules, previous, settings_file):
+    """Union the viewer allow rules into permissions.allow; drop only ones we added and no
+    longer ship. Returns whether permissions.allow changed.
+
+    The hook returns no decision for a call that already goes through the viewer, so without
+    an allow rule every such call prompts. A rule is withdrawn only if it is in the inventory
+    AND is Bash-shaped: a user's own allow rule is never touched.
+    """
+    perms = settings.setdefault("permissions", {})
+    allow = perms.setdefault("allow", [])
+    ours = owned_allow(rules, settings_file)
+
+    before = list(allow)
+    stale = [r for r in previous if r not in ours and r.startswith("Bash(")]
+    allow[:] = [r for r in allow if r not in stale]
+    for rule in ours:
+        if rule not in allow:
+            allow.append(rule)
+    return allow != before
 
 
 def main(argv):
@@ -123,19 +170,19 @@ def main(argv):
 
     hook_changed = merge_hook(settings, args.guard)
     deny_changed, dupes = merge_deny(settings, rules, previous)
+    allow_changed = merge_allow(settings, rules, previous, args.file)
 
     for d in dupes:
         print("  ! duplicate deny rule not managed here, left in place: %s" % d)
 
-    if not (hook_changed or deny_changed):
+    if not (hook_changed or deny_changed or allow_changed):
         print("  = settings up to date")
         return 0
     if args.dry_run:
         print("  ~ would update %s" % args.file)
         return 0
 
-    owned = ["Read(%s)" % p for p in rules.get("read", [])]
-    owned += ["Edit(%s)" % p for p in rules.get("edit", [])]
+    owned = owned_deny(rules) + owned_allow(rules, args.file)
     os.makedirs(os.path.dirname(os.path.abspath(args.file)) or ".", exist_ok=True)
     with open(args.file, "w", encoding="utf-8") as fh:
         json.dump(settings, fh, indent=2)
@@ -143,7 +190,7 @@ def main(argv):
     with open(inventory_path, "w", encoding="utf-8") as fh:
         json.dump(owned, fh, indent=2)
         fh.write("\n")
-    print("  + %s (hook%s deny rules)" % (args.file, " and" if hook_changed else ","))
+    print("  + %s (hook, deny and allow rules)" % args.file)
     return 0
 
 
@@ -318,6 +365,151 @@ def _selftest():
             "inventory written beside it",
             os.path.isfile(os.path.join(d, ".secret-guard-rules.json")),
         )
+
+    # Allow rules for the viewers. The hook returns no decision for a call that already goes
+    # through the viewer, so without an allow rule every such call prompts.
+    arules = {"read": ["**/.env"], "edit": [], "allow": ["redact-view", "secret-scan"]}
+    with tempfile.TemporaryDirectory() as d:
+        home = os.path.abspath(os.path.join(d, "home"))
+        elsewhere = os.path.abspath(os.path.join(d, "elsewhere"))
+        os.makedirs(home)
+        os.makedirs(elsewhere)
+        saved_home = os.environ.get("HOME")
+        os.environ["HOME"] = home
+        try:
+            # (a) absolute rules are added, (b) a user's own allow rule survives, and
+            # (d) the tilde form is not written for a settings file outside ~/.claude.
+            f_other = os.path.join(elsewhere, "settings.json")
+            s_other = {"permissions": {"allow": ["Bash(ls:*)"]}}
+            ch = merge_allow(s_other, arules, [], f_other)
+            allow = s_other["permissions"]["allow"]
+            rv = "Bash(%s/bin/redact-view:*)" % elsewhere
+            ss = "Bash(%s/bin/secret-scan:*)" % elsewhere
+            check("allow merge reports a change", ch is True)
+            check("absolute allow rules are added", rv in allow and ss in allow)
+            check("user's own allow rule survives", "Bash(ls:*)" in allow)
+            check(
+                "no tilde rule outside ~/.claude",
+                not any(r.startswith("Bash(~/") for r in allow),
+            )
+            check(
+                "no bare-name rule is written",
+                "Bash(redact-view:*)" not in allow
+                and "Bash(secret-scan:*)" not in allow,
+            )
+            check(
+                "second allow run is a no-op",
+                merge_allow(s_other, arules, [rv, ss], f_other) is False,
+            )
+
+            # (d) the tilde form is written when the settings file lives in ~/.claude.
+            claude_dir = os.path.join(home, ".claude")
+            os.makedirs(claude_dir)
+            f_home = os.path.join(claude_dir, "settings.json")
+            s_home = {}
+            merge_allow(s_home, arules, [], f_home)
+            hallow = s_home["permissions"]["allow"]
+            check(
+                "tilde allow rules are written in ~/.claude",
+                "Bash(~/.claude/bin/redact-view:*)" in hallow
+                and "Bash(~/.claude/bin/secret-scan:*)" in hallow,
+            )
+            check(
+                "absolute allow rules are written in ~/.claude too",
+                "Bash(%s/bin/redact-view:*)" % claude_dir in hallow,
+            )
+
+            # (c) a stale owned allow rule is withdrawn; a user's own Bash rule is not.
+            stale = "Bash(%s/bin/old-viewer:*)" % elsewhere
+            s_stale = {"permissions": {"allow": [stale, "Bash(mine:*)"]}}
+            merge_allow(s_stale, arules, [stale], f_other)
+            check(
+                "withdraws an allow rule we previously owned",
+                stale not in s_stale["permissions"]["allow"],
+            )
+            check(
+                "keeps an allow rule we never owned",
+                "Bash(mine:*)" in s_stale["permissions"]["allow"],
+            )
+            s_keep = {"permissions": {"allow": ["Bash(mine:*)"]}}
+            merge_allow(s_keep, arules, ["Read(**/legacy)"], f_other)
+            check(
+                "an inventory deny rule never touches allow",
+                "Bash(mine:*)" in s_keep["permissions"]["allow"],
+            )
+
+            # An allow rule in the inventory never reaches deny.
+            allow_rule = "Bash(/old/bin/redact-view:*)"
+            s_cross = {"permissions": {"deny": [allow_rule, "Read(**/legacy)"]}}
+            merge_deny(s_cross, rules, [allow_rule, "Read(**/legacy)"])
+            check(
+                "an inventory allow rule never removes from deny",
+                allow_rule in s_cross["permissions"]["deny"]
+                and "Read(**/legacy)" not in s_cross["permissions"]["deny"],
+            )
+
+            # (e) an old inventory holding only deny rules still works and loses nothing,
+            # and the new inventory is one flat list of deny plus allow rules.
+            rf = os.path.join(elsewhere, "rules.json")
+            inv_path = os.path.join(elsewhere, ".secret-guard-rules.json")
+            with open(rf, "w", encoding="utf-8") as fh:
+                json.dump(arules, fh)
+            with open(inv_path, "w", encoding="utf-8") as fh:
+                json.dump(["Read(**/.env)", "Read(**/legacy)"], fh)
+            with open(f_other, "w", encoding="utf-8") as fh:
+                json.dump(
+                    {
+                        "permissions": {
+                            "deny": [
+                                "Read(**/.env)",
+                                "Read(**/legacy)",
+                                "Read(**/theirs)",
+                            ],
+                            "allow": ["Bash(ls:*)"],
+                        }
+                    },
+                    fh,
+                )
+            argv = [
+                "--file",
+                f_other,
+                "--rules",
+                rf,
+                "--guard",
+                "/x/secret-file-guard.py",
+            ]
+            rc = main(argv)
+            got = _load(f_other, {})
+            inv = _load(inv_path, [])
+            check("old deny-only inventory still merges", rc == 0)
+            check(
+                "old inventory loses no deny rule we still ship or never owned",
+                "Read(**/.env)" in got["permissions"]["deny"]
+                and "Read(**/theirs)" in got["permissions"]["deny"]
+                and "Read(**/legacy)" not in got["permissions"]["deny"],
+            )
+            check(
+                "old inventory keeps the user's allow rule and adds ours",
+                "Bash(ls:*)" in got["permissions"]["allow"]
+                and rv in got["permissions"]["allow"],
+            )
+            check(
+                "inventory is one flat list of deny and allow rules",
+                "Read(**/.env)" in inv
+                and rv in inv
+                and ss in inv
+                and "Bash(ls:*)" not in inv,
+            )
+            check(
+                "a repeat run on the new inventory changes nothing",
+                merge_allow(got, arules, inv, f_other) is False
+                and merge_deny(got, arules, inv)[0] is False,
+            )
+        finally:
+            if saved_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = saved_home
 
     if fails:
         print("merge-settings selftest FAILED (%d)" % len(fails))

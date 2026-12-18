@@ -21,8 +21,15 @@
     "no twin.",
     "",
     "read: redaction would be meaningful but the tool cannot be intercepted, so deny.",
-    "edit: raw key material and credential stores, where an edit is a rewrite of a secret."
+    "edit: raw key material and credential stores, where an edit is a rewrite of a secret.",
+    "",
+    "allow: this file also lists the viewer binaries the installer allows, by full path under the",
+    "settings directory's bin/ (the home layer also adds the ~/.claude/bin form). The hook",
+    "returns no decision for a call that already goes through the viewer, so without an allow",
+    "rule every such call shows a permission prompt. The viewers print only redacted output or",
+    "rule names, so every argument is safe. The hook still runs first, and its deny still wins."
   ],
+  "allow": ["redact-view", "secret-scan"],
   "read": [
     "**/.env",
     "//**/.env",
