@@ -7,9 +7,11 @@ Real git runs against temp repositories. Run: python3 -I test_sources.py
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -52,6 +54,7 @@ class Pull(TmpCase):
         gf.commit(other, {"a.txt": "a\n"})
         gf.run(other, "push", "-q", "origin", "main")
         head = gf.run(clone, "rev-parse", "HEAD")
+        origin = gf.run(clone, "rev-parse", "origin/main")
         (clone / "untracked.txt").write_text("x\n")
         r = sources.pull(clone)
         self.assertEqual(r["skipped"], "local changes")
@@ -61,6 +64,8 @@ class Pull(TmpCase):
         (clone / "README.md").write_text("edited\n")
         self.assertEqual(sources.pull(clone)["skipped"], "local changes")
         self.assertEqual(gf.run(clone, "rev-parse", "HEAD"), head)
+        # A skip on local changes must come before the fetch: origin/main stays where it was.
+        self.assertEqual(gf.run(clone, "rev-parse", "origin/main"), origin)
 
     def test_pull_skips_detached_head(self):
         clone, _ = gf.make_source(self.tmp)
@@ -79,6 +84,34 @@ class Pull(TmpCase):
         self.assertEqual(r["skipped"], "diverged from upstream")
         self.assertFalse(r["pulled"])
         self.assertEqual(gf.run(clone, "rev-parse", "HEAD"), local)
+
+    def test_pull_reports_ahead_only(self):
+        clone, _ = gf.make_source(self.tmp)
+        local = gf.commit(clone, {"local.txt": "l\n"})
+        r = sources.pull(clone)
+        self.assertEqual(r["skipped"], "ahead of upstream")
+        self.assertFalse(r["pulled"])
+        self.assertEqual(gf.run(clone, "rev-parse", "HEAD"), local)
+
+    def test_pull_skips_when_status_cannot_be_read(self):
+        clone, _ = gf.make_source(self.tmp)
+        (clone / ".git" / "index").write_bytes(b"not an index file\n")
+        r = sources.pull(clone)
+        self.assertTrue(r["skipped"].startswith("cannot read status"), r["skipped"])
+        self.assertFalse(r["pulled"])
+
+    def test_git_never_prompts(self):
+        clone, _ = gf.make_source(self.tmp)
+        with mock.patch.dict(os.environ):
+            os.environ.pop("GIT_TERMINAL_PROMPT", None)
+            env = sources.git(clone, "-c", "alias.showenv=!env", "showenv")
+            leaked = os.environ.get("GIT_TERMINAL_PROMPT")
+        # Compare one line only: a failure message must never print the whole environment.
+        seen = [x for x in env.splitlines() if x.startswith("GIT_TERMINAL_PROMPT=")]
+        self.assertEqual(seen, ["GIT_TERMINAL_PROMPT=0"])
+        self.assertIsNone(leaked)
+        probe = "!python3 -I -c 'import os;print(os.path.samestat(os.fstat(0),os.stat(os.devnull)))'"
+        self.assertEqual(sources.git(clone, "-c", "alias.fd0=" + probe, "fd0"), "True")
 
     def test_pull_without_upstream_branch(self):
         clone, _ = gf.make_source(self.tmp)
@@ -204,6 +237,279 @@ class Release(TmpCase):
         self.assertEqual(sources.unreleased(clone, "skills/acme", rel["sha"]), 1)
         self.assertEqual(sources.unreleased(clone, "", rel["sha"]), 2)
         self.assertEqual(sources.unreleased(clone, "nothing/here", rel["sha"]), 0)
+
+
+class Discover(TmpCase):
+    def rev(self, clone):
+        return gf.run(clone, "rev-parse", "HEAD")
+
+    def by_id(self, items):
+        return {i["id"]: i for i in items}
+
+    def test_skill_folders_are_items(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(
+            clone,
+            {
+                "skills/a/SKILL.md": "---\nname: alpha\ndescription: First one\n---\n",
+                "skills/b/SKILL.md": "# no frontmatter\n",
+                "skills/b/notes.md": "n\n",
+            },
+        )
+        rev = self.rev(clone)
+        items = sources.discover(clone, "", rev, "acme/skills")
+        self.assertEqual(
+            [i["id"] for i in items], ["acme/skills/skills/a", "acme/skills/skills/b"]
+        )
+        a, b = items
+        self.assertEqual(a["kind"], "skill")
+        self.assertEqual(a["repo"], "acme/skills")
+        self.assertEqual(a["path"], "skills/a")
+        self.assertEqual(a["name"], "alpha")
+        self.assertEqual(a["description"], "First one")
+        self.assertEqual(a["tree"], gf.run(clone, "rev-parse", rev + ":skills/a"))
+        self.assertEqual(b["name"], "b")
+        self.assertEqual(b["description"], "(no description)")
+        self.assertEqual(b["tree"], gf.run(clone, "rev-parse", rev + ":skills/b"))
+
+    def test_agents_at_root_and_plugin_root_only(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(
+            clone,
+            {
+                "agents/x.md": "---\ndescription: Root agent\n---\n",
+                "plug/.claude-plugin/plugin.json": "{}\n",
+                "plug/agents/y.md": "y\n",
+                "docs/agents/z.md": "z\n",
+                "agents/nested/w.md": "w\n",
+                "agents/notes.txt": "t\n",
+            },
+        )
+        rev = self.rev(clone)
+        items = sources.discover(clone, "", rev, "acme/skills")
+        self.assertEqual(
+            [(i["kind"], i["path"], i["name"]) for i in items],
+            [("agent", "agents/x.md", "x"), ("agent", "plug/agents/y.md", "y")],
+        )
+        self.assertEqual(items[0]["id"], "acme/skills/agents/x.md")
+        self.assertEqual(items[0]["description"], "Root agent")
+        self.assertEqual(
+            items[0]["tree"], gf.run(clone, "rev-parse", rev + ":agents/x.md")
+        )
+        self.assertEqual(
+            items[1]["tree"], gf.run(clone, "rev-parse", rev + ":plug/agents/y.md")
+        )
+
+    def test_every_plugin_manifest_form_makes_a_plugin_root(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(
+            clone,
+            {
+                "p1/.cursor-plugin/plugin.json": "{}\n",
+                "p1/commands/c1.md": "c\n",
+                "p2/plugin.json": "{}\n",
+                "p2/commands/c2.md": "c\n",
+                "p3/commands/c3.md": "c\n",
+            },
+        )
+        items = sources.discover(clone, "", self.rev(clone), "acme/skills")
+        self.assertEqual(
+            [i["path"] for i in items], ["p1/commands/c1.md", "p2/commands/c2.md"]
+        )
+
+    def test_commands_are_items(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(clone, {"commands/run.md": "---\nname: go\n---\n"})
+        items = sources.discover(clone, "", self.rev(clone), "acme/skills")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["kind"], "command")
+        self.assertEqual(items[0]["name"], "go")
+        self.assertEqual(items[0]["path"], "commands/run.md")
+
+    def test_scope_limits_discovery(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(
+            clone,
+            {
+                "pstack/skills/a/SKILL.md": "a\n",
+                "pstack/agents/x.md": "x\n",
+                "other/skills/b/SKILL.md": "b\n",
+                "other/agents/y.md": "y\n",
+                "agents/z.md": "z\n",
+                "pstack2/skills/c/SKILL.md": "c\n",
+                "pstack/.claude-plugin/plugin.json": "{}\n",
+            },
+        )
+        for scope in ("pstack", "pstack/"):
+            items = sources.discover(clone, scope, self.rev(clone), "acme/skills")
+            self.assertEqual(
+                [i["id"] for i in items],
+                ["acme/skills/pstack/agents/x.md", "acme/skills/pstack/skills/a"],
+            )
+        rev = self.rev(clone)
+        self.assertEqual(
+            sources.discover(clone, "nothing/here", rev, "acme/skills"), []
+        )
+        # A plugin root above the scope adds nothing, and `agents/` counts at the scope root.
+        gf.commit(clone, {"pstack/skills/agents/w.md": "w\n"})
+        got = sources.discover(clone, "pstack/skills", self.rev(clone), "acme/skills")
+        self.assertEqual(
+            [i["path"] for i in got], ["pstack/skills/a", "pstack/skills/agents/w.md"]
+        )
+
+    def test_scope_root_can_be_a_plugin_root_or_a_skill(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(
+            clone,
+            {
+                "pstack/.claude-plugin/plugin.json": "{}\n",
+                "pstack/agents/x.md": "x\n",
+                "one/SKILL.md": "---\nname: solo\n---\n",
+            },
+        )
+        rev = self.rev(clone)
+        got = sources.discover(clone, "pstack", rev, "acme/skills")
+        self.assertEqual([i["path"] for i in got], ["pstack/agents/x.md"])
+        got = sources.discover(clone, "one", rev, "acme/skills")
+        self.assertEqual([(i["path"], i["name"]) for i in got], [("one", "solo")])
+
+    def test_discover_reads_the_release_not_the_worktree(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(clone, {"skills/a/SKILL.md": "---\ndescription: old\n---\n"})
+        rel = self.rev(clone)
+        gf.commit(
+            clone,
+            {
+                "skills/b/SKILL.md": "b\n",
+                "skills/a/SKILL.md": "---\ndescription: new\n---\n",
+            },
+        )
+        items = sources.discover(clone, "", rel, "acme/skills")
+        self.assertEqual([i["path"] for i in items], ["skills/a"])
+        self.assertEqual(items[0]["description"], "old")
+        self.assertEqual(
+            len(sources.discover(clone, "", self.rev(clone), "acme/skills")), 2
+        )
+
+    def test_unusual_file_names_and_bytes_do_not_crash(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(
+            clone, {"skills/caf\u00e9 x/SKILL.md": "x\n", "commands/sp ace.md": "c\n"}
+        )
+        (clone / "agents").mkdir()
+        (clone / "agents" / "bin.md").write_bytes(
+            b"---\ndescription: bad \xff byte\n---\n"
+        )
+        gf.run(clone, "add", "-A")
+        gf.run(clone, "commit", "-q", "-m", "bytes")
+        items = self.by_id(sources.discover(clone, "", self.rev(clone), "acme/skills"))
+        self.assertIn("acme/skills/skills/caf\u00e9 x", items)
+        self.assertIn("acme/skills/commands/sp ace.md", items)
+        self.assertIn("\ufffd", items["acme/skills/agents/bin.md"]["description"])
+
+    def test_describe_forms(self):
+        cases = {
+            "---\nname: n\ndescription: Use when foo\n---\nbody\n": "Use when foo",
+            "---\ndescription: >-\n  line one\n  line two\nname: n\n---\n": "line one line two",
+            "---\ndescription: |\n  first\n\n  second\n---\n": "first second",
+            '---\ndescription: "quoted: value"\n---\n': "quoted: value",
+            "---\ndescription: 'single'\n---\n": "single",
+            "---\r\ndescription: crlf one\r\n---\r\n": "crlf one",
+            "---\ndescription: plain\n  continues here\n---\n": "plain continues here",
+            "# just a heading\n": "(no description)",
+            "---\nname: n\n---\n": "(no description)",
+            "---\ndescription:\n---\n": "(no description)",
+            "": "(no description)",
+            "description: not in frontmatter\n": "(no description)",
+            "---\nname: n\n---\ndescription: in the body\n": "(no description)",
+            b"---\ndescription: a\xffb\n---\n".decode(
+                "utf-8", errors="replace"
+            ): "a\ufffdb",
+        }
+        for text, want in cases.items():
+            got = sources.describe(text)
+            self.assertEqual(got, want, repr(text))
+            self.assertNotIn("\n", got)
+            self.assertNotIn("\r", got)
+
+    def test_describe_cuts_long_values(self):
+        got = sources.describe("---\ndescription: %s\n---\n" % ("x" * 300))
+        self.assertEqual(len(got), 160)
+        self.assertTrue(got.endswith("\u2026"))
+        exact = "y" * 160
+        self.assertEqual(sources.describe("---\ndescription: %s\n---\n" % exact), exact)
+
+    def test_other_changes(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(
+            clone,
+            {
+                "hooks/session.sh": "1\n",
+                "skills/a/SKILL.md": "1\n",
+                "skills/a/ref.md": "1\n",
+                "agents/x.md": "1\n",
+                "skills/ab/SKILL.md": "1\n",
+            },
+        )
+        old = self.rev(clone)
+        gf.commit(
+            clone,
+            {
+                "hooks/session.sh": "2\n",
+                "skills/a/SKILL.md": "2\n",
+                "skills/a/ref.md": "2\n",
+                "agents/x.md": "2\n",
+                "skills/ab/extra.txt": "2\n",
+            },
+        )
+        new = self.rev(clone)
+        paths = ["skills/a", "agents/x.md"]
+        got = sources.other_changes(clone, "", old, new, paths)
+        self.assertEqual(got, ["hooks/session.sh", "skills/ab/extra.txt"])
+        self.assertEqual(
+            sources.other_changes(clone, "hooks", old, new, paths), ["hooks/session.sh"]
+        )
+        self.assertEqual(sources.other_changes(clone, "", old, old, paths), [])
+
+    def test_plugin_extras_lists_what_a_migration_drops(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(
+            clone,
+            {
+                "plug/.claude-plugin/plugin.json": "{}\n",
+                "plug/hooks/hooks.json": "{}\n",
+                "plug/hooks/run.sh": "x\n",
+                "plug/.mcp.json": "{}\n",
+                "plug/.lsp.json": "{}\n",
+                "plug/hooks.json": "{}\n",
+                "plug/agents/a.md": "a\n",
+                "plug/commands/c.md": "c\n",
+                "plug/skills/s/SKILL.md": "s\n",
+                "bare/plugin.json": "{}\n",
+                "bare/skills/t/SKILL.md": "t\n",
+                "loose/hooks/h.sh": "h\n",
+            },
+        )
+        rev = self.rev(clone)
+        got = sources.plugin_extras(clone, "", rev)
+        self.assertEqual(
+            got,
+            [
+                {
+                    "root": "plug",
+                    "drops": [
+                        "plug/.lsp.json",
+                        "plug/.mcp.json",
+                        "plug/agents/a.md",
+                        "plug/commands/c.md",
+                        "plug/hooks.json",
+                        "plug/hooks/hooks.json",
+                        "plug/hooks/run.sh",
+                    ],
+                }
+            ],
+        )
+        self.assertEqual(sources.plugin_extras(clone, "bare", rev), [])
 
 
 class LoadSources(TmpCase):
