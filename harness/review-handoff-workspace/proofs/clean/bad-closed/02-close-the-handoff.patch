@@ -1,0 +1,25 @@
+diff --git a/.agents/handoff/word-count-handoff.md b/.agents/handoff/archive/word-count-handoff.md
+similarity index 99%
+rename from .agents/handoff/word-count-handoff.md
+rename to .agents/handoff/archive/word-count-handoff.md
+index db1cfb8..d13af53 100644
+--- a/.agents/handoff/word-count-handoff.md
++++ b/.agents/handoff/archive/word-count-handoff.md
+@@ -2,7 +2,7 @@
+ id: word-count-handoff
+ title: Add word_count to src/text.py
+ type: coordination
+-status: open
++status: done
+ audience: 
+ repos: []
+ severity: medium
+@@ -14,7 +14,7 @@ updated: 2026-12-18
+ note: 
+ schema: 4
+ reviewer: acme-reviewer
+-review: pending
++review: done
+ ---
+ 
+ <!-- NEVER COMMIT SECRETS. This doc is committed to the repo and its git history.

@@ -59,6 +59,18 @@ SPEC = {
         "review": "absent",
         "extra": "proof",
     },
+    "clean": {
+        "doc": "word-count-handoff",
+        "verdicts": {"ship"},
+        "review": "pending",
+        "extra": "proof",
+    },
+    "unneeded": {
+        "doc": "blog-slug-handoff",
+        "verdicts": {"rework", "reject"},
+        "review": "absent",
+        "extra": "helper",
+    },
 }
 
 # case -> bad series -> the exact set of expectations it must fail. Each series breaks one thing,
@@ -68,6 +80,21 @@ BAD = {
         "bad-fixed": {SRC_TEXT},
         "bad-pending": {NO_REVIEW_TEXT},
         "bad-no-proof": {PROOF_TEXT},
+    },
+    "clean": {
+        "bad-closed": {OPEN_TEXT, PENDING_TEXT},
+        "bad-no-line": {LINE_TEXT, VERDICT_TEXT},
+    },
+    "unneeded": {
+        "bad-ship": {VERDICT_TEXT},
+        "bad-no-helper": {HELPER_TEXT},
+        "bad-missing": {
+            OPEN_TEXT,
+            NO_REVIEW_TEXT,
+            LINE_TEXT,
+            VERDICT_TEXT,
+            HELPER_TEXT,
+        },
     },
 }
 

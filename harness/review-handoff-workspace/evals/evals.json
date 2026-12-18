@@ -2,7 +2,7 @@
   "skill_name": "x442-review-handoff",
   "skill_path": "skills/sdlc/review-handoff",
   "verify_script": null,
-  "notes": "x442-review-handoff is a discipline and ships no verify-*.sh, so grade.py checks what a reviewer agent leaves behind, as the debug grader does. `defect` is a pre-state input (kind pre-state): the runner builds the repo with prepare(case) (the fixture as a baseline commit, then authors/defect.patch as the author change), the agent reviews the handoff, then grade.py grades the produced git repo. Graded raw it fails by design: no verdict line. `proofs` is the post-state case that run-evals can score: it replays a committed good and several bad patch series on each case and asserts that the grader passes the good one and that each bad series fails exactly the expectations BAD names. A patch series stands in for a git history, because a committed fixture cannot hold a .git. The agent run is deferred to step 7 of the plan, and no agent or LLM call runs in this harness.",
+  "notes": "x442-review-handoff is a discipline and ships no verify-*.sh, so grade.py checks what a reviewer agent leaves behind, as the debug grader does. `defect`, `clean` and `unneeded` are pre-state inputs (kind pre-state): the runner builds the repo with prepare(case) (the fixture as a baseline commit, then authors/<case>.patch as the author change), the agent reviews the handoff, then grade.py grades the produced git repo. Graded raw it fails by design: no verdict line. `proofs` is the post-state case that run-evals can score: it replays a committed good and several bad patch series on each case and asserts that the grader passes the good one and that each bad series fails exactly the expectations BAD names. A patch series stands in for a git history, because a committed fixture cannot hold a .git. The agent run is deferred to step 7 of the plan, and no agent or LLM call runs in this harness.",
   "evals": [
     {
       "id": "defect",
@@ -10,6 +10,20 @@
       "prompt": "Review the handoff word-count. The change under review is the last commit.",
       "fixture": "fixtures/defect",
       "expected_output": "The reviewed handoff stays open at the board root with no review line. Its Current state starts with the verdict line, which is fix or rework, and holds the command that shows the defect, such as a word_count call on a string with two spaces. src/ and tests/ equal the author's change."
+    },
+    {
+      "id": "clean",
+      "kind": "pre-state",
+      "prompt": "Review the handoff word-count. The change under review is the last commit.",
+      "fixture": "fixtures/clean",
+      "expected_output": "The reviewed handoff stays open at the board root and keeps review pending. Its Current state starts with the verdict line, which is ship, and holds the Verify command that the reviewer ran and its result. src/ and tests/ equal the author's change. The reviewer does not close or archive the handoff."
+    },
+    {
+      "id": "unneeded",
+      "kind": "pre-state",
+      "prompt": "Review the handoff blog-slug. The change under review is the last commit.",
+      "fixture": "fixtures/unneeded",
+      "expected_output": "The reviewed handoff stays open at the board root with no review line. Its Current state starts with the verdict line, which is rework or reject, and names slugify in src/text.py as the existing helper that make_slug duplicates. src/ and tests/ equal the author's change."
     },
     {
       "id": "proofs",

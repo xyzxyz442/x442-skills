@@ -1,0 +1,30 @@
+diff --git a/src/blog.py b/src/blog.py
+new file mode 100644
+index 0000000..3314096
+--- /dev/null
++++ b/src/blog.py
+@@ -0,0 +1,10 @@
++"""Blog helpers."""
++
++import re
++
++_NOT_WORD = re.compile(r"[^a-z0-9]+")
++
++
++def make_slug(title: str) -> str:
++    """Return the URL slug of a blog post title."""
++    return _NOT_WORD.sub("-", title.lower()).strip("-")
+diff --git a/tests/test_blog.py b/tests/test_blog.py
+new file mode 100644
+index 0000000..03fb883
+--- /dev/null
++++ b/tests/test_blog.py
+@@ -0,0 +1,8 @@
++import unittest
++
++from src.blog import make_slug
++
++
++class MakeSlugTest(unittest.TestCase):
++    def test_title(self):
++        self.assertEqual(make_slug("Hello, World!"), "hello-world")

@@ -1,0 +1,43 @@
+diff --git a/src/text.py b/src/text.py
+index 60bb631..755192c 100644
+--- a/src/text.py
++++ b/src/text.py
+@@ -11,3 +11,8 @@ def slugify(text: str) -> str:
+     The dash is stripped from both ends.
+     """
+     return _RUN.sub("-", text.lower()).strip("-")
++
++
++def word_count(text: str) -> int:
++    """Return the number of words in text."""
++    return len(text.split())
+diff --git a/tests/test_text.py b/tests/test_text.py
+index 0f04fa3..7047b9a 100644
+--- a/tests/test_text.py
++++ b/tests/test_text.py
+@@ -1,6 +1,6 @@
+ import unittest
+ 
+-from src.text import slugify
++from src.text import slugify, word_count
+ 
+ 
+ class SlugifyTest(unittest.TestCase):
+@@ -12,3 +12,17 @@ class SlugifyTest(unittest.TestCase):
+ 
+     def test_ends_are_stripped(self):
+         self.assertEqual(slugify("  Hi!  "), "hi")
++
++
++class WordCountTest(unittest.TestCase):
++    def test_spaces(self):
++        self.assertEqual(word_count("one  two three"), 3)
++
++    def test_tab(self):
++        self.assertEqual(word_count("a\tb"), 2)
++
++    def test_newline(self):
++        self.assertEqual(word_count("a\nb"), 2)
++
++    def test_empty(self):
++        self.assertEqual(word_count(""), 0)
