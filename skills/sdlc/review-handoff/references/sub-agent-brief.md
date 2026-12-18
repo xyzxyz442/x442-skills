@@ -94,3 +94,9 @@ the smallest change. List what you checked and cleared. End with one verdict and
 reason. The verdict is `ship`, `fix`, `rework` or `reject`.
 
 Do not fix anything. Your report is the only output.
+
+## Sources
+
+Source: commit `61703f8f71d668e40369940cc95e0d758d02e67b` of mattpocock/skills, the `code-review` skill, MIT. The licence is in `LICENSE-mattpocock-skills.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `522986dabe61efd8bee711a6ffe30df679cf6195` of obra/superpowers, the `requesting-code-review` skill and its `code-reviewer.md` brief, MIT. The licence is in `LICENSE-superpowers.txt` in this folder. The wording is restated in x442's own words.

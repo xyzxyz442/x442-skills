@@ -34,3 +34,7 @@ Each line gives what the smell is, then how to fix it. Match each smell against 
   target directly.
 - **Refused Bequest** — a subclass that ignores or overrides most of what it inherits. Drop the
   inheritance and use composition.
+
+## Sources
+
+Source: commit `61703f8f71d668e40369940cc95e0d758d02e67b` of mattpocock/skills, the `code-review` skill, MIT. The licence is in `LICENSE-mattpocock-skills.txt` in this folder. The wording is restated in x442's own words.

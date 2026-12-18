@@ -207,3 +207,13 @@ the call count first, and wait for a yes. Each reviewer gets the brief in
 (step 8), and merge findings that share a cause.
 
 ## Sources
+
+Source: commit `61703f8f71d668e40369940cc95e0d758d02e67b` of mattpocock/skills, the `code-review` skill, MIT. The licence is in `LICENSE-mattpocock-skills.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `522986dabe61efd8bee711a6ffe30df679cf6195` of obra/superpowers, the `requesting-code-review` skill, MIT. The licence is in `LICENSE-superpowers.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `6ddd43568b1b1629fa4a51a7e834324e8fae88eb` of cursor/plugins, the pstack `interrogate` skill, MIT. The licence is in `LICENSE-pstack.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `6ddd43568b1b1629fa4a51a7e834324e8fae88eb` of cursor/plugins, the pstack `blast-radius` skill, MIT. The licence is in `LICENSE-pstack.txt` in this folder. The wording is restated in x442's own words.
+
+Source: commit `a1fc303b274ed06c32d405ba5a6db00ded6e5663` of thananon/9arm-skills, the `scrutinize` skill. Ideas only. That repo has no licence, so no text is copied.
