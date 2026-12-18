@@ -320,5 +320,267 @@ class Seed(TmpCase):
         self.assertEqual(data["items"]["acme/skills/skills/a"]["decision"], "watch")
 
 
+def seen_with(*entries: tuple) -> dict:
+    """A baseline holding (id, tree) pairs; the repo and path come from the id."""
+    items = {}
+    for item_id, tree in entries:
+        repo = "/".join(item_id.split("/")[:2])
+        path = item_id[len(repo) + 1 :]
+        items[item_id] = {
+            "repo": repo,
+            "path": path,
+            "kind": "skill",
+            "tree": tree,
+            "release": RELEASE,
+            "decision": "install",
+            "reason": "kept",
+            "date": "2026-12-18",
+        }
+    return {"schema": 1, "sources": {}, "items": items}
+
+
+def with_tree(it: dict, tree: str) -> dict:
+    return dict(it, tree=tree)
+
+
+T1, T2, T3 = "1" * 40, "2" * 40, "3" * 40
+READ = {"acme/skills"}
+
+
+class Classify(unittest.TestCase):
+    def test_new_changed_and_unchanged(self):
+        data = seen_with(
+            ("acme/skills/skills/same", T1), ("acme/skills/skills/edit", T1)
+        )
+        items = [
+            with_tree(item("skills/same"), T1),
+            with_tree(item("skills/edit"), T2),
+            with_tree(item("skills/fresh"), T3),
+        ]
+        got = seen.classify(items, data, READ)
+        self.assertEqual(
+            got,
+            {
+                "new": ["acme/skills/skills/fresh"],
+                "changed": ["acme/skills/skills/edit"],
+                "moved": [],
+                "removed": [],
+            },
+        )
+
+    def test_moved_pairs_one_to_one(self):
+        data = seen_with(("acme/skills/old/a", T1), ("acme/skills/skills/keep", T2))
+        items = [
+            with_tree(item("new/a"), T1),
+            with_tree(item("skills/keep"), T2),
+        ]
+        got = seen.classify(items, data, READ)
+        self.assertEqual(
+            got,
+            {
+                "new": [],
+                "changed": [],
+                "moved": [{"id": "acme/skills/new/a", "from": "acme/skills/old/a"}],
+                "removed": [],
+            },
+        )
+
+    def test_moved_ambiguous_is_new_and_removed(self):
+        two_removed = seen_with(("acme/skills/old/a", T1), ("acme/skills/old/b", T1))
+        got = seen.classify([with_tree(item("new/a"), T1)], two_removed, READ)
+        self.assertEqual(got["moved"], [])
+        self.assertEqual(got["new"], ["acme/skills/new/a"])
+        self.assertEqual(got["removed"], ["acme/skills/old/a", "acme/skills/old/b"])
+        two_new = seen_with(("acme/skills/old/a", T1))
+        got = seen.classify(
+            [with_tree(item("new/a"), T1), with_tree(item("new/b"), T1)],
+            two_new,
+            READ,
+        )
+        self.assertEqual(got["moved"], [])
+        self.assertEqual(got["new"], ["acme/skills/new/a", "acme/skills/new/b"])
+        self.assertEqual(got["removed"], ["acme/skills/old/a"])
+
+    def test_unread_repo_is_never_removed(self):
+        data = seen_with(("acme/other/skills/a", T1))
+        got = seen.classify([], data, READ)
+        self.assertEqual(got, {"new": [], "changed": [], "moved": [], "removed": []})
+
+    def test_read_repos_compare_case_insensitively(self):
+        data = seen_with(("acme/skills/skills/gone", T1))
+        got = seen.classify([], data, {"ACME/Skills"})
+        self.assertEqual(got["removed"], ["acme/skills/skills/gone"])
+
+    def test_root_skill_has_id_equal_to_repo(self):
+        root = dict(item(""), id="acme/skills", path="")
+        data = seen_with(("acme/skills", T1))
+        got = seen.classify([with_tree(root, T2)], data, READ)
+        self.assertEqual(got["changed"], ["acme/skills"])
+
+    def test_apply_run_drops_seen_only_and_keeps_installed(self):
+        data = seen_with(
+            ("acme/skills/old/a", T1),
+            ("acme/skills/skills/gone", T2),
+            ("acme/skills/skills/mine", T3),
+        )
+        data["items"]["acme/skills/old/a"]["decision"] = "skip"
+        data["sources"] = {"acme/other": {"release": "old"}}
+        groups = {
+            "new": [],
+            "changed": [],
+            "moved": [{"id": "acme/skills/new/a", "from": "acme/skills/old/a"}],
+            "removed": ["acme/skills/skills/gone", "acme/skills/skills/mine"],
+        }
+        meta = {"acme/skills": {"release": RELEASE}}
+        seen.apply_run(data, groups, {"acme/skills/skills/mine"}, meta, TODAY)
+        self.assertEqual(
+            sorted(data["items"]), ["acme/skills/new/a", "acme/skills/skills/mine"]
+        )
+        moved = data["items"]["acme/skills/new/a"]
+        self.assertEqual(moved["decision"], "skip")
+        self.assertEqual((moved["repo"], moved["path"]), ("acme/skills", "new/a"))
+        self.assertEqual(
+            data["sources"],
+            {"acme/other": {"release": "old"}, "acme/skills": {"release": RELEASE}},
+        )
+
+
+class Labels(TmpCase):
+    def write_json(self, rel: str, obj: object) -> Path:
+        f = self.tmp / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(obj), encoding="utf-8")
+        return f
+
+    def make_home(self, source: dict, plugin_source: object) -> Path:
+        """A home with one plugin, `tool`, from marketplace `mkt`; returns the install path."""
+        home = self.tmp / "home"
+        mkt = self.tmp / "mkt-clone"
+        cache = self.tmp / "cache" / "tool"
+        cache.mkdir(parents=True, exist_ok=True)
+        self.write_json(
+            "home/.claude/plugins/installed_plugins.json",
+            {
+                "plugins": {
+                    "tool@mkt": [
+                        {"installPath": str(self.tmp / "stale"), "version": "0.1.0"},
+                        {"installPath": str(cache), "version": "1.0.0"},
+                    ]
+                }
+            },
+        )
+        self.write_json(
+            "home/.claude/plugins/known_marketplaces.json",
+            {"mkt": {"source": source, "installLocation": str(mkt)}},
+        )
+        self.write_json(
+            "mkt-clone/.claude-plugin/marketplace.json",
+            {"plugins": [{"name": "tool", "source": plugin_source}]},
+        )
+        self.home = home
+        return cache
+
+    def test_plugin_repo_from_marketplace_entry(self):
+        cache = self.make_home(
+            {"source": "github", "repo": "acme/market"},
+            {"source": "url", "url": "https://github.com/acme/plug.git"},
+        )
+        got = seen.plugins(self.home)
+        self.assertEqual(
+            got,
+            [{"name": "tool", "repo": "acme/plug", "path": str(cache), "root": ""}],
+        )
+
+    def test_plugin_github_source_and_relative_source(self):
+        cache = self.make_home(
+            {"source": "github", "repo": "acme/market"},
+            {"source": "github", "repo": "acme/other"},
+        )
+        self.assertEqual(seen.plugins(self.home)[0]["repo"], "acme/other")
+        self.make_home(
+            {"source": "git", "url": "https://example.com/acme/market.git"},
+            "./plugins/x",
+        )
+        got = seen.plugins(self.home)
+        self.assertEqual(
+            got,
+            [
+                {
+                    "name": "tool",
+                    "repo": "acme/market",
+                    "path": str(cache),
+                    "root": "plugins/x",
+                }
+            ],
+        )
+
+    def test_plugins_missing_or_unreadable_files_give_nothing(self):
+        self.assertEqual(seen.plugins(self.tmp / "nowhere"), [])
+        self.make_home({"source": "github", "repo": "acme/market"}, "./x")
+        (self.tmp / "mkt-clone/.claude-plugin/marketplace.json").write_text("{bad")
+        self.assertEqual(seen.plugins(self.home), [])
+        (self.tmp / "home/.claude/plugins/installed_plugins.json").write_text("[1]")
+        self.assertEqual(seen.plugins(self.home), [])
+
+    def test_labels_from_three_places(self):
+        cache = self.tmp / "cache" / "tool"
+        (cache / "skills" / "a").mkdir(parents=True)
+        (cache / "agents").mkdir()
+        (cache / "agents" / "x.md").write_text("x")
+        ledger = [
+            {"id": "p", "repo": "Acme/Skills", "path": "skills/a", "kind": "adapted"}
+        ]
+        lock = [
+            {
+                "id": "a",
+                "kind": "installed",
+                "repo": "ACME/skills",
+                "path": "skills/a",
+            },
+            {"id": "b", "kind": "installed", "repo": "acme/skills", "path": "skills/B"},
+        ]
+        plug = [
+            {"name": "tool", "repo": "Acme/Skills", "path": str(cache), "root": ""},
+        ]
+        a = item("skills/a")
+        self.assertEqual(
+            seen.labels(a, ledger, lock, plug),
+            ["installed (skills lock)", "installed (plugin tool)", "adapted"],
+        )
+        self.assertEqual(
+            seen.labels(item("agents/x.md", "agent"), [], [], plug),
+            ["installed (plugin tool)"],
+        )
+        self.assertEqual(seen.labels(item("agents/none.md", "agent"), [], [], plug), [])
+        self.assertEqual(seen.labels(item("skills/b"), ledger, lock, plug), [])
+        self.assertEqual(
+            seen.labels(item("skills/a", repo="acme/other"), ledger, lock, plug), []
+        )
+
+    def test_plugin_label_respects_the_plugin_root(self):
+        cache = self.tmp / "cache" / "tool"
+        (cache / "skills" / "a").mkdir(parents=True)
+        plug = [
+            {
+                "name": "tool",
+                "repo": "acme/skills",
+                "path": str(cache),
+                "root": "plugins/x",
+            }
+        ]
+        self.assertEqual(
+            seen.labels(item("plugins/x/skills/a"), [], [], plug),
+            ["installed (plugin tool)"],
+        )
+        self.assertEqual(seen.labels(item("skills/a"), [], [], plug), [])
+        self.assertEqual(seen.labels(item("plugins/xy/skills/a"), [], [], plug), [])
+
+    def test_lock_entry_for_a_root_skill(self):
+        root = dict(item(""), id="acme/skills", path="")
+        lock = [{"id": "r", "kind": "installed", "repo": "acme/skills", "path": ""}]
+        self.assertEqual(seen.labels(root, [], lock, []), ["installed (skills lock)"])
+        self.assertEqual(seen.labels(root, [], [{"repo": None, "path": ""}], []), [])
+
+
 if __name__ == "__main__":
     unittest.main()
