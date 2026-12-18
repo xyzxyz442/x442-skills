@@ -17,6 +17,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "testdata"))
+import gitfixture as gf  # noqa: E402  (sets the git environment first)
+import sources  # noqa: E402
 import upstream  # noqa: E402
 
 
@@ -137,9 +140,15 @@ class Lock(unittest.TestCase):
         self.assertEqual(got["acme-root"]["since"], "2026-09-01T00:00:00.000Z")
 
 
+RELEASES_X = "repos/acme/x/releases?per_page=30"
+RELEASES_Y = "repos/acme/y/releases?per_page=30"
+
+
 class Check(unittest.TestCase):
     def run_check(self, entries, answers, accepted=None):
-        gh = FakeGh(answers)
+        # A repo with no release answers `[]`, so the check reads HEAD for it.
+        base = {RELEASES_X: [], RELEASES_Y: []}
+        gh = FakeGh(dict(base, **answers))
         return upstream.check(entries, accepted or {}, gh=gh, jobs=4), gh
 
     def test_equal_trees_are_current(self):
@@ -380,6 +389,260 @@ class Check(unittest.TestCase):
             },
         )
         self.assertEqual(gh.calls.count("repos/acme/x/commits/c0"), 1)
+        self.assertEqual(gh.calls.count(RELEASES_X), 1)
+
+    def test_release_tag_replaces_head(self):
+        (r,), gh = self.run_check(
+            [installed(commit="c0")],
+            {
+                RELEASES_X: [{"tag_name": "v2", "draft": False, "prerelease": False}],
+                "repos/acme/x/git/trees/v2:skills/acme-a": tree("t2"),
+                "repos/acme/x/compare/v2...c0": (1, "", "HTTP 404"),
+                "repos/acme/x/commits/c0": commit("c0", "2026-10-01T00:00:00Z"),
+                "repos/acme/x/commits?path=skills/acme-a&sha=v2"
+                "&since=2026-10-01T00:00:00Z&per_page=100": [
+                    commit("c2", "2026-11-02T00:00:00Z", "second")
+                ],
+            },
+        )
+        self.assertEqual(r["state"], "changed")
+        self.assertEqual(r["head_tree"], "t2")
+        self.assertEqual(r["release"], {"kind": "tag", "name": "v2", "sha": None})
+        self.assertEqual([c["sha"] for c in r["commits"]], ["c2"])
+        self.assertEqual(r["url"], "https://github.com/acme/x/compare/c0...v2")
+        self.assertNotIn("repos/acme/x/git/trees/HEAD:skills/acme-a", gh.calls)
+
+    def test_untagged_repo_reads_head(self):
+        (r,), _ = self.run_check(
+            [installed()], {"repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t1")}
+        )
+        self.assertEqual(
+            r["release"], {"kind": "untagged", "name": "untagged", "sha": None}
+        )
+
+    def test_failed_releases_call_reads_head(self):
+        (r,), _ = self.run_check(
+            [installed()],
+            {
+                RELEASES_X: (1, "", "HTTP 403 rate limit"),
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t1"),
+            },
+        )
+        self.assertEqual(r["state"], "current")
+        self.assertEqual(r["release"]["kind"], "untagged")
+
+    def test_draft_and_prerelease_skipped(self):
+        (r,), _ = self.run_check(
+            [installed()],
+            {
+                RELEASES_X: [
+                    {"tag_name": "v4", "draft": True, "prerelease": False},
+                    {"tag_name": "v3-rc1", "draft": False, "prerelease": True},
+                    {"tag_name": "v2", "draft": False, "prerelease": False},
+                    {"tag_name": "v1", "draft": False, "prerelease": False},
+                ],
+                "repos/acme/x/git/trees/v2:skills/acme-a": tree("t1"),
+            },
+        )
+        self.assertEqual(r["state"], "current")
+        self.assertEqual(r["release"]["name"], "v2")
+
+    def test_installed_commit_ahead_of_release(self):
+        (r,), _ = self.run_check(
+            [installed(commit="c9")],
+            {
+                RELEASES_X: [{"tag_name": "v2", "draft": False, "prerelease": False}],
+                "repos/acme/x/git/trees/v2:skills/acme-a": tree("t2"),
+                "repos/acme/x/compare/v2...c9": {"status": "ahead"},
+            },
+        )
+        self.assertEqual(r["state"], "ahead")
+        self.assertEqual(r["head_tree"], "t2")
+        self.assertEqual(r["commits"], [])
+        self.assertIsNone(r["url"])
+
+    def test_commit_not_ahead_stays_changed(self):
+        (r,), _ = self.run_check(
+            [installed(commit="c0")],
+            {
+                RELEASES_X: [{"tag_name": "v2", "draft": False, "prerelease": False}],
+                "repos/acme/x/git/trees/v2:skills/acme-a": tree("t2"),
+                "repos/acme/x/compare/v2...c0": {"status": "behind"},
+                "repos/acme/x/commits/c0": commit("c0", "2026-10-01T00:00:00Z"),
+                "repos/acme/x/commits?path=skills/acme-a&sha=v2"
+                "&since=2026-10-01T00:00:00Z&per_page=100": [],
+            },
+        )
+        self.assertEqual(r["state"], "changed")
+
+    def test_adapted_path_gone(self):
+        (r,), _ = self.run_check(
+            [adapted()],
+            {
+                "repos/acme/y/git/trees/c0:skills/guide": tree("g1"),
+                "repos/acme/y": {"id": 1},
+            },
+        )
+        self.assertEqual(r["state"], "gone")
+        self.assertIn("skills/guide", r["reason"])
+
+    def test_adapted_repo_missing_is_unreachable_not_gone(self):
+        (r,), _ = self.run_check(
+            [adapted()], {"repos/acme/y/git/trees/c0:skills/guide": tree("g1")}
+        )
+        self.assertEqual(r["state"], "unreachable")
+
+    def test_ledger_gone_is_not_looked_up(self):
+        (r,), gh = self.run_check([adapted(upstream="gone")], {})
+        self.assertEqual(r["state"], "gone")
+        self.assertEqual(gh.calls, [])
+
+    def test_accept_gone_marks_only_that_entry(self):
+        ledger = Path(tempfile.mkdtemp()) / "upstream.json"
+        a = {k: v for k, v in adapted().items() if k != "kind"}
+        b = dict(a, id="acme-other")
+        ledger.write_text(json.dumps({"schema": 1, "entries": [a, b]}))
+        upstream.accept_gone(ledger, "acme-guide", date(2026, 12, 19))
+        got = {e["id"]: e for e in json.loads(ledger.read_text())["entries"]}
+        self.assertEqual(got["acme-guide"]["upstream"], "gone")
+        self.assertEqual(got["acme-guide"]["checked"], "2026-12-19")
+        self.assertEqual(got["acme-guide"]["commit"], "c0")
+        self.assertEqual(got["acme-other"], b)
+        with self.assertRaises(ValueError):
+            upstream.accept_gone(ledger, "nope", date(2026, 12, 19))
+
+
+class CloneCheck(unittest.TestCase):
+    """The clone path: trees and commits come from a local clone, and gh is never called."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        self.clone, _ = gf.make_source(self.tmp)
+        self.c1 = gf.commit(self.clone, {"skills/acme-a/SKILL.md": "one\n"}, "first")
+        self.t1 = gf.run(self.clone, "rev-parse", self.c1 + ":skills/acme-a")
+        self.c2 = gf.commit(self.clone, {"skills/acme-a/SKILL.md": "two\n"}, "second")
+        self.t2 = gf.run(self.clone, "rev-parse", self.c2 + ":skills/acme-a")
+
+    def clones(self):
+        return {
+            "acme/x": {"path": self.clone, "release": sources.release(self.clone, "")}
+        }
+
+    def check(self, entries, accepted=None, clones=None, gh=None):
+        # With no `gh` given, every call fails: a result then proves the clone answered.
+        gh = gh or FakeGh({})
+        clones = self.clones() if clones is None else clones
+        res = upstream.check(entries, accepted or {}, gh=gh, jobs=2, clones=clones)
+        return res, gh
+
+    def test_clone_path_reads_trees_from_the_clone(self):
+        (r,), gh = self.check([installed(commit=self.c1, tree=self.t1)])
+        self.assertEqual(r["state"], "changed")
+        self.assertEqual(r["head_tree"], self.t2)
+        self.assertEqual([c["sha"] for c in r["commits"]], [self.c2])
+        self.assertEqual(r["commits"][0]["subject"], "second")
+        self.assertEqual(r["release"]["kind"], "untagged")
+        self.assertEqual(r["release"]["sha"], self.c2)
+        self.assertEqual(
+            r["url"], "https://github.com/acme/x/compare/%s...%s" % (self.c1, self.c2)
+        )
+        self.assertEqual(gh.calls, [])
+
+    def test_clone_equal_trees_are_current(self):
+        (r,), gh = self.check([installed(commit=self.c2, tree=self.t2)])
+        self.assertEqual(r["state"], "current")
+        self.assertEqual(gh.calls, [])
+
+    def test_clone_release_tag_stops_before_later_commits(self):
+        gf.tag(self.clone, "v1.0.0")
+        gf.commit(self.clone, {"skills/acme-a/SKILL.md": "three\n"}, "third")
+        (r,), _ = self.check([installed(commit=self.c1, tree=self.t1)])
+        self.assertEqual(r["release"]["name"], "v1.0.0")
+        self.assertEqual(r["head_tree"], self.t2)
+        self.assertEqual([c["sha"] for c in r["commits"]], [self.c2])
+        self.assertTrue(r["url"].endswith("...v1.0.0"))
+
+    def test_clone_lookup_is_case_insensitive(self):
+        (r,), _ = self.check([installed(repo="Acme/X", commit=self.c2, tree=self.t2)])
+        self.assertEqual(r["state"], "current")
+
+    def test_clone_installed_commit_ahead_of_release(self):
+        gf.tag(self.clone, "v1.0.0")
+        c3 = gf.commit(self.clone, {"skills/acme-a/SKILL.md": "three\n"}, "third")
+        t3 = gf.run(self.clone, "rev-parse", c3 + ":skills/acme-a")
+        (r,), gh = self.check([installed(commit=c3, tree=t3)])
+        self.assertEqual(r["release"]["sha"], self.c2)
+        self.assertEqual(r["state"], "ahead")
+        self.assertEqual(r["commits"], [])
+        self.assertEqual(gh.calls, [])
+
+    def test_clone_no_commit_lists_commits_since_the_date(self):
+        old = installed(since="2000-01-01T00:00:00.000Z", tree=self.t1)
+        (r,), gh = self.check([old])
+        self.assertEqual(r["state"], "changed")
+        self.assertEqual({c["sha"] for c in r["commits"]}, {self.c1, self.c2})
+        self.assertEqual(gh.calls, [])
+
+    def test_clone_no_commit_future_since_lists_nothing(self):
+        late = installed(since="2030-01-01T00:00:00.000Z", tree=self.t1)
+        (r,), _ = self.check([late])
+        self.assertEqual(r["state"], "changed")
+        self.assertEqual(r["commits"], [])
+
+    def test_clone_commit_cap_sets_more(self):
+        for i in range(upstream.PAGE):
+            gf.commit(self.clone, {"skills/acme-a/SKILL.md": "n%d\n" % i}, "n%d" % i)
+        (r,), _ = self.check([installed(commit=self.c1, tree=self.t1)])
+        self.assertEqual(len(r["commits"]), upstream.PAGE)
+        self.assertTrue(r["more"])
+
+    def test_clone_adapted_path_gone(self):
+        gf.run(self.clone, "rm", "-q", "-r", "skills/acme-a")
+        gf.run(self.clone, "commit", "-q", "-m", "drop the skill")
+        e = adapted(repo="acme/x", commit=self.c1, path="skills/acme-a")
+        (r,), gh = self.check([e])
+        self.assertEqual(r["state"], "gone")
+        self.assertEqual(gh.calls, [])
+
+    def test_unknown_commit_falls_back_to_gh(self):
+        e = adapted(repo="acme/x", commit="d" * 40, path="skills/acme-a")
+        gh = FakeGh(
+            {
+                RELEASES_X: [],
+                "repos/acme/x/git/trees/%s:skills/acme-a" % ("d" * 40): tree("g1"),
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("g1"),
+            }
+        )
+        (r,), gh = self.check([e], gh=gh)
+        self.assertEqual(r["state"], "current")
+        self.assertIn(RELEASES_X, gh.calls)
+
+    def test_installed_unknown_commit_with_changed_trees_falls_back(self):
+        gh = FakeGh(
+            {
+                RELEASES_X: [],
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/commits/%s"
+                % ("d" * 40): commit("d" * 40, "2026-10-01T00:00:00Z"),
+                "repos/acme/x/commits?path=skills/acme-a"
+                "&since=2026-10-01T00:00:00Z&per_page=100": [],
+            }
+        )
+        (r,), gh = self.check([installed(commit="d" * 40, tree="t1")], gh=gh)
+        self.assertEqual(r["state"], "changed")
+        self.assertIn(RELEASES_X, gh.calls)
+
+    def test_repo_without_a_clone_uses_gh(self):
+        gh = FakeGh(
+            {
+                RELEASES_X: [],
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t1"),
+            }
+        )
+        (r,), _ = self.check([installed()], clones={}, gh=gh)
+        self.assertEqual(r["state"], "current")
 
 
 SHA_A = "a" * 40
