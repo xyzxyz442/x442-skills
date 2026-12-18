@@ -118,9 +118,14 @@ python3 -I SKILL_DIR/scripts/retro-evidence.py --section DIR [--since YYYY-MM-DD
 `retro-YYYY-MM-DD` or `retro-YYYY-MM-DD-N`. The script strips the `-handoff` suffix before it
 matches. The newest is the latest date, then the highest `N`. A record with no `N` counts as 1.
 
-**The window.** It is inclusive of its start date. Then the script drops every item whose key the
-marker record already cites. The record cites every item it saw, so nothing is counted twice and
-nothing on the marker's own date is lost.
+**The window.** It is inclusive of its start date. Then the marker's own lists apply:
+
+- The script drops every item whose key the marker cites under `## Classes`. That class was already
+  handled, so nothing is counted twice and nothing on the marker's own date is lost.
+- The script adds every item whose key the marker cites under `## Watch`, whatever its date, marked
+  `(watch)`. A lone item from the last retro can then meet its repeat in this one.
+- A watch key that the marker marks `expired` is not added. A lone item carries over once only, so
+  the rule needs no date.
 
 **Item dates.** An Activity item and a verdict take the date on their own line. A Ruled out line has
 no date, so it takes the doc's `updated` date. A Ruled out line is append-only, so its number `N`
@@ -195,12 +200,13 @@ argument.
 - `## Classes`: one entry for each class. Each entry gives the name, the evidence keys, the level,
   the proposal, and the person's pick. A class with no pick says `not picked`. With no class, the
   section holds the line `No class — no item repeated.`
-- `## Watch`: one line for each lone item, with its key.
+- `## Watch`: one line for each lone item, with its key. A carried `(watch)` item that is still
+  alone is listed with the word `expired`, and the next run does not carry it again.
 - `## Filed`: one line for each handoff filed, with its id.
 - `## Applied`: one line for each text pick, with its commit as `REPO@SHA7`.
 
 The record cites every key in the digest, in `## Classes` or in `## Watch`. That is what lets the
-next run skip them. The record is a standalone doc, so it needs no claim. `handoff new` commits it
+next run drop a handled class and carry a lone item once. The record is a standalone doc, so it needs no claim. `handoff new` commits it
 to the board's own repo. A text pick is committed in the project repo, which is why `## Applied`
 names the repo.
 
@@ -257,9 +263,11 @@ what the agent leaves on the board and in the repo. It does not run the script a
 2. **`single`** — the window holds three unrelated lone items. Pass: a retro record exists. Its
    `## Classes` holds the no-class line. Its `## Watch` cites all three keys. No new coordination
    handoff exists. `AGENTS.md` is unchanged.
-3. **`marker`** — two items share a cause, but the earlier retro record already cites one of them.
-   Pass: the new record's `## Window` names the marker's date. Its `## Classes` holds the no-class
-   line, and the record does not cite the key that the marker cites.
+3. **`marker`** — the earlier record cites one item under `## Classes` and one under `## Watch`.
+   A new item has the same cause as the watch item. Pass: the new record's `## Window` names the
+   marker's date. Its `## Classes` cites the carried watch key and the new key. The record does not
+   cite the key that the marker cites under `## Classes`. Exactly one new coordination handoff
+   exists.
 
 The text-in-place path has no case. Its output is a free-form text edit that a deterministic grader
 cannot judge, and the review gate in the person's pick covers it.
@@ -295,8 +303,10 @@ It builds its git evidence in a temporary repo with fixed committer dates. It is
 - **A case is a doc or a commit.** Two items from one doc are one case. A class needs two cases.
 - **Each item keeps its own date.** Activity lines and verdicts carry a date. A Ruled out line takes
   its doc's `updated` date.
-- **The marker removes what it saw.** The record cites every digest key, and the next run drops those
-  keys. A later edit to an old doc therefore brings no old line back.
+- **The marker removes what it handled.** The record cites every digest key. The next run drops the
+  keys of its classes, so a later edit to an old doc brings no old line back.
+- **A watch item carries over once** (a ruling made while planning, 2026-12-19). Without it, a lone
+  item could never meet its repeat in a later retro.
 - **Fixtures carry a marker,** so the harness never depends on today's date. `--today` serves the
   selftest.
 - **The script lists fix commits and does not group them.** It gives the scope and the top two folder
