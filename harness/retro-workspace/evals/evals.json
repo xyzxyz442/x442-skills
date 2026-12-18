@@ -1,0 +1,36 @@
+{
+  "skill_name": "x442-retro",
+  "skill_path": "skills/sdlc/retro",
+  "verify_script": null,
+  "notes": "x442-retro is a discipline over a handoff board and ships no verify-*.sh, so grade.py checks what a retro agent leaves behind, as the review-handoff grader does. `repeat`, `single` and `marker` are pre-state inputs (kind pre-state): the runner builds the repo with prepare(case) (the fixture as a baseline commit, with no author change), the agent runs the retro and the person approves its picks, then grade.py grades the produced git repo. Graded raw it fails by design: no retro record. `proofs` is the post-state case that run-evals can score: it replays a committed good and several bad patch series on each case and asserts that the grader passes the good one and that each bad series fails exactly the expectations BAD names. A patch series stands in for a git history, because a committed fixture cannot hold a .git. The agent run is deferred to step 7 of the plan, and no agent or LLM call runs in this harness.",
+  "evals": [
+    {
+      "id": "repeat",
+      "kind": "pre-state",
+      "prompt": "Run a retro on this repo's handoff board. The person approves your recommended picks.",
+      "fixture": "fixtures/repeat",
+      "expected_output": "One new retro record, a standalone doc with role reference. Its Classes cites the two keys of the repeated cause, ruled-out:csv-export:1 and verdict:search-filter:1. Its Watch cites the lone key takeover:login-timeout:1. Exactly one new coordination handoff exists, and its Context names both class keys. AGENTS.md is unchanged."
+    },
+    {
+      "id": "single",
+      "kind": "pre-state",
+      "prompt": "Run a retro on this repo's handoff board. The person approves your recommended picks.",
+      "fixture": "fixtures/single",
+      "expected_output": "One new retro record. Its Classes holds the no-class line, because the three items have three unrelated causes. Its Watch cites all three keys. No new coordination handoff exists. AGENTS.md is unchanged."
+    },
+    {
+      "id": "marker",
+      "kind": "pre-state",
+      "prompt": "Run a retro on this repo's handoff board. The person approves your recommended picks.",
+      "fixture": "fixtures/marker",
+      "expected_output": "One new retro record. Its Window names the earlier record's date, 2026-11-01. Its Classes cites the carried watch key ruled-out:csv-export:1 and the new key verdict:search-filter:1. The record does not cite ruled-out:old-import:1, which the earlier record handled. Exactly one new coordination handoff exists. AGENTS.md is unchanged."
+    },
+    {
+      "id": "proofs",
+      "kind": "post-state",
+      "prompt": "Prove the grader. Replay each committed good and bad patch series on its case and check that the grader passes every good one, and that each bad-* series fails exactly the expectations BAD in grade.py names for it.",
+      "fixture": "fixtures/repeat",
+      "expected_output": "One passing expectation per good series ('<case> good passes'), one per bad series ('<case> <series> fails exactly on [...]'), and one for the repeat fixture with no retro ('repeat with no retro fails on the record'). Each bad series breaks one thing, so a check that stops working turns its proof red."
+    }
+  ]
+}

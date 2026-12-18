@@ -1,0 +1,54 @@
+From dffc0288793ce16c96f36f24edd36356ddbd94d4 Mon Sep 17 00:00:00 2001
+From: x442-harness <harness@x442.local>
+Date: Sat, 19 Dec 2026 00:52:38 +0700
+Subject: [PATCH] write-the-record
+
+---
+ .agents/handoff/retro-2026-12-19-handoff.md | 38 +++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+ create mode 100644 .agents/handoff/retro-2026-12-19-handoff.md
+
+diff --git a/.agents/handoff/retro-2026-12-19-handoff.md b/.agents/handoff/retro-2026-12-19-handoff.md
+new file mode 100644
+index 0000000..b050f86
+--- /dev/null
++++ b/.agents/handoff/retro-2026-12-19-handoff.md
+@@ -0,0 +1,38 @@
++---
++id: retro-2026-12-19-handoff
++title: Retro — 2026-12-19
++type: standalone
++role: reference
++status: open
++created: 2026-12-19
++updated: 2026-12-19
++note: none
++schema: 4
++---
++
++<!-- NEVER COMMIT SECRETS. This doc is committed to the repo and its git history.
++     Remove or redact any keys, API tokens, secrets, confidential data, passwords, or
++     personally identifiable information (PII) before saving. If the next agent genuinely
++     needs a credential, do NOT paste it — leave a named placeholder, prompt the user, and
++     suggest a safe channel (an environment variable, a secret-manager reference, or
++     out-of-band). Record the variable/reference NAME here, never the value. -->
++
++## Window
++
++Start 2026-11-01, rule marker, no bundle, 3 items.
++
++## Classes
++
++- Hand edit of a generated file — keys `ruled-out:csv-export:1`, `verdict:search-filter:1` — level check — a check that compares each generated file with a fresh build — picked.
++
++## Watch
++
++- `takeover:login-timeout:1` — one lease takeover, no repeat so far.
++
++## Filed
++
++- generated-docs-check
++
++## Applied
++
++None.
