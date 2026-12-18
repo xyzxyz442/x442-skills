@@ -110,8 +110,8 @@ def owned_deny(rules):
 def owned_allow(rules, settings_file):
     """The allow rules the installer owns: the viewers, by full path, never by bare name.
 
-    The viewers are deliberately not on PATH, so a bare-name rule would match nothing. The
-    tilde form is added only when the settings file is the one in ~/.claude, where the
+    The viewers are deliberately not on PATH. A bare-name rule would approve whatever program
+    that name resolves to first, which for a redactor is the silent failure. The tilde form is added only when the settings file is the one in ~/.claude, where the
     documented invocation uses it.
     """
     settings_dir = os.path.dirname(os.path.abspath(settings_file))
