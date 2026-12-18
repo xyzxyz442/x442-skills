@@ -7,9 +7,10 @@ For the setup and coordination layer that these skills sit on, see
 
 ## Skills in this category
 
-| Skill   | Status | Purpose                                                                                                                                                        |
-| ------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `debug` | `beta` | Find a bug's cause and prove the fix. A loop that goes red comes before any theory, every ruled-out theory goes on the board, and a regression test closes it. |
+| Skill            | Status | Purpose                                                                                                                                                                        |
+| ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `debug`          | `beta` | Find a bug's cause and prove the fix. A loop that goes red comes before any theory, every ruled-out theory goes on the board, and a regression test closes it.                 |
+| `review-handoff` | `beta` | Review a handoff's change cold, with the handoff as the spec. The spec and standards axes stay apart, a defect needs a proving run, and the verdict becomes a handoff release. |
 
 Full per-skill detail (prerequisites, verification harness, status meanings) lives in the
 [skills catalog](../README.md).
