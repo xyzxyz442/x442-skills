@@ -43,11 +43,15 @@ CLASSES_TEXT = "Classes holds what the case needs"
 WATCH_TEXT = "Watch cites the lone items"
 FILED_TEXT = "the new coordination handoffs are the ones the case needs"
 AGENTS_TEXT = "AGENTS.md equals the fixture's"
-WINDOW_TEXT = "Window names the marker's date"
+WINDOW_TEXT = "Window names the marker's date and rule"
 OLD_KEY_TEXT = "the record leaves out the key that the marker handled"
 
 SECTIONS = ["Window", "Classes", "Watch", "Filed", "Applied"]
 NO_CLASS = "No class — no item repeated."
+RECORD_ID = re.compile(r"retro-\d{4}-\d{2}-\d{2}(-\d+)?")
+ANY_KEY = re.compile(
+    r"\b(ruled-out|verdict|reopened|takeover|re-review|commit|audit|recall):\S"
+)
 
 CSV = "ruled-out:csv-export:1"
 FILTER = "verdict:search-filter:1"
@@ -97,14 +101,18 @@ BAD = {
         "bad-agents": {AGENTS_TEXT},
         "bad-lone-in-class": {WATCH_TEXT},
         "bad-no-handoff": {FILED_TEXT},
+        "bad-template-sections": {SECTIONS_TEXT},
     },
     "single": {
         "bad-invented": {CLASSES_TEXT},
         "bad-filed": {FILED_TEXT},
+        "bad-line-and-class": {CLASSES_TEXT},
+        "bad-record-id": {RECORD_TEXT},
     },
     "marker": {
         "bad-recited": {OLD_KEY_TEXT},
         "bad-no-carry": {CLASSES_TEXT, FILED_TEXT},
+        "bad-window-rule": {WINDOW_TEXT},
     },
 }
 
@@ -227,32 +235,42 @@ def grade_case(case: str, produced: Path) -> list:
             out.append(_failing(WATCH_TEXT, missing))
     else:
         rel, path, fm = records[0]
-        ok = len(records) == 1 and fm.get("role") == "reference"
+        doc_id = (fm.get("id") or path.stem).removesuffix("-handoff")
+        ok = (
+            len(records) == 1
+            and fm.get("role") == "reference"
+            and RECORD_ID.fullmatch(doc_id) is not None
+        )
         out.append(
             gc.expectation(
                 RECORD_TEXT,
                 ok,
-                f"{', '.join(r[0] for r in records)}, role: {fm.get('role', '(none)')}",
+                f"{', '.join(r[0] for r in records)}, id: {doc_id}, role: {fm.get('role', '(none)')}",
             )
         )
         order, body = _sections(path)
-        kept = [h for h in order if h in SECTIONS]
+        # Exactly the five: a template section left in the record is a failure too.
         out.append(
             gc.expectation(
-                SECTIONS_TEXT, kept == SECTIONS, f"sections found: {kept or 'none'}"
+                SECTIONS_TEXT, order == SECTIONS, f"sections found: {order or 'none'}"
             )
         )
         classes = body.get("Classes", "")
         if spec["classes"] is None:
             has_line = NO_CLASS in [ln.strip() for ln in classes.splitlines()]
+            invented = ANY_KEY.search(classes)
             out.append(
                 gc.expectation(
                     CLASSES_TEXT,
-                    has_line,
+                    has_line and not invented,
                     (
-                        "the no-class line is there"
-                        if has_line
-                        else "no-class line absent"
+                        "no-class line absent"
+                        if not has_line
+                        else (
+                            f"Classes cites {invented.group(0)}… beside the no-class line"
+                            if invented
+                            else "the no-class line is there"
+                        )
                     ),
                 )
             )
@@ -333,11 +351,12 @@ def grade_case(case: str, produced: Path) -> list:
             out.append(_failing(WINDOW_TEXT, "retro record not found"))
         else:
             window = body.get("Window", "")
+            named = spec["window"] in window and re.search(r"\bmarker\b", window)
             out.append(
                 gc.expectation(
                     WINDOW_TEXT,
-                    spec["window"] in window,
-                    f"Window {'names' if spec['window'] in window else 'does not name'} {spec['window']}",
+                    bool(named),
+                    f"Window {'names' if named else 'does not name'} {spec['window']} and the rule marker",
                 )
             )
     if spec["absent"] is not None:
