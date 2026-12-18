@@ -11,7 +11,8 @@ that the next session can see.
 
 The board already holds the spec for the work: the handoff. It also holds the hold that asks for a
 reader, `review: pending`. The handoff CLI has no state for "reviewed, changes needed". The owner
-chose on 2026-12-18 to keep the CLI as it is for now (option A).
+chose on 2026-12-18 to keep the CLI as it is for now (option A). The owner left the approach to
+the designer, who chose one skill that reviews inline by default.
 
 ## Decision
 
@@ -19,12 +20,14 @@ chose on 2026-12-18 to keep the CLI as it is for now (option A).
 handoff first. It claims the handoff, reviews the change against the handoff, and releases it.
 
 **The verdict is a release, with no CLI change.** The first line of `## Current state` is the
-verdict line, `Review verdict — VERDICT — DATE`. VERDICT is `ship`, `fix`, `rework` or `reject`.
+verdict line, `Review verdict — VERDICT — YYYY-MM-DD`. VERDICT is `ship`, `fix`, `rework` or `reject`.
 Then the board changes as follows.
 
-- A `fix`, `rework` or `reject` verdict deletes the `review:` line under the lease. The reviewer
-  then releases with `--status open` and a note, `review verdict VERDICT — N findings`. The author
+- A `fix` or `rework` verdict deletes the `review:` line under the lease. The reviewer then
+  releases with `--status open` and a note, `review verdict VERDICT — N findings`. The author
   claims the handoff again, fixes it, and hands it back with `--for-review`.
+- A `reject` verdict deletes `review:` and releases `--status open` with the reason in the note.
+  The person decides what happens to the work, not the reviewer.
 - A `ship` verdict keeps `review: pending`. The reviewer releases with `--status open` and the note
   `review verdict ship — waiting for the person to close`.
 - The reviewer never uses `--for-review`. Its log line says that the releasing session did the work.
