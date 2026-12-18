@@ -7,10 +7,11 @@ For the setup and coordination layer that these skills sit on, see
 
 ## Skills in this category
 
-| Skill            | Status | Purpose                                                                                                                                                                        |
-| ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `debug`          | `beta` | Find a bug's cause and prove the fix. A loop that goes red comes before any theory, every ruled-out theory goes on the board, and a regression test closes it.                 |
-| `review-handoff` | `beta` | Review a handoff's change cold, with the handoff as the spec. The spec and standards axes stay apart, a defect needs a proving run, and the verdict becomes a handoff release. |
+| Skill            | Status | Purpose                                                                                                                                                                         |
+| ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `debug`          | `beta` | Find a bug's cause and prove the fix. A loop that goes red comes before any theory, every ruled-out theory goes on the board, and a regression test closes it.                  |
+| `review-handoff` | `beta` | Review a handoff's change cold, with the handoff as the spec. The spec and standards axes stay apart, a defect needs a proving run, and the verdict becomes a handoff release.  |
+| `retro`          | `beta` | Learn from finished work. Read the board and git since the last retro, group repeated mistakes into classes, and propose the highest fix for each. A check comes before a rule. |
 
 Full per-skill detail (prerequisites, verification harness, status meanings) lives in the
 [skills catalog](../README.md).
