@@ -11,10 +11,13 @@ Three briefs follow:
 - **Standards axis** — runs step 6 of the skill.
 - **Whole review** — runs steps 1 to 9 of the skill. Use it when the session is warm.
 
-Every brief carries the two rules below. Copy them into the brief as written.
+Every brief carries the three rules below. Copy them into the brief as written.
 
-**Read-only.** Your review is read-only on this checkout. Do not change the working tree, the
-index, `HEAD` or any branch. Use `git show`, `git diff` and `git log` to read history. To see
+**Cold.** Do not use recall, memory tools or memory notes about this handoff. Read the handoff,
+the diff and the code, and nothing that the author wrote for itself.
+
+**Read-only.** Your review is read-only on this checkout. Do not edit tracked files, the index,
+`HEAD` or any branch. Running the tests is allowed. Use `git show`, `git diff` and `git log` to read history. To see
 another revision, create a separate worktree with `git worktree add` in a temporary directory.
 Never move `HEAD` on this checkout. Remove your worktree with `git worktree remove` when you finish.
 
@@ -89,9 +92,14 @@ these steps in order, and write each result:
 9. Write one entry per finding. Keep the two axes in separate sections.
 
 The rungs are: stated, pointed at the line, showed it cannot happen, ran it, reproduced it in the
-app. A better option from step 3 is the first entry. Give each entry the finding with its `file:line`, why it matters, the command and its output, and
-the smallest change. List what you checked and cleared. End with one verdict and its biggest
-reason. The verdict is `ship`, `fix`, `rework` or `reject`.
+app. A better option from step 3 is the first entry. Give each entry the finding with its
+`file:line`, why it matters, the command and its output, and the smallest change. List what you
+checked and cleared. End with one verdict and its biggest reason, chosen by these rules:
+
+- `ship` when no defect is proven. List the open questions.
+- `fix` for proven defects in a sound approach.
+- `rework` when the approach is wrong, or a simpler change reaches the goal.
+- `reject` when the change should not exist.
 
 Do not fix anything. Your report is the only output.
 

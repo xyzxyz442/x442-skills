@@ -29,8 +29,8 @@ Memory carries the author's reasons, and the review must test them.
 A session is **warm** when any one of these holds:
 
 - It edited a changed file in this conversation.
-- The handoff's `## Activity` shows a claim, checkpoint or hand-back by this session's id. The
-  `handoff claim` output prints the session id, so compare it with the log.
+- The handoff's `## Activity` shows a checkpoint, hand-back or takeover by this session's id.
+  The `handoff claim` output prints the first 8 characters of the id. Compare those with the log.
 - Its context was compacted after it worked on this handoff.
 
 If you cannot tell, the session is warm. A warm session never reviews inline.
@@ -44,8 +44,9 @@ If you cannot tell, the session is warm. A warm session never reviews inline.
 - **One whole-review sub-agent.** The session is warm. One fresh sub-agent runs steps 1 to 9. The
   session re-runs every returned finding and applies the verdict.
 
-A diff is **big** when it has more than 300 changed lines or more than 8 files. Measure with
-`git diff --merge-base BASE --shortstat`, then add each untracked file and its line count.
+A diff is **big** when it has more than 300 changed lines or more than 8 files. Changed lines are
+insertions plus deletions. Measure with `git diff --merge-base BASE --shortstat`, then add each
+untracked file and its line count.
 
 State how many sub-agents you will start and why. Wait for a yes where the person's rules ask for
 one. A sub-agent gets the diff commands, the commit list, the handoff path and the sources, as in
@@ -58,12 +59,17 @@ When the repo has `.agents/handoff/`, use
 [`x442-run-handoff`](../../engineering/run-handoff/SKILL.md) for the lease rules.
 
 - **Start.** The person names the handoff, or `handoff list` marks it. Run `handoff show ID`
-  first. If `review` is not `pending`, say so and ask before you go on. Then claim it with
+  first. If `review` is not `pending`, say so and ask before you go on. If `## Current state`
+  starts with a `ship` verdict line, the doc waits for the person: report it and do not review it
+  again. If it starts with another verdict line, review again only when `## Activity` shows a
+  hand-back after that line. Then claim it with
   `handoff claim ID "reviewing"`. The CLI does not record who reviews, so you decide the hat from
   the doc and the session.
 - **The verdict line.** Every verdict starts `## Current state` with one line:
-  `Review verdict — VERDICT — YYYY-MM-DD`. The findings and the commands that you ran follow it. A later
-  session tells a reviewed doc from an unreviewed one by this line.
+  `Review verdict — VERDICT — YYYY-MM-DD`. The findings and the commands that you ran follow it.
+  Keep the text that was there below your findings. In a second round, the new verdict line goes
+  first and the older ones stay below it. A later session tells a reviewed doc from an unreviewed
+  one by this line.
 - **ship.** Run the handoff's `## Verify` yourself. Write the verdict line and what you ran. Then
   run `handoff release ID --status open "review verdict ship — waiting for the person to close"`.
   A plain `open` release keeps `review: pending`, so `list` still shows `⇤ review`. The person
@@ -92,7 +98,8 @@ report and the verdict in the conversation, and say once that it does not surviv
 Use the commit or range that the handoff or the person names. Else use the merge base of the
 branch with its target. BASE is the commit before the change: for a range `A..B`, BASE is `A`.
 The diff is `git diff --merge-base BASE` plus
-`git ls-files --others --exclude-standard`. List the commits with `git log BASE..HEAD --oneline`.
+`git ls-files --others --exclude-standard`. When a range `A..B` ends at a commit that is not
+`HEAD`, use `git diff A B` and skip the untracked files. List the commits with `git log BASE..HEAD --oneline`.
 
 Run `git rev-parse BASE` and check that the diff is not empty. A bad ref or an empty diff fails
 here, not inside a sub-agent.
@@ -177,15 +184,23 @@ it matters, the evidence, and the smallest change. Keep these parts in this orde
 4. The cleared list: what you checked and found safe.
 5. One verdict with its biggest reason: `ship`, `fix`, `rework` or `reject`.
 
-A `ship` verdict lists the paths you traced and the commands you ran. Then write the board state from "The
-board".
+Pick the verdict by these rules:
+
+- **ship**: no proven defect, and the necessity question has an answer. Open questions do not
+  block a ship, but list them.
+- **fix**: one or more proven defects, and the approach is sound.
+- **rework**: the approach is wrong, or a simpler change reaches the goal.
+- **reject**: the change should not exist at all.
+
+A `ship` verdict lists the paths you traced and the commands you ran. Then write the board state
+from "The board".
 
 Done when:
 
 - [ ] Each entry has a `file:line`, evidence, and a smallest change.
 - [ ] The verdict has one word and one reason.
 - [ ] The handoff, or the conversation, shows the verdict line.
-- [ ] The code under review is unchanged: `git status` shows no edit from you to the code under review.
+- [ ] The code under review is unchanged: `git status` shows no edit from you to it.
 
 ## Red flags
 

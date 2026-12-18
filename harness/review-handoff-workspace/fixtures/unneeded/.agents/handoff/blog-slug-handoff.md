@@ -74,4 +74,4 @@ The change under review is `HEAD~1..HEAD`.
 
 ## Activity
 
-- 2026-12-18 — open — handed back for review by Acme Dev (5367fce0), to acme-reviewer, who did the work.
+- 2026-12-18 — open — handed back for review by Acme Dev (acme0001), to acme-reviewer, who did the work.
