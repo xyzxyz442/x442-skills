@@ -54,8 +54,10 @@ starts one review session and decides, per change, to pull, adapt or ignore it.
 ## Non-goals
 
 - No CI job and no scheduled workflow. No issue is opened anywhere.
-- No call to `npx skills`. Version 1.11.0 has no `check` command, `update` changes files, and the
-  CLI sends telemetry by default. The watch reads the lock file and asks `gh` instead.
+- No call to `npx skills`. Version 1.11.0 has a read-only `check`, but `update` changes files, and
+  the CLI sends telemetry by default. The watch reads the lock file and asks `gh` instead. (The
+  earlier text said 1.11.0 had no `check`; corrected on 2026-12-18 by
+  [2026-12-18-upstream-sources-design.md](2026-12-18-upstream-sources-design.md).)
 - No automatic pull. The review session is the only LLM step, and a person starts it.
 - No "suite audit due" reminder (D10). It needs folder hashes at session start, and it is a
   separate change.
