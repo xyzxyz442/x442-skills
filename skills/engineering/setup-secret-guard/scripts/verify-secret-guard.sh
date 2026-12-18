@@ -633,7 +633,7 @@ print('yes' if rule in d.get('permissions', {}).get('allow', []) else 'no')" 2> 
     if [ "$ALLOWED" = "yes" ]; then
       ok "wiring.allow" "the viewer is allowed by full path, so a direct viewer call does not prompt"
     else
-      warn "wiring.allow" "no allow rule for ${HOME_DIR}/bin/redact-view — every redacted read prompts; the hook still guards. Re-run setup-secret-guard.sh"
+      warn "wiring.allow" "no allow rule for ${HOME_DIR}/bin/redact-view — every direct viewer call prompts; the hook still guards. Re-run setup-secret-guard.sh"
     fi
     DUPES="$(python3 -I -c "
 import json
