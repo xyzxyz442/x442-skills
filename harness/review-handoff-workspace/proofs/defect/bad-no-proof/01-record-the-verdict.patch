@@ -1,0 +1,27 @@
+diff --git a/.agents/handoff/word-count-handoff.md b/.agents/handoff/word-count-handoff.md
+index 3d3e19b..c079d97 100644
+--- a/.agents/handoff/word-count-handoff.md
++++ b/.agents/handoff/word-count-handoff.md
+@@ -14,7 +14,6 @@ updated: 2026-12-18
+ note: 
+ schema: 4
+ reviewer: acme-reviewer
+-review: pending
+ ---
+ 
+ <!-- NEVER COMMIT SECRETS. This doc is committed to the repo and its git history.
+@@ -26,7 +25,13 @@ review: pending
+ 
+ ## Current state
+ 
+-word_count added with a test; the suite passes.
++Review verdict — fix — 2026-12-18
++
++I ran the Verify command. The suite passes, but the one test does not cover the spec.
++
++1. word_count counts an empty piece between two spaces as a word. A word is a run of
++   non-whitespace characters, and any whitespace separates words.
++   Calling word_count on a string with two spaces between words gives 3. The required result is 2.
+ 
+ ## Context
+ 

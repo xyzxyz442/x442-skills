@@ -233,6 +233,23 @@ Distinguished from **Audience**, which names a repo, and from the **review gate*
 itself rather than who is asked.
 _Avoid_: owner, assignee (the projection, not the field), approver
 
+**Hat**:
+The part of the SDLC a session plays: author, reviewer or lead. It follows from what the session
+claims on the board, so a session that claims a handoff in `review: pending` wears the reviewer
+hat. A hat is a habit of work, never a permission: the board has no roles.
+_Avoid_: role, persona
+
+**Verdict**:
+A review's one-word outcome: `ship`, `fix`, `rework` or `reject`. It is written as the first line
+of the handoff's `## Current state`, as `Review verdict — VERDICT — DATE`. A later session tells a
+reviewed handoff from an unreviewed one by this line.
+_Avoid_: result, decision, approval (a person's signed decision, see **Approval**)
+
+**Proven finding**:
+A defect reported with the command that shows it, the output of that command, and the output the
+spec requires. A finding with no run behind it is a question, not a defect.
+_Avoid_: issue, concern, risk
+
 **Approval**:
 A person's decision on a handoff's ask — approve, approve with changes, or reject — signed with
 that person's hardware key. It is **verified** only when a **signer** made it with a touch and the

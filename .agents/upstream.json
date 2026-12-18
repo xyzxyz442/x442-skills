@@ -126,6 +126,58 @@
       "licence": "none (ideas only)",
       "checked": "2026-12-18",
       "files": ["skills/sdlc/debug/SKILL.md"]
+    },
+    {
+      "id": "mattpocock-code-review",
+      "repo": "mattpocock/skills",
+      "path": "skills/engineering/code-review",
+      "commit": "61703f8f71d668e40369940cc95e0d758d02e67b",
+      "licence": "MIT",
+      "checked": "2026-12-18",
+      "files": [
+        "skills/sdlc/review-handoff/SKILL.md",
+        "skills/sdlc/review-handoff/references/smells.md",
+        "skills/sdlc/review-handoff/references/sub-agent-brief.md"
+      ]
+    },
+    {
+      "id": "superpowers-requesting-code-review",
+      "repo": "obra/superpowers",
+      "path": "skills/requesting-code-review",
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "licence": "MIT",
+      "checked": "2026-12-18",
+      "files": [
+        "skills/sdlc/review-handoff/SKILL.md",
+        "skills/sdlc/review-handoff/references/sub-agent-brief.md"
+      ]
+    },
+    {
+      "id": "pstack-interrogate",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/interrogate",
+      "commit": "6ddd43568b1b1629fa4a51a7e834324e8fae88eb",
+      "licence": "MIT",
+      "checked": "2026-12-18",
+      "files": ["skills/sdlc/review-handoff/SKILL.md"]
+    },
+    {
+      "id": "pstack-blast-radius",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/blast-radius",
+      "commit": "6ddd43568b1b1629fa4a51a7e834324e8fae88eb",
+      "licence": "MIT",
+      "checked": "2026-12-18",
+      "files": ["skills/sdlc/review-handoff/SKILL.md"]
+    },
+    {
+      "id": "9arm-scrutinize",
+      "repo": "thananon/9arm-skills",
+      "path": "skills/engineering/scrutinize",
+      "commit": "a1fc303b274ed06c32d405ba5a6db00ded6e5663",
+      "licence": "none (ideas only)",
+      "checked": "2026-12-18",
+      "files": ["skills/sdlc/review-handoff/SKILL.md"]
     }
   ]
 }
