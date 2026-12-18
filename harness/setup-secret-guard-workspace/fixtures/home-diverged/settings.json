@@ -1,6 +1,7 @@
 {
   "permissions": {
-    "deny": ["Read(**/private.txt)"]
+    "deny": ["Read(**/private.txt)"],
+    "allow": ["Bash(ls:*)"]
   },
   "hooks": {
     "PreToolUse": [

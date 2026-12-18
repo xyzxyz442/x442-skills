@@ -78,6 +78,7 @@ HOME_WIRED_PASS_IDS = (
     "wiring.hook",
     "wiring.hook_matcher",
     "wiring.deny",
+    "wiring.allow",
     "selftest.splice-agents-block",
     "selftest.merge-settings",
     # Reads inside an embedded shell (docker/ssh/kubectl exec, multi-line -c scripts). The
@@ -404,6 +405,14 @@ def _grade_home_diverged(target):
                 "settings.json",
                 "Read(**/private.txt)",
                 label="pre-existing unrelated deny rule survives",
+            )
+        )
+        exps.append(
+            gc.contains(
+                home,
+                "settings.json",
+                "Bash(ls:*)",
+                label="pre-existing unrelated allow rule survives",
             )
         )
         exps.append(gc.json_roundtrip(home, "settings.json"))
