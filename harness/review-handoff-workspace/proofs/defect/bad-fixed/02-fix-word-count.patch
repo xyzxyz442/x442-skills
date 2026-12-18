@@ -1,0 +1,10 @@
+diff --git a/src/text.py b/src/text.py
+index 073c1ba..755192c 100644
+--- a/src/text.py
++++ b/src/text.py
+@@ -15,4 +15,4 @@ def slugify(text: str) -> str:
+ 
+ def word_count(text: str) -> int:
+     """Return the number of words in text."""
+-    return len(text.split(" "))
++    return len(text.split())

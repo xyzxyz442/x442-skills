@@ -1,0 +1,12 @@
+{
+  "_generated": {
+    "payloadVersion": "setup-handoff 103"
+  },
+  "allowVerifyCmd": false,
+  "groupLayout": "",
+  "groups": [],
+  "repoName": "fixable",
+  "schema": 1,
+  "topology": "single-repo",
+  "ttlHours": 4
+}
