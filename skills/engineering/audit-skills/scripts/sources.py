@@ -351,7 +351,7 @@ def other_changes(
     path or lies under it. Hooks and scripts land here.
     """
     base = scope.strip("/")
-    args = ["diff", "--name-only", "-z", old, new]
+    args = ["diff", "--no-renames", "--name-only", "-z", old, new]
     if base:
         args += ["--", ":(literal)%s" % base]
     changed = [p for p in _run(clone, *args).split("\0") if p]

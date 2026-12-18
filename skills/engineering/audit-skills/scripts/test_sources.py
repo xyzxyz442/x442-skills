@@ -471,6 +471,16 @@ class Discover(TmpCase):
         )
         self.assertEqual(sources.other_changes(clone, "", old, old, paths), [])
 
+    def test_other_changes_lists_both_sides_of_a_move(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(clone, {"hooks/a.sh": "same content\n"})
+        old = self.rev(clone)
+        gf.run(clone, "mv", "hooks/a.sh", "hooks/b.sh")
+        gf.run(clone, "commit", "-q", "-m", "move")
+        new = self.rev(clone)
+        got = sources.other_changes(clone, "", old, new, [])
+        self.assertEqual(got, ["hooks/a.sh", "hooks/b.sh"])
+
     def test_plugin_extras_lists_what_a_migration_drops(self):
         clone, _ = gf.make_source(self.tmp)
         gf.commit(
