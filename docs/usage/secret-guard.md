@@ -44,6 +44,11 @@ first, **deny** it, or **allow** it untouched. These are real decisions from the
 | `Read` on a config file whose _content_ holds a credential     | **ask**      | The `Read` tool returns the file raw, and no hook can filter its output.                |
 | Everything else                                                | **allow**    |                                                                                         |
 
+A direct call of a viewer by its full path, such as `~/.claude/bin/redact-view .env | grep TOKEN`,
+gets no decision from the hook. The installer adds a settings allow rule for each viewer, so the
+call runs without a prompt. Claude Code still checks every other stage of a pipeline, and any
+`$( )` in the call, on its own.
+
 A rewritten read looks like this, with the structure intact and the value gone:
 
 ```text

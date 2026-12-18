@@ -173,6 +173,61 @@ def _view(args, stdin=None):
     ).stdout
 
 
+def unreadable_arg_cases():
+    """An argument that names no file is printed as a fingerprint, never raw.
+
+    `redact-view "$(cat .env)"` expands the file into the argument. The open fails, and the
+    error message used to print the argument -- the secret value -- on stderr. The settings
+    allow rule makes such a call run without a prompt, so the viewers must not echo it.
+    """
+    failures, checked = [], 0
+    value = "FAKEunreadableARG0123456789abcdef"
+    here = os.path.dirname(GUARD)
+    for tool in ("redact-view", "secret-scan"):
+        out = subprocess.run(
+            [os.path.join(here, tool), f"API_TOKEN={value}"],
+            capture_output=True,
+            text=True,
+        )
+        checked += 1
+        if value in out.stdout + out.stderr:
+            failures.append(f"unreadable-arg/{tool}: printed the argument raw")
+        checked += 1
+        if "cannot read <redacted len=" not in out.stderr:
+            failures.append(f"unreadable-arg/{tool}: no fingerprint in the error")
+    # secret-scan reports a credential-shaped NAME before it opens anything. An argument
+    # that only looks like one (an expanded file that mentions id_rsa) names no file, so it
+    # is reported as a fingerprint too. A real file keeps its path: that is not a secret.
+    scan = os.path.join(here, "secret-scan")
+    for shape, expanded in (
+        ("id_rsa", f"DB_URL=postgres://u:{value}@h/db\nKEY_FILE=/home/u/.ssh/id_rsa"),
+        ("pem", f"{value}.pem"),
+        ("credentials", f"{value}/credentials"),
+    ):
+        out = subprocess.run([scan, expanded], capture_output=True, text=True)
+        checked += 1
+        if value in out.stdout + out.stderr:
+            failures.append(
+                f"unreadable-arg/secret-scan/{shape}: printed the argument raw"
+            )
+        checked += 1
+        if "credential-path\t<redacted len=" not in out.stdout:
+            failures.append(
+                f"unreadable-arg/secret-scan/{shape}: no fingerprint finding"
+            )
+    with tempfile.TemporaryDirectory() as d:
+        real = os.path.join(d, "id_rsa")
+        with open(real, "w") as fh:
+            fh.write("not a key\n")
+        out = subprocess.run([scan, real], capture_output=True, text=True)
+        checked += 1
+        if f"credential-path\t{real}" not in out.stdout:
+            failures.append(
+                "unreadable-arg/secret-scan/name: a real file lost its path"
+            )
+    return checked, failures
+
+
 def cluster_cases(d):
     failures, checked = [], 0
 
@@ -1148,6 +1203,9 @@ def main():
                 failures.append(f"false-positive: {cmd!r} was interfered with")
 
         c, f = cluster_cases(d)
+        checked += c
+        failures += f
+        c, f = unreadable_arg_cases()
         checked += c
         failures += f
 

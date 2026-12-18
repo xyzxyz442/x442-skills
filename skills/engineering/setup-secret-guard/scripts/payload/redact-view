@@ -37,7 +37,12 @@ def _lib_dir():
 
 
 sys.path.insert(0, _lib_dir())
-from secret_redact import MAX_BYTES, render_header, render_or_verbatim  # noqa: E402
+from secret_redact import (  # noqa: E402
+    MAX_BYTES,
+    fingerprint,
+    render_header,
+    render_or_verbatim,
+)
 
 FLAGS = ("--all", "--yaml", "--diff")
 # A cluster read is far larger than a config file: `kubectl get pods -A -o yaml` runs to tens of
@@ -74,7 +79,11 @@ def main(argv):
                 with open(path, "rb") as fh:
                     raw = fh.read(MAX_BYTES)
         except OSError as exc:
-            print(f"# cannot read {path}: {exc}", file=sys.stderr)
+            # A fingerprint, never the argument: `redact-view "$(cat .env)"` makes the
+            # argument the secret, and the error message would print it. strerror, because
+            # str(exc) repeats the file name.
+            reason = exc.strerror or type(exc).__name__
+            print(f"# cannot read {fingerprint(path)}: {reason}", file=sys.stderr)
             rc = 1
             continue
         stdin = path == "<stdin>"
