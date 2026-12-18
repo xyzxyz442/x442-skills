@@ -14,9 +14,6 @@ A discipline for learning from finished work. A **retro** reads the evidence tha
 already hold. It groups repeated mistakes into classes. For each class, it proposes the highest fix
 that makes the class impossible. The person picks. The exit artifact is a **retro record** on the board.
 
-The order of fixes is a structure change, then a check, then a hook or lint, then a test. A line in
-`AGENTS.md` comes last, because nothing fails when an agent skips it.
-
 ## When to use
 
 - A bundle closed, or a run of handoffs closed, and the person asks what to change.
@@ -33,26 +30,24 @@ newest diff as evidence only.
 - **A class needs two cases.** A case is one doc or one commit. Two items from one doc are one case.
 - **A check must fail first.** A proposed check proves nothing until it fails on the real past mistake.
 - **A rule drops details.** Evidence keeps commits, versions and counts. The rule text keeps none.
-
-## No board, no retro
-
-A retro needs a board section. The script exits 2 when the folder is missing, or holds no
-`*-handoff.md` doc. Then stop and point the person to
-[`x442-setup-handoff`](../../engineering/setup-handoff/SKILL.md). Do not guess the evidence.
+- **No board, no retro.** The script exits 2 when the section folder is missing, or holds no
+  `*-handoff.md` doc. Then stop and point the person to
+  [`x442-setup-handoff`](../../engineering/setup-handoff/SKILL.md). Do not guess the evidence.
 
 ## The evidence script
 
-The script does the gathering. It reads the board files and git history, and it writes nothing.
-`SKILL_DIR` is the folder that holds this `SKILL.md`.
+The script reads the board files and git history, and it writes nothing. `SKILL_DIR` is the folder
+that holds this `SKILL.md`.
 
 ```bash
-python3 -I SKILL_DIR/scripts/retro-evidence.py --section DIR [--since YYYY-MM-DD] [--today YYYY-MM-DD] \
+python3 -I SKILL_DIR/scripts/retro-evidence.py --section DIR [--since YYYY-MM-DD] \
   [--bundle ID] [--repo DIR]... [--audit DIR] [--json]
 ```
 
-- `--section DIR` is one board section: one group's folder, with its live docs and `archive/`. To
-  find it, run `handoff show ID --path` for any doc of that group. Use the folder of the path
-  without `archive/`.
+- `--section DIR` is one board section: one group's folder, with its live docs and `archive/`. Get
+  an id from `handoff list`. The section is the folder of `handoff show ID --path`, or its parent
+  when that folder is `archive/`. On a grouped board, run `handoff new` with that section's
+  `HANDOFF_GROUP` set, so the handoff and the record land in the reviewed section.
 - `--since` moves only the window start. The marker's Classes drop and Watch carry-over still apply.
 - `--bundle ID` keeps the bundle and its children. A child in another group is listed as skipped.
 - `--repo DIR` names a git repo to read. It repeats. The default is the current folder.
@@ -79,38 +74,35 @@ Each item has a key that the record cites:
 | `revert`    | `commit:REPO:SHA7` | A revert commit, in the same text form                 |
 | `audit`     | `audit:FOLDER`     | The newest audit diff in the window, as a path to read |
 
-`DOC` is the doc id without `-handoff`. `N` counts from 1 in file order. A `ship` verdict is not
-evidence. A plain `blocked` release is not evidence.
+`DOC` is the doc id without `-handoff`. `N` counts from 1 in file order.
 
 The **watch rule** keeps the count honest across runs. The script drops the in-window items that the
 marker cites under `## Classes`, because that class is handled. It adds the items that the marker
 cites under `## Watch`, whatever their date, with the flag `watch`. It skips a watch line that holds
-the word `expired`. A lone item therefore carries over once.
+the word `expired`. A lone item therefore carries over once. The digest prints the flags as
+`[watch]` and `[marker-day]`. An item flagged `[marker-day]` may already be in the last record, so
+judge it on its merits.
 
 ## Step 1 — Collect
 
 Run the script for the section. Add one `--repo` for each repo that the board's work touched. Read
 the digest. When the session has a recall tool, it may add corrections from the same window. Give
-each the key `recall:N`. Without a recall tool, run the same steps.
-
-Done when you hold the digest and know which rule set its window.
-
-## Step 2 — Read only what the digest points at
+each the key `recall:N`.
 
 Open a doc section with `handoff show ID --section NAME` only when an item needs context. Never
-read the whole archive. Do not read session logs.
+read the whole archive.
 
-Done when each item that you will group has enough context to name its cause.
+Done when you know which rule set the window, and each item has enough context to name its cause.
 
-## Step 3 — Group
+## Step 2 — Group
 
 A class is one cause behind two or more items from two different docs or commits. Name the cause,
 never the symptom. A class needs at least one item that is not a `recall` item. A lone item goes on
-the watch list. A carried `(watch)` item that is still alone goes there too, marked `expired`.
+the watch list. A carried `[watch]` item that is still alone goes there too, marked `expired`.
 
 Done when each item sits in one class or on the watch list.
 
-## Step 4 — Check what exists first
+## Step 3 — Check what exists first
 
 Read the repo's own checks: its `verify-*.sh` scripts, lint rules, hooks and CI steps. A check that
 exists but did not fire is the finding. A rule that is written and that nothing enforces is a
@@ -118,7 +110,7 @@ repeat, so fix it at a higher level.
 
 Done when each class says which existing check should have caught it, or says that none exists.
 
-## Step 5 — Pick a level for each class
+## Step 4 — Pick a level for each class
 
 Use the first level that removes the class:
 
@@ -127,39 +119,44 @@ Use the first level that removes the class:
 2. **Check.** A check that fails on the bad state, with an error that names the fix.
 3. **Hook or lint.** The same check, run at commit time or in CI.
 4. **Test.** A test of the behavior. A test that passes when the behavior breaks is no test.
-5. **Text.** A line in `AGENTS.md`, a `CONTEXT.md` term or an ADR note.
+5. **Text.** A line in `AGENTS.md`, a `CONTEXT.md` term or an ADR note. It comes last, because
+   nothing fails when an agent skips it.
 
 Say why each higher level does not work. Text is right only for a judgment call that no check can
 catch. A fact that other people need goes to `CONTEXT.md` or an ADR.
 
 Done when each class has a level and a reason for each higher level that it skipped.
 
-## Step 6 — Write each proposal
+## Step 5 — Write each proposal
 
-A proposal gives the class, its evidence keys, the level, the change, and the reason. The rule text
-drops commits, versions and counts. For a check, hook or test, name the past mistake that it must
-fail on.
+A proposal gives the class, its evidence keys, the level, the change, and the reason. For a check, hook
+or test, name the past mistake that it must fail on.
 
 Done when each proposal holds all five parts and names no person.
 
-## Step 7 — Present and wait
+## Step 6 — Present and wait
 
-Rank the classes by how often they happened. Show the watch list, and anything that you set aside
-with a reason. The person picks. Edit nothing before the pick.
+Rank the classes by how often they happened. Show the watch list. A set-aside item goes on it with
+its reason, so every digest key still lands in Classes or Watch. The person picks. Edit nothing
+before the pick.
 
 Done when the person answered for each class: picked, or not picked.
 
-## Step 8 — Act on the picks
+## Step 7 — Act on the picks
 
-- **A text pick** is applied in place, in one commit in the project repo. Show the exact diff first.
-- **A check, hook or test pick** becomes a handoff. Run `handoff new ID --title "TITLE"`, and put the
-  evidence keys in `## Context`. Its `## Verify` says that the new check must fail on the named past
-  mistake before it lands. Do not build it in the retro session.
+- **A small text-only pick** is applied in place, in one commit in the project repo. This covers an
+  `AGENTS.md` line, a `CONTEXT.md` term or an ADR note. The pick at Step 6 is the approval. Show the
+  exact diff, then apply it. Do not ask a second time.
+- **A structure, check, hook, lint or test pick** becomes a handoff. Run
+  `handoff new ID --title "TITLE"`, and put the evidence keys in `## Context`. Its `## Verify` says
+  that the new check must fail on the named past mistake before it lands. For a structure pick, it
+  names how someone shows that the old way is gone: it no longer compiles, imports or runs. Do not
+  build it in the retro session.
 - Never edit a skill under a plugin cache. Copy it to the user's own skills folder first.
 
 Done when each pick is a commit or a filed handoff, and nothing else changed.
 
-## Step 9 — Write the retro record
+## Step 8 — Write the retro record
 
 File it with
 `handoff new retro-YYYY-MM-DD --standalone --role reference --title "Retro — YYYY-MM-DD"`. A second
@@ -188,9 +185,6 @@ appears in it once.
 | ----------------------------------------- | -------------------------------------------------------- |
 | "Three fix commits, so that is a class."  | Check the cause. One cause, two cases, or it is a watch. |
 | "The agent should just be told."          | Go up the levels first. Text is last.                    |
-| "This check will catch it."               | Make it fail on the real past mistake, or drop it.       |
 | "No class this time, so skip the record." | Write it. The next run needs the marker.                 |
-| "Whose mistake was this?"                 | Name the gap in the repo. Leave the person out.          |
-| "Put the commit hash in the rule."        | Keep it in the evidence. The rule text drops it.         |
 
 ## Sources

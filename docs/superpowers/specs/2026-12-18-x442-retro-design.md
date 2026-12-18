@@ -165,29 +165,30 @@ argument.
 
 1. **Collect.** Run the script. Read the digest. A recall tool, when one exists, may add
    corrections from the same window. Each one is an item with the key `recall:N`.
-2. **Read only what the digest points at.** Open a doc section with `handoff show ID --section`
-   only when an item needs its context. Never read the whole archive.
-3. **Group.** A class is one cause behind two or more items from two different docs or commits.
+   Open a doc section with `handoff show ID --section` only when an item needs its context. Never
+   read the whole archive.
+2. **Group.** A class is one cause behind two or more items from two different docs or commits.
    Two items from one doc are one case. A class needs at least one item that is not `recall`.
    Name the cause, not the symptom. A lone item goes on the watch list.
-4. **Check what exists first.** Read the repo's own checks: its `verify-*.sh` scripts, its
+3. **Check what exists first.** Read the repo's own checks: its `verify-*.sh` scripts, its
    `check-skill` rules, its hooks and its CI steps. A check that exists but did not fire is the
    finding (Matt `retro`). A rule that is already written and that nothing enforces is a repeat.
    Fix it at a higher level (pstack `correct`).
-5. **Pick a level for each class.** Use the first level that removes the class. The levels are a
+4. **Pick a level for each class.** Use the first level that removes the class. The levels are a
    structure change, a check, a hook or lint, a test, and a text line. Say why each higher level
    does not work. A text line is right only for a judgment call that no check can catch.
-6. **Write each proposal.** Give the class, its evidence keys, the level, the change, and the
+5. **Write each proposal.** Give the class, its evidence keys, the level, the change, and the
    reason. The rule text drops commits, versions and counts.
-7. **Present and wait.** Rank the classes by how often they happened. Show the watch list and
+6. **Present and wait.** Rank the classes by how often they happened. Show the watch list and
    anything set aside, with a reason. The person picks. Edit nothing before the pick.
-8. **Act on the picks.**
-   - A text pick (an `AGENTS.md` line, a `CONTEXT.md` term, an ADR note) is applied in place in
-     one commit. A fact that other people need goes to `CONTEXT.md` or an ADR (the promote call).
-   - A check, hook or test pick becomes `handoff new` with the evidence keys in `## Context`. Its
-     `## Verify` says the new check must fail on the named past mistake before it lands.
+7. **Act on the picks.**
+   - A small text-only pick (an `AGENTS.md` line, a `CONTEXT.md` term, an ADR note) is applied in
+     place in one commit. A fact that other people need goes to `CONTEXT.md` or an ADR (the promote call).
+   - A structure, check, hook, lint or test pick becomes `handoff new` with the evidence keys in
+     `## Context`. Its `## Verify` says the new check must fail on the named past mistake before it
+     lands. For a structure pick, it names how someone shows the old way is gone.
    - Never edit a skill under a plugin cache.
-9. **Write the retro record.** File it with
+8. **Write the retro record.** File it with
    `handoff new retro-YYYY-MM-DD --standalone --role reference --title "Retro — DATE"`. A second
    retro on the same day adds `-2`, then `-3`. The record has five sections in this order:
    `## Window`, `## Classes`, `## Watch`, `## Filed` and `## Applied`. It is written even when no
