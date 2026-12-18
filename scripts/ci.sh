@@ -95,6 +95,7 @@ job_installer() {
   step "audit-skills test_store.py" skills/engineering/audit-skills/scripts python3 -I test_store.py || rc=1
   step "audit-skills test_upstream.py" skills/engineering/audit-skills/scripts python3 -I test_upstream.py || rc=1
   step "audit-skills test_sources.py" skills/engineering/audit-skills/scripts python3 -I test_sources.py || rc=1
+  step "audit-skills test_seen.py" skills/engineering/audit-skills/scripts python3 -I test_seen.py || rc=1
   step "audit-skills test_compare.py" skills/engineering/audit-skills/scripts python3 -I test_compare.py || rc=1
   step "audit-skills test_gate.py" skills/engineering/audit-skills/scripts python3 -I test_gate.py || rc=1
   step "audit-skills test_cli.py" skills/engineering/audit-skills/scripts python3 -I test_cli.py || rc=1
