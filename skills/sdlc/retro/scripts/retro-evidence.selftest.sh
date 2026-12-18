@@ -272,11 +272,62 @@ From 2026-10-01, 4 items.
 ## Watch
 
 - `ruled-out:y:1` — a lone item.
-- `ruled-out:y:2` — a lone item, expired.
+- `ruled-out:y:2` — a lone item [expired].
 EOF
 evq "$S" --today 2026-12-19 --json > "$T/out.json" 2> /dev/null
 expect marker-lists "ruled-out:x:2,ruled-out:y:1" "$(pj "$T/out.json" "$KEYS")"
 expect marker-lists-flag "watch" "$(pj "$T/out.json" '",".join([f for i in d["items"] if i["key"]=="ruled-out:y:1" for f in i["flags"]])')"
+
+# ---------------------------------------------------------------- verdict-order
+# review-handoff writes the newest verdict first. N counts from the bottom, so an old key stays put.
+T="$SCRATCH/verdictorder"
+S="$T/sec"
+mkdoc "$S/v-handoff.md" v "Doc V" coordination 2026-11-01 2026-11-20 "" << 'EOF'
+## Current state
+
+Review verdict — rework — 2026-11-20
+Review verdict — ship — 2026-11-15
+Review verdict — fix — 2026-11-10
+EOF
+evq "$S" --since 2026-11-01 --json > "$T/out.json" 2> /dev/null
+expect verdict-order "verdict:v:1=2026-11-10,verdict:v:2=2026-11-20" "$(pj "$T/out.json" '",".join(sorted(i["key"]+"="+i["date"] for i in d["items"]))')"
+mkdoc "$S/retro-2026-11-12-handoff.md" retro-2026-11-12-handoff "Retro" standalone 2026-11-12 2026-11-12 "" << 'EOF'
+## Classes
+
+- Missed edge — `verdict:v:1` — level 4 — proposal — not picked
+EOF
+evq "$S" --today 2026-12-19 --json > "$T/out2.json" 2> /dev/null
+expect verdict-order-marker "verdict:v:2" "$(pj "$T/out2.json" "$KEYS")"
+
+# ---------------------------------------------------------------- watch-token
+# Only the [expired] token ends a carry. An item text that holds "(expired …)" still carries.
+T="$SCRATCH/watchtoken"
+S="$T/sec"
+mkdoc "$S/z-handoff.md" z "Doc Z" coordination 2026-10-01 2026-10-09 "" << 'EOF'
+## Activity
+
+- 2026-10-09 — lease taken over from dev-a (7741941c) (expired 2026-10-09 19:07) by dev-b (5367fce0)
+- 2026-10-09 — lease taken over from dev-b (5367fce0) (expired 2026-10-09 23:07) by dev-a (7741941c)
+EOF
+mkdoc "$S/retro-2026-11-10-handoff.md" retro-2026-11-10-handoff "Retro" standalone 2026-11-10 2026-11-10 "" << 'EOF'
+## Watch
+
+- `takeover:z:1` — Doc Z — lease taken over from dev-a (7741941c) (expired 2026-10-09 19:07)
+- `takeover:z:2` — a lone item [expired].
+EOF
+evq "$S" --today 2026-12-19 --json > "$T/out.json" 2> /dev/null
+expect watch-token "takeover:z:1" "$(pj "$T/out.json" "$KEYS")"
+
+# ---------------------------------------------------------------- quoted
+# A YAML writer may quote frontmatter values. The marker is still found.
+T="$SCRATCH/quoted"
+S="$T/sec"
+mkdir -p "$S"
+printf -- '---\nid: "retro-2026-11-10-handoff"\ntitle: "Retro"\ntype: "standalone"\ncreated: "2026-11-10"\n---\n\n## Window\n\nA window.\n' \
+  > "$S/retro-2026-11-10-handoff.md"
+plain "$S/p-handoff.md" p
+evq "$S" --today 2026-12-19 --json > "$T/out.json" 2> /dev/null
+expect quoted "retro-2026-11-10 marker" "$(pj "$T/out.json" 'd["window"]["marker"]') $(pj "$T/out.json" 'd["window"]["rule"]')"
 
 # ---------------------------------------------------------------- window-edge
 T="$SCRATCH/windowedge"

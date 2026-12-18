@@ -124,7 +124,8 @@ matches. The newest is the latest date, then the highest `N`. A record with no `
   handled, so nothing is counted twice and nothing on the marker's own date is lost.
 - The script adds every item whose key the marker cites under `## Watch`, whatever its date, marked
   `(watch)`. A lone item from the last retro can then meet its repeat in this one.
-- A watch key that the marker marks `expired` is not added. A lone item carries over once only, so
+- A watch key on a marker line that holds the token `[expired]` is not added. Takeover text holds
+  a bare `expired`, so the token has brackets. A lone item carries over once only, so
   the rule needs no date.
 
 **Item dates.** An Activity item and a verdict take the date on their own line. A Ruled out line has
@@ -146,7 +147,7 @@ Each item has a stable key, so the record can cite it:
 | `audit`     | the newest `diff.md` under the audit folder, dated in the window             | `audit:YYYY-MM-DD` |
 
 - `DOC` is the doc id without the `-handoff` suffix. `N` counts from 1 in file order, for each kind
-  in each doc. `REPO` is the folder name of the `--repo` path.
+  in each doc. A verdict counts from the bottom, because review-handoff writes the newest one first. `REPO` is the folder name of the `--repo` path.
 - A `re-review` item takes the date of its last hand-back line.
 - A commit that matches both `revert` and `fix` is a `revert`.
 - The script reads `git log HEAD --no-merges` in each repo. It lists each `fix` commit with its
@@ -202,7 +203,7 @@ argument.
   the proposal, and the person's pick. A class with no pick says `not picked`. With no class, the
   section holds the line `No class — no item repeated.`
 - `## Watch`: one line for each lone item, with its key. A carried `(watch)` item that is still
-  alone is listed with the word `expired`, and the next run does not carry it again.
+  alone is listed with the token `[expired]`, and the next run does not carry it again.
 - `## Filed`: one line for each handoff filed, with its id.
 - `## Applied`: one line for each text pick, with its commit as `REPO@SHA7`.
 

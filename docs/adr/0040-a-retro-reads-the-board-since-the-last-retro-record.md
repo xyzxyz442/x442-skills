@@ -26,7 +26,7 @@ case. A lone item is not a class. It goes on the watch list and gets no proposal
 
 **A lone item carries over once.** The retro record lists it under `## Watch`. The next run adds it
 to its window, whatever its date, so that it can meet its repeat. If it is still alone, the record
-marks it `expired` and the next run does not carry it again. The record also cites every key of a
+marks it `[expired]` and the next run does not carry it again. The record also cites every key of a
 handled class. The next run drops those keys, so no mistake is counted twice.
 
 **Each class gets the highest fix level that removes it.** The levels are a structure change, a

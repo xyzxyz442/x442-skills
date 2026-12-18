@@ -32,7 +32,8 @@ VERDICT_RE = re.compile(
 )
 FIX_RE = re.compile(r"^fix(\(([^)]*)\))?!?:")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-EXPIRED_RE = re.compile(r"\bexpired\b", re.IGNORECASE)
+# A watch line ends its carry with this token. A bare "expired" also appears in takeover text.
+EXPIRED_RE = re.compile(r"\[expired\]", re.IGNORECASE)
 
 # Keys the marker may cite. A key never ends in a dot, a dash or an underscore.
 _ID = r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
@@ -87,7 +88,10 @@ def parse_doc(path: str, rel: str) -> Doc:
                 break
             if ":" in lines[i] and not lines[i].startswith((" ", "\t")):
                 key, _, val = lines[i].partition(":")
-                fm[key.strip()] = val.strip()
+                val = val.strip()
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+                    val = val[1:-1]
+                fm[key.strip()] = val
     body = COMMENT_RE.sub("", "\n".join(lines[body_start:]))
     sections: Dict[str, List[str]] = {}
     current: Optional[str] = None
@@ -171,8 +175,10 @@ def doc_items(d: Doc) -> List[Dict[str, object]]:
                 )
             )
 
+    # review-handoff writes the newest verdict first. Count from the bottom, so the oldest is 1 and
+    # a new verdict never takes a key that an older record already cites.
     n = 0
-    for line in d.sections.get("Current state", []):
+    for line in reversed(d.sections.get("Current state", [])):
         m = VERDICT_RE.search(line)
         if m and m.group(1) != "ship":
             n += 1

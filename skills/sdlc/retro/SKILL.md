@@ -47,7 +47,8 @@ python3 -I SKILL_DIR/scripts/retro-evidence.py --section DIR [--since YYYY-MM-DD
 - `--section DIR` is one board section: one group's folder, with its live docs and `archive/`. Get
   an id from `handoff list`. The section is the folder of `handoff show ID --path`, or its parent
   when that folder is `archive/`. On a grouped board, run `handoff new` with that section's
-  `HANDOFF_GROUP` set, so the handoff and the record land in the reviewed section.
+  `HANDOFF_GROUP` set, so the handoff and record land in the reviewed section. A prefix-layout
+  board is not supported.
 - `--since` moves only the window start. The marker's Classes drop and Watch carry-over still apply.
 - `--bundle ID` keeps the bundle and its children. A child in another group is listed as skipped.
 - `--repo DIR` names a git repo to read. It repeats. The default is the current folder.
@@ -74,12 +75,12 @@ Each item has a key that the record cites:
 | `revert`    | `commit:REPO:SHA7` | A revert commit, in the same text form                 |
 | `audit`     | `audit:FOLDER`     | The newest audit diff in the window, as a path to read |
 
-`DOC` is the doc id without `-handoff`. `N` counts from 1 in file order.
+`DOC` is the doc id without `-handoff`. `N` counts from 1 in file order, a verdict from the bottom.
 
 The **watch rule** keeps the count honest across runs. The script drops the in-window items that the
 marker cites under `## Classes`, because that class is handled. It adds the items that the marker
 cites under `## Watch`, whatever their date, with the flag `watch`. It skips a watch line that holds
-the word `expired`. A lone item therefore carries over once. The digest prints the flags as
+the token `[expired]`. A lone item therefore carries over once. The digest prints the flags as
 `[watch]` and `[marker-day]`. An item flagged `[marker-day]` may already be in the last record, so
 judge it on its merits.
 
@@ -90,7 +91,7 @@ the digest. When the session has a recall tool, it may add corrections from the 
 each the key `recall:N`.
 
 Open a doc section with `handoff show ID --section NAME` only when an item needs context. Never
-read the whole archive.
+read the whole archive. Do not read session logs.
 
 Done when you know which rule set the window, and each item has enough context to name its cause.
 
@@ -98,7 +99,7 @@ Done when you know which rule set the window, and each item has enough context t
 
 A class is one cause behind two or more items from two different docs or commits. Name the cause,
 never the symptom. A class needs at least one item that is not a `recall` item. A lone item goes on
-the watch list. A carried `[watch]` item that is still alone goes there too, marked `expired`.
+the watch list. A carried `[watch]` item that is still alone goes there too, marked `[expired]`.
 
 Done when each item sits in one class or on the watch list.
 
@@ -161,7 +162,7 @@ Done when each pick is a commit or a filed handoff, and nothing else changed.
 File it with
 `handoff new retro-YYYY-MM-DD --standalone --role reference --title "Retro — YYYY-MM-DD"`. A second
 retro on the same day takes `-2`, then `-3`. Write it even when no class was found. The record is a
-standalone doc, so it needs no claim. It has five sections in this order:
+standalone doc, so it needs no claim. Replace the template's sections with these five, in order:
 
 - `## Window`: the start date, the rule that set it (`marker`, `since` or `default`), the bundle if
   one narrowed it, and the number of items.
@@ -169,7 +170,7 @@ standalone doc, so it needs no claim. It has five sections in this order:
   A class with no pick says `not picked`. With no class, the section holds one line:
   `No class — no item repeated.`
 - `## Watch`: one line for each lone item, with its key. A carried item that is still alone gets the
-  word `expired`.
+  token `[expired]`.
 - `## Filed`: one line for each handoff filed, with its id.
 - `## Applied`: one line for each text pick, with its commit as `REPO@SHA7`.
 
