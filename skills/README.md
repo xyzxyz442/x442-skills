@@ -14,15 +14,15 @@ Skills are bucketed by role. Only the first four are promoted — the dev-loop l
 ([`link-generic-skills.sh`](../scripts/link-generic-skills.sh)) skip `personal/`,
 `in-progress/`, and `deprecated/`, so they never install into `~/.agents/skills/`.
 
-| Category        | Holds                                                               | Linked / installed? |
-| --------------- | ------------------------------------------------------------------- | ------------------- |
-| `engineering/`  | daily code work — scaffolding, code changes, debugging, methodology | yes                 |
-| `sdlc/`         | phase skills for the lifecycle — debug, review, retro               | yes                 |
-| `productivity/` | daily non-code workflow tools                                       | yes                 |
-| `misc/`         | kept around but rarely used                                         | yes                 |
-| `personal/`     | tied to one person's own setup, not promoted                        | no                  |
-| `in-progress/`  | drafts not yet ready to ship                                        | no                  |
-| `deprecated/`   | no longer used, retained for history                                | no                  |
+| Category        | Holds                                                 | Linked / installed? |
+| --------------- | ----------------------------------------------------- | ------------------- |
+| `engineering/`  | repo setup, repair, coordination, lint and audit      | yes                 |
+| `sdlc/`         | phase skills for the lifecycle — debug, review, retro | yes                 |
+| `productivity/` | daily non-code workflow tools                         | yes                 |
+| `misc/`         | kept around but rarely used                           | yes                 |
+| `personal/`     | tied to one person's own setup, not promoted          | no                  |
+| `in-progress/`  | drafts not yet ready to ship                          | no                  |
+| `deprecated/`   | no longer used, retained for history                  | no                  |
 
 A skill never nests inside another skill. Add a category by creating the directory with its
 own `README.md`.
