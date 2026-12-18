@@ -182,9 +182,9 @@ def main(argv):
     for d in dupes:
         print("  ! duplicate deny rule not managed here, left in place: %s" % d)
 
-    # The inventory is compared on its own. Rules can already sit in the settings -- put there
-    # by hand, or by a run whose inventory write was lost -- and the settings then need no
-    # change, but the inventory must still record them, or a later version cannot withdraw them.
+    # The inventory is compared on its own. Rules can already sit in the settings. A person
+    # added them, or a run lost its inventory write. The settings then need no change, but the
+    # inventory must still record them. Otherwise a later version cannot withdraw them.
     owned = owned_deny(rules) + owned_allow(rules, args.file)
     settings_changed = hook_changed or deny_changed or allow_changed
     inventory_changed = previous != owned
@@ -529,10 +529,14 @@ def _selftest():
                 and merge_deny(got, arules, inv)[0] is False,
             )
 
-            # (f) the rules are already in the settings -- put there by hand, or by a run
-            # whose inventory write was lost -- but the inventory does not list them. The
-            # settings need no change, yet the inventory must still record what it owns, or
-            # a later version can never withdraw those rules.
+            # (f) the rules are already in the settings, but the inventory does not list them.
+            # A person added them, or a run lost its inventory write. The settings need no
+            # change. The inventory must still record what it owns, or a later version can
+            # never withdraw those rules. The settings are stored compact, so any rewrite of
+            # the file changes its bytes and the last check can fail.
+            installed = _load(f_other, {})
+            with open(f_other, "w", encoding="utf-8") as fh:
+                json.dump(installed, fh, separators=(",", ":"))
             with open(inv_path, "w", encoding="utf-8") as fh:
                 json.dump(owned_deny(arules), fh)
             before_settings = open(f_other, encoding="utf-8").read()
