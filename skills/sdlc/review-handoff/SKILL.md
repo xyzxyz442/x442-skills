@@ -18,8 +18,8 @@ never changes the code under review.
 - The person asks to review a branch, a commit range, or a change before they close the work.
 
 Do not use it to review a plan or a design doc: this skill reviews a change against its handoff.
-Do not use it to fix the code under review. Do not use it when the change has no spec and nobody
-can say what it should do. Ask for the spec first, and stop if there is none.
+Do not use it to fix the code under review. When the change has no spec, ask the person for one.
+Stop if nobody can say what the change should do.
 
 ## Review cold
 
@@ -44,8 +44,8 @@ If you cannot tell, the session is warm. A warm session never reviews inline.
 - **One whole-review sub-agent.** The session is warm. One fresh sub-agent runs steps 1 to 9. The
   session re-runs every returned finding and applies the verdict.
 
-A diff is **big** when it has more than 300 changed lines or more than 8 files. Count untracked
-files. Measure with `git diff --merge-base BASE --shortstat`.
+A diff is **big** when it has more than 300 changed lines or more than 8 files. Measure with
+`git diff --merge-base BASE --shortstat`, then add each untracked file and its line count.
 
 State how many sub-agents you will start and why. Wait for a yes where the person's rules ask for
 one. A sub-agent gets the diff commands, the commit list, the handoff path and the sources, as in
@@ -62,7 +62,7 @@ When the repo has `.agents/handoff/`, use
   `handoff claim ID "reviewing"`. The CLI does not record who reviews, so you decide the hat from
   the doc and the session.
 - **The verdict line.** Every verdict starts `## Current state` with one line:
-  `Review verdict — VERDICT — DATE`. The findings and the commands that you ran follow it. A later
+  `Review verdict — VERDICT — YYYY-MM-DD`. The findings and the commands that you ran follow it. A later
   session tells a reviewed doc from an unreviewed one by this line.
 - **ship.** Run the handoff's `## Verify` yourself. Write the verdict line and what you ran. Then
   run `handoff release ID --status open "review verdict ship — waiting for the person to close"`.
@@ -73,7 +73,8 @@ When the repo has `.agents/handoff/`, use
 - **fix or rework.** Write the verdict line and the findings, each with its proof. Under the
   lease, delete the `review:` line from the frontmatter. Never set it to `done`: that means
   reviewed and passed. Leave `reviewer:` as it is. Then run
-  `handoff release ID --status open "review verdict fix — N findings"`. The author claims the doc,
+  `handoff release ID --status open "review verdict VERDICT — N findings"`, with `fix` or `rework`
+  as VERDICT. The author claims the doc,
   fixes it, and hands it back with `--for-review`.
 - **reject.** Write the verdict line and its reason. Delete `review:`. Run
   `handoff release ID --status open "review verdict reject — REASON"`. Withdrawing the work is the
@@ -89,7 +90,8 @@ report and the verdict in the conversation, and say once that it does not surviv
 ## Step 1 — Pin the change
 
 Use the commit or range that the handoff or the person names. Else use the merge base of the
-branch with its target. The diff is `git diff --merge-base BASE` plus
+branch with its target. BASE is the commit before the change: for a range `A..B`, BASE is `A`.
+The diff is `git diff --merge-base BASE` plus
 `git ls-files --others --exclude-standard`. List the commits with `git log BASE..HEAD --oneline`.
 
 Run `git rev-parse BASE` and check that the diff is not empty. A bad ref or an empty diff fails
@@ -109,16 +111,17 @@ Done when you can list the requirements that the review will check, each with it
 
 ## Step 3 — Intent and necessity
 
-State the goal in one sentence. On every review, ask once if a simpler change reaches it. The
-options are: do nothing, reuse what exists, make a smaller change, or solve it in another layer.
-A better option is the first finding.
+Write the goal as one sentence. On every review, ask once if a simpler change reaches it. Check
+four options: reuse code that already exists, a smaller change, a change in another layer, or no
+change at all. A better option is the necessity finding, and it comes first in the report.
 
 Done when the goal is one sentence, and the simpler-change question has a written answer.
 
 ## Step 4 — Trace
 
-For each claimed behaviour, follow the real path from entry to exit. Include the unchanged code on
-both sides of the diff. Bugs hide at the seams. A surprise on the path is a lead.
+For each claimed behaviour, follow the real path from entry to exit. Read the callers and the
+callees that the diff does not touch, because a fault often sits where new code meets old code. A
+surprise on the path is a lead.
 
 Done when each claimed behaviour has a traced path, and each surprise is a note.
 
@@ -168,12 +171,13 @@ questions list.
 Write one entry per finding, by severity. Each entry gives the finding with its `file:line`, why
 it matters, the evidence, and the smallest change. Keep these parts in this order:
 
-1. The spec axis section, then the standards axis section. Do not re-rank across the axes.
-2. The questions, apart from the defects.
-3. The cleared list: what you checked and found safe.
-4. One verdict with its biggest reason: `ship`, `fix`, `rework` or `reject`.
+1. The necessity finding from step 3, when there is one.
+2. The spec axis section, then the standards axis section. Do not re-rank across the axes.
+3. The questions, apart from the defects.
+4. The cleared list: what you checked and found safe.
+5. One verdict with its biggest reason: `ship`, `fix`, `rework` or `reject`.
 
-A `ship` verdict says what you traced and what you ran. Then write the board state from "The
+A `ship` verdict lists the paths you traced and the commands you ran. Then write the board state from "The
 board".
 
 Done when:
@@ -181,7 +185,7 @@ Done when:
 - [ ] Each entry has a `file:line`, evidence, and a smallest change.
 - [ ] The verdict has one word and one reason.
 - [ ] The handoff, or the conversation, shows the verdict line.
-- [ ] The code under review is unchanged: `git status` shows no edit from you.
+- [ ] The code under review is unchanged: `git status` shows no edit from you to the code under review.
 
 ## Red flags
 

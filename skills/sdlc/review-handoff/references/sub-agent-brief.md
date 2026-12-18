@@ -1,8 +1,9 @@
 # Sub-agent briefs
 
 `x442-review-handoff` uses these briefs in the sub-agent tiers. Fill each placeholder from the
-pinned change. Send the sub-agent the text of the brief and its inputs. Never send this session's
-history.
+pinned change. Send the sub-agent the text of the brief and its inputs. For Brief 3, also send the
+text of Briefs 1 and 2 below it, because its steps 5 and 6 use their rules. Never send this
+session's history.
 
 Three briefs follow:
 
@@ -15,7 +16,7 @@ Every brief carries the two rules below. Copy them into the brief as written.
 **Read-only.** Your review is read-only on this checkout. Do not change the working tree, the
 index, `HEAD` or any branch. Use `git show`, `git diff` and `git log` to read history. To see
 another revision, create a separate worktree with `git worktree add` in a temporary directory.
-Never move `HEAD` on this checkout.
+Never move `HEAD` on this checkout. Remove your worktree with `git worktree remove` when you finish.
 
 **No sub-agents.** Do all of this review yourself. Never start a sub-agent, and never start
 another reviewer for a second opinion. This process already gives the work every review it gets.
@@ -78,16 +79,17 @@ You review a change against its handoff, from start to end. The handoff is at HA
 these steps in order, and write each result:
 
 1. Pin the change. Check that the range resolves and that the diff is not empty.
-2. Read the spec in the handoff.
-3. State the goal in one sentence. Ask once if a simpler change reaches it.
-4. Trace each claimed behaviour from entry to exit, through the unchanged code on both sides.
+2. Read the spec in the handoff. List each unclear point as a question for the person.
+3. Write the goal as one sentence. Check reuse, a smaller change, another layer, and no change.
+4. Trace each claimed behaviour from entry to exit, and read the callers it does not touch.
 5. Report the spec axis, as in brief 1.
 6. Report the standards axis, as in brief 2.
-7. Find the callers. Find the one fact that makes the change safe, and run a proof of it.
+7. Find the one fact that makes the change safe, and run a proof. Name the rung you reached.
 8. Run each defect again before you report it. Merge findings that share a root cause.
 9. Write one entry per finding. Keep the two axes in separate sections.
 
-Give each entry the finding with its `file:line`, why it matters, the command and its output, and
+The rungs are: stated, pointed at the line, showed it cannot happen, ran it, reproduced it in the
+app. A better option from step 3 is the first entry. Give each entry the finding with its `file:line`, why it matters, the command and its output, and
 the smallest change. List what you checked and cleared. End with one verdict and its biggest
 reason. The verdict is `ship`, `fix`, `rework` or `reject`.
 
