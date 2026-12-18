@@ -131,7 +131,8 @@ matches. The newest is the latest date, then the highest `N`. A record with no `
 **Item dates.** An Activity item and a verdict take the date on their own line. A Ruled out line has
 no date, so it takes the doc's `updated` date. A Ruled out line is append-only, so its number `N`
 never changes, and the marker check removes the lines that an earlier retro saw. A commit takes its
-committer date.
+committer date. A doc with no `updated` or `created` date gives no item, and the script names it on
+stderr.
 
 Each item has a stable key, so the record can cite it:
 
@@ -150,7 +151,8 @@ Each item has a stable key, so the record can cite it:
   in each doc. A verdict counts from the bottom, because review-handoff writes the newest one first. `REPO` is the folder name of the `--repo` path.
 - A `re-review` item takes the date of its last hand-back line.
 - A commit that matches both `revert` and `fix` is a `revert`.
-- The script reads `git log HEAD --no-merges` in each repo. It lists each `fix` commit with its
+- The script reads `git log HEAD --no-merges` in each repo and filters by date itself, because git's
+  `--since` stops early on a rebased history. A repo with no commits gives no item. It lists each `fix` commit with its
   subject, its commit scope, and the top two folder levels of the files it changed. It does not
   group them. The agent groups.
 - An item prints its key, its date, its doc title or commit subject, and its text cut to one line.

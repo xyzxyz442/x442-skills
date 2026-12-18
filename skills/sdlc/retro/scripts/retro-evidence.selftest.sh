@@ -405,6 +405,92 @@ printf 'old\n' > "$T/aud/2026-10-01/diff.md"
 AUDIT="$T/aud" evq "$S" --since 2026-11-01 --json > "$T/out.json" 2> /dev/null
 expect audit "audit:2026-11-10 $T/aud/2026-11-10/diff.md" "$(pj "$T/out.json" "$KEYS") $(pj "$T/out.json" 'd["items"][0]["text"]')"
 
+# ---------------------------------------------------------------- repo-edges
+# An explicit repo with no commits has no evidence. A folder that is not a repo is refused.
+T="$SCRATCH/repoedges"
+plain "$T/sec/p-handoff.md" p
+mkdir -p "$T/emptyrepo" "$T/notrepo"
+git -C "$T/emptyrepo" init -q
+ev "$T/sec" --repo "$T/emptyrepo" --since 2026-11-01 --json > "$T/out.json" 2> /dev/null
+rc1=$?
+msg="$(ev "$T/sec" --repo "$T/notrepo" --since 2026-11-01 --json 2>&1 > /dev/null)"
+rc2=$?
+expect repo-edges "0 0 2 retro-evidence: cannot read git history" \
+  "$rc1 $(pj "$T/out.json" 'len(d["items"])') $rc2 $(printf '%s' "$msg" | cut -c1-39)"
+
+# ---------------------------------------------------------------- bundle-unknown
+msg="$(evq "$SCRATCH/bundle/sec" --since 2026-11-01 --bundle nope 2>&1 > /dev/null)"
+rc=$?
+expect bundle-unknown "2 retro-evidence: no bundle nope" "$rc $(printf '%s' "$msg" | cut -c1-30)"
+
+# ---------------------------------------------------------------- marker-archive
+T="$SCRATCH/markerarchive"
+S="$T/sec"
+plain "$S/p-handoff.md" p
+mkdoc "$S/archive/retro-2026-11-10-handoff.md" retro-2026-11-10-handoff "Retro" standalone 2026-11-10 2026-11-10 "" << 'EOF'
+## Window
+
+A window.
+EOF
+evq "$S" --today 2026-12-19 --json > "$T/out.json" 2> /dev/null
+expect marker-archive "retro-2026-11-10 marker" "$(pj "$T/out.json" 'd["window"]["marker"]') $(pj "$T/out.json" 'd["window"]["rule"]')"
+
+# ---------------------------------------------------------------- commit-window
+# A commit one day before the start is out. A commit cited under Watch carries, whatever its age.
+T="$SCRATCH/commitwindow"
+R="$T/wrepo"
+mkdir -p "$R"
+git -C "$R" init -q
+gc "$R" 2026-09-01 "fix(bug): ancient" a/old.py
+gc "$R" 2026-10-31 "fix(bug): day before" a/edge.py
+gc "$R" 2026-11-01 "fix(bug): on the day" a/day.py
+OLD="$(git -C "$R" log --format=%h --abbrev=7 --grep='ancient' -1)"
+EDGE="$(git -C "$R" log --format=%h --abbrev=7 --grep='day before' -1)"
+DAY="$(git -C "$R" log --format=%h --abbrev=7 --grep='on the day' -1)"
+plain "$T/sec/p-handoff.md" p
+{
+  printf -- '---\nid: retro-2026-11-01-handoff\ntitle: Retro\ntype: standalone\ncreated: 2026-11-01\n---\n\n'
+  printf '## Watch\n\n- `commit:wrepo:%s` — a lone fix.\n' "$OLD"
+} > "$T/sec/retro-2026-11-01-handoff.md"
+ev "$T/sec" --repo "$R" --today 2026-12-19 --json > "$T/out.json" 2> /dev/null
+FLAGS='{i["key"]: ",".join(i["flags"]) for i in d["items"]}'
+expect commit-window "2 watch marker-day" \
+  "$(pj "$T/out.json" 'len(d["items"])') $(pj "$T/out.json" "$FLAGS.get(\"commit:wrepo:$OLD\")") $(pj "$T/out.json" "$FLAGS.get(\"commit:wrepo:$DAY\")")"
+case "$(pj "$T/out.json" "$KEYS")" in
+  *"$EDGE"*) bad commit-window-edge "the day-before commit is in" ;;
+  *) ok commit-window-edge ;;
+esac
+
+# ---------------------------------------------------------------- no-date
+# A doc with no updated or created date cannot be placed in the window. Say so, do not drop it silently.
+T="$SCRATCH/nodate"
+S="$T/sec"
+mkdir -p "$S"
+printf -- '---\nid: n\ntitle: Doc N\ntype: coordination\n---\n\n## Ruled out\n\n- an approach — failed — a log\n' > "$S/n-handoff.md"
+msg="$(evq "$S" --since 2026-11-01 --json 2>&1 > "$T/out.json")"
+expect no-date "0 retro-evidence: n has no updated or created date" \
+  "$(pj "$T/out.json" 'len(d["items"])') $(printf '%s' "$msg" | cut -c1-48)"
+
+# ---------------------------------------------------------------- robust
+# Bad bytes in a doc do not crash the run. An audit folder named like a date but not one is ignored.
+# The output is in date order.
+T="$SCRATCH/robust"
+S="$T/sec"
+mkdoc "$S/r-handoff.md" r "Doc R" coordination 2026-11-01 2026-11-20 "" << 'EOF'
+## Activity
+
+- 2026-11-15 — reopened from archive by dev-a (c2294303).
+- 2026-11-05 — lease taken over from dev-a (7741941c) (expired 2026-11-05 19:07) by dev-b (5367fce0)
+EOF
+printf '\n- bad byte \377 here\n' >> "$S/r-handoff.md"
+mkdir -p "$T/aud/2026-13-45" "$T/aud/2026-11-02"
+printf 'x\n' > "$T/aud/2026-13-45/diff.md"
+printf 'x\n' > "$T/aud/2026-11-02/diff.md"
+AUDIT="$T/aud" evq "$S" --since 2026-11-01 --json > "$T/out.json" 2> "$T/err.txt"
+rc=$?
+expect robust "0 audit:2026-11-02,takeover:r:1,reopened:r:1" \
+  "$rc $(pj "$T/out.json" '",".join(i["key"] for i in d["items"])')"
+
 # ---------------------------------------------------------------- markdown
 evq "$SCRATCH/kinds/sec" --since 2026-11-01 > "$SCRATCH/kinds/out.md" 2> /dev/null
 miss="$(python3 -I -c '

@@ -77,7 +77,7 @@ def one_line(text: str) -> str:
 
 
 def parse_doc(path: str, rel: str) -> Doc:
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8", errors="replace") as fh:
         lines = fh.read().splitlines()
     fm: Dict[str, str] = {}
     body_start = 0
@@ -235,7 +235,11 @@ def doc_items(d: Doc) -> List[Dict[str, object]]:
 def git(repo: str, args: List[str]) -> Optional[str]:
     try:
         res = subprocess.run(
-            ["git", "-C", repo] + args, capture_output=True, text=True, check=False
+            ["git", "-C", repo] + args,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
         )
     except OSError:
         return None
@@ -254,23 +258,25 @@ def top_folders(repo: str, sha: str) -> str:
 
 
 def commit_items(
-    repo: str, start: str, all_history: bool
+    repo: str, start: str, watch: Set[str]
 ) -> Optional[List[Dict[str, object]]]:
     name = os.path.basename(os.path.abspath(repo))
-    args = ["log", "HEAD", "--no-merges", "--format=%H%x1f%cs%x1f%s"]
-    if not all_history:
-        # One day early, so a committer time zone cannot hide a commit. The date test below is exact.
-        early = (
-            datetime.date.fromisoformat(start) - datetime.timedelta(days=1)
-        ).isoformat()
-        args.append("--since=" + early)
-    out = git(repo, args)
+    if git(repo, ["rev-parse", "--git-dir"]) is None:
+        return None
+    if git(repo, ["rev-parse", "--verify", "-q", "HEAD"]) is None:
+        return []  # a repo with no commits has no evidence
+    # The whole log, filtered here by date: git's --since stops early on a history whose committer
+    # dates are out of order, such as a rebased one.
+    out = git(repo, ["log", "HEAD", "--no-merges", "--format=%H%x1f%cs%x1f%s"])
     if out is None:
         return None
     items: List[Dict[str, object]] = []
     for line in out.splitlines():
         sha, _, rest = line.partition("\x1f")
         date, _, subject = rest.partition("\x1f")
+        key = "commit:%s:%s" % (name, sha[:7])
+        if date < start and key not in watch:
+            continue
         if re.match(r"^[Rr]evert", subject):
             kind, scope = "revert", "-"
         else:
@@ -279,7 +285,7 @@ def commit_items(
                 continue
             kind, scope = "fix", (m.group(2) or "-")
         text = "%s | scope=%s | folders=%s" % (subject, scope, top_folders(repo, sha))
-        items.append(new_item("commit:%s:%s" % (name, sha[:7]), kind, date, name, text))
+        items.append(new_item(key, kind, date, name, text))
     return items
 
 
@@ -289,13 +295,23 @@ def audit_items(audit: str) -> List[Dict[str, object]]:
     dated = sorted(
         n
         for n in os.listdir(audit)
-        if DATE_RE.match(n) and os.path.isfile(os.path.join(audit, n, "diff.md"))
+        if is_date(n) and os.path.isfile(os.path.join(audit, n, "diff.md"))
     )
     if not dated:
         return []
     newest = dated[-1]
     path = os.path.join(audit, newest, "diff.md")
     return [new_item("audit:%s" % newest, "audit", newest, path, path)]
+
+
+def is_date(value: str) -> bool:
+    if not DATE_RE.match(value):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def valid_date(value: str) -> str:
@@ -403,9 +419,7 @@ def main(argv: List[str]) -> int:
 
     repos = args.repo or ["."]
     for repo in repos:
-        name = os.path.basename(os.path.abspath(repo))
-        need_all = any(k.startswith("commit:%s:" % name) for k in watch)
-        got = commit_items(repo, start, need_all)
+        got = commit_items(repo, start, watch)
         if got is None:
             if args.repo:
                 sys.stderr.write(
@@ -417,6 +431,7 @@ def main(argv: List[str]) -> int:
     items.extend(audit_items(os.path.expanduser(args.audit)))
 
     kept: List[Dict[str, object]] = []
+    undated: Set[str] = set()
     for it in items:
         key = str(it["key"])
         if key in classes:
@@ -424,12 +439,22 @@ def main(argv: List[str]) -> int:
         flags: List[str] = it["flags"]  # type: ignore[assignment]
         if key in watch:
             flags.append("watch")
+        elif not it["date"]:
+            undated.add(key.split(":")[1])
+            continue
         elif str(it["date"]) < start:
             continue
         if rule == "marker" and it["date"] == marker_day:
             flags.append("marker-day")
         flags.sort()
         kept.append(it)
+
+    for doc in sorted(undated):
+        sys.stderr.write(
+            "retro-evidence: %s has no updated or created date; its items are left out\n"
+            % doc
+        )
+    kept.sort(key=lambda it: (str(it["date"]), str(it["key"])))
 
     window = {
         "start": start,

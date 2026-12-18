@@ -60,20 +60,20 @@ The **marker** is the newest standalone doc in the section with an id like `retr
 the 30 days before today. The digest names the rule that set the window.
 
 The script sees a fix commit only in Conventional Commits form: `fix:`, `fix(scope):` or `fix!:`.
-A repo with no such subjects shows no fixes. A revert is a subject that starts `Revert` or `revert`.
+A revert is a subject that starts `Revert` or `revert`. An undated doc is left out, with a note.
 
 Each item has a key that the record cites:
 
-| Kind        | Key                | Evidence                                               |
-| ----------- | ------------------ | ------------------------------------------------------ |
-| `ruled-out` | `ruled-out:DOC:N`  | One line under `## Ruled out`                          |
-| `verdict`   | `verdict:DOC:N`    | A review verdict of `fix`, `rework` or `reject`        |
-| `reopened`  | `reopened:DOC:N`   | A closed doc that someone reopened                     |
-| `takeover`  | `takeover:DOC:N`   | A lease taken over from another session                |
-| `re-review` | `re-review:DOC`    | A doc handed back for review two times or more         |
-| `fix`       | `commit:REPO:SHA7` | A fix commit, as `SUBJECT \| scope=S \| folders=A,B`   |
-| `revert`    | `commit:REPO:SHA7` | A revert commit, in the same text form                 |
-| `audit`     | `audit:FOLDER`     | The newest audit diff in the window, as a path to read |
+| Kind        | Key                | Evidence                                                    |
+| ----------- | ------------------ | ----------------------------------------------------------- |
+| `ruled-out` | `ruled-out:DOC:N`  | One line under `## Ruled out`                               |
+| `verdict`   | `verdict:DOC:N`    | A review verdict of `fix`, `rework` or `reject`             |
+| `reopened`  | `reopened:DOC:N`   | A closed doc that someone reopened                          |
+| `takeover`  | `takeover:DOC:N`   | A lease taken over from another session                     |
+| `re-review` | `re-review:DOC`    | A doc handed back for review two times or more              |
+| `fix`       | `commit:REPO:SHA7` | A fix commit, as `SUBJECT \| scope=S \| folders=A,B`        |
+| `revert`    | `commit:REPO:SHA7` | A revert commit, in the same text form                      |
+| `audit`     | `audit:YYYY-MM-DD` | The newest audit diff in the window. Read the file it names |
 
 `DOC` is the doc id without `-handoff`. `N` counts from 1 in file order, a verdict from the bottom.
 
