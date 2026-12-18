@@ -92,6 +92,19 @@ class Load(TmpCase):
             seen.load(self.tmp)
         self.assertIn("seen.json", str(cm.exception))
 
+    def test_load_rejects_install_on_agent(self):
+        for kind in ("agent", "command"):
+            bad = self.entry(decision="install", kind=kind)
+            self.write(
+                json.dumps(
+                    {"schema": 1, "sources": {}, "items": {"acme/skills/a": bad}}
+                )
+            )
+            with self.assertRaises(ValueError) as cm:
+                seen.load(self.tmp)
+            self.assertIn("seen.json", str(cm.exception))
+            self.assertIn("acme/skills/a", str(cm.exception))
+
     def test_save_then_load_round_trips(self):
         data = seen.load(self.tmp)
         seen.decide(data, item("skills/a"), "input", "needs work", "ho-1", TODAY)
@@ -196,6 +209,13 @@ class ParseSeed(unittest.TestCase):
         with self.assertRaises(ValueError):
             seen.parse_seed(text)
 
+    def test_parse_seed_refuses_empty_reason(self):
+        text = "## Seed\n\n| Item | Decision | Reason | Handoff |\n| - | - | - | - |\n"
+        text += "| `acme/skills/skills/a` | skip | | |\n"
+        with self.assertRaises(ValueError) as cm:
+            seen.parse_seed(text)
+        self.assertIn("acme/skills/skills/a", str(cm.exception))
+
     def test_parse_seed_needs_heading(self):
         with self.assertRaises(ValueError):
             seen.parse_seed("# Notes\n\n| Item | Decision | Reason | Handoff |\n")
@@ -242,6 +262,40 @@ class Seed(TmpCase):
             e = data["items"]["acme/skills/principles/%s" % n]
             self.assertEqual((e["decision"], e["handoff"]), ("input", "ho-3"))
         self.assertNotIn("handoff", data["items"]["acme/skills/skills/other"])
+
+    def test_seed_installed_agent_or_command_falls_to_watch(self):
+        items = [item("agents/x.md", "agent"), item("commands/y.md", "command")]
+        data = seen.load(self.tmp)
+        counts = seen.seed(data, [], items, set(), {i["id"] for i in items}, TODAY)
+        self.assertEqual(counts, {"watch": 2})
+        for i in items:
+            e = data["items"][i["id"]]
+            self.assertEqual(
+                (e["decision"], e["reason"]), ("watch", "baseline 2026-12-18")
+            )
+
+    def test_seed_refuses_install_row_on_agent(self):
+        rows = [
+            {
+                "pattern": "acme/skills/*",
+                "decision": "install",
+                "reason": "r",
+                "handoff": None,
+            }
+        ]
+        data = seen.load(self.tmp)
+        with self.assertRaises(ValueError) as cm:
+            seen.seed(data, rows, [item("agents/x.md", "agent")], set(), set(), TODAY)
+        self.assertIn("acme/skills/*", str(cm.exception))
+        self.assertIn("acme/skills/agents/x.md", str(cm.exception))
+
+    def test_seed_names_an_item_without_a_release(self):
+        bare = item("skills/a")
+        del bare["release"]
+        data = seen.load(self.tmp)
+        with self.assertRaises(ValueError) as cm:
+            seen.seed(data, [], [bare], set(), set(), TODAY)
+        self.assertIn("acme/skills/skills/a", str(cm.exception))
 
     def test_seed_first_matching_row_wins(self):
         rows = [

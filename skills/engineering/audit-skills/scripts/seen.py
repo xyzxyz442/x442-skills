@@ -56,6 +56,11 @@ def load(root: Path) -> dict:
         if not isinstance(e, dict):
             raise ValueError("%s: %s is not an object" % (path, item_id))
         _check(item_id, e.get("decision"), e.get("handoff"), str(path))
+        if e["decision"] == "install" and e.get("kind") != "skill":
+            raise ValueError(
+                "%s: %s has decision install on a %s, only a skill installs"
+                % (path, item_id, e.get("kind"))
+            )
     return data
 
 
@@ -66,6 +71,8 @@ def save(root: Path, data: dict) -> None:
 def _entry(
     item: dict, decision: str, reason: str, handoff: str | None, today: date
 ) -> dict:
+    if "release" not in item:
+        raise ValueError("%s: item has no release" % item.get("id"))
     e = {
         "repo": item["repo"],
         "path": item["path"],
@@ -127,6 +134,8 @@ def parse_seed(text: str) -> list[dict]:
                 "seed row needs Item, Decision and Reason: %s" % line.strip()
             )
         decision = cells[1].strip().lower()
+        if not cells[2]:
+            raise ValueError("seed row %s has an empty Reason" % pattern)
         handoff = (cells[3] if len(cells) > 3 else "").strip("`").strip() or None
         _check("seed row %s" % pattern, decision, handoff, "seed")
         rows.append(
@@ -155,9 +164,14 @@ def seed(
         )
         if row:
             decision, reason, handoff = row["decision"], row["reason"], row["handoff"]
+            if decision == "install" and it["kind"] != "skill":
+                raise ValueError(
+                    "seed row %s says install for %s, a %s; only a skill installs"
+                    % (row["pattern"], it["id"], it["kind"])
+                )
         elif it["id"] in ledger_ids:
             decision, reason, handoff = "adapt", "in the adapted ledger", None
-        elif it["id"] in installed_ids:
+        elif it["id"] in installed_ids and it["kind"] == "skill":
             decision, reason, handoff = "install", "installed", None
         else:
             decision, reason, handoff = "watch", "baseline %s" % today.isoformat(), None
