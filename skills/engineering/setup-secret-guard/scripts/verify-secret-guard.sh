@@ -631,7 +631,7 @@ d = json.load(open('$SETTINGS'))
 rule = 'Bash(%s/bin/redact-view:*)' % os.path.abspath('${HOME_DIR}')
 print('yes' if rule in d.get('permissions', {}).get('allow', []) else 'no')" 2> /dev/null || echo no)"
     if [ "$ALLOWED" = "yes" ]; then
-      ok "wiring.allow" "the viewer is allowed by full path, so a redacted read never prompts"
+      ok "wiring.allow" "the viewer is allowed by full path, so a direct viewer call does not prompt"
     else
       warn "wiring.allow" "no allow rule for ${HOME_DIR}/bin/redact-view — every redacted read prompts; the hook still guards. Re-run setup-secret-guard.sh"
     fi

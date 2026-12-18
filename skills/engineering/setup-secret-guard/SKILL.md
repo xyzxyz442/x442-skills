@@ -55,8 +55,8 @@ policy. A shared verdict vocabulary would drag an `ask` into a bash CLI with no 
 - `permissions.deny` in the tool's settings — covers credential-**named** files (`.env*`,
   `*.env`, `.envrc`, keys, kubeconfigs) for `Read`/`Edit`, whose output a hook cannot filter.
 - `permissions.allow` in the home layer — allows `redact-view` and `secret-scan` by full path, so a
-  redacted read never shows a prompt. Claude Code still checks the other stages of a pipeline on
-  their own.
+  direct call of a viewer does not prompt. Claude Code still checks the other stages of a pipeline,
+  and any `$( )` in the call, on their own.
 - The `AGENTS.md` block — the rules an agent follows where no hook can intercept.
 
 ### The verbs are not on PATH, by design

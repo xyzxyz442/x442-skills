@@ -195,6 +195,25 @@ def unreadable_arg_cases():
         checked += 1
         if "cannot read <redacted len=" not in out.stderr:
             failures.append(f"unreadable-arg/{tool}: no fingerprint in the error")
+    # secret-scan reports a credential-shaped NAME before it opens anything. An argument
+    # that only looks like one (an expanded file that mentions id_rsa) names no file, so it
+    # is reported as a fingerprint too. A real file keeps its path: that is not a secret.
+    scan = os.path.join(here, "secret-scan")
+    expanded = f"DB_URL=postgres://u:{value}@h/db\nKEY_FILE=/home/u/.ssh/id_rsa"
+    out = subprocess.run([scan, expanded], capture_output=True, text=True)
+    checked += 1
+    if value in out.stdout + out.stderr:
+        failures.append("unreadable-arg/secret-scan/name: printed the argument raw")
+    with tempfile.TemporaryDirectory() as d:
+        real = os.path.join(d, "id_rsa")
+        with open(real, "w") as fh:
+            fh.write("not a key\n")
+        out = subprocess.run([scan, real], capture_output=True, text=True)
+        checked += 1
+        if f"credential-path\t{real}" not in out.stdout:
+            failures.append(
+                "unreadable-arg/secret-scan/name: a real file lost its path"
+            )
     return checked, failures
 
 
