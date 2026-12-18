@@ -182,22 +182,35 @@ def main(argv):
     for d in dupes:
         print("  ! duplicate deny rule not managed here, left in place: %s" % d)
 
-    if not (hook_changed or deny_changed or allow_changed):
+    # The inventory is compared on its own. Rules can already sit in the settings -- put there
+    # by hand, or by a run whose inventory write was lost -- and the settings then need no
+    # change, but the inventory must still record them, or a later version cannot withdraw them.
+    owned = owned_deny(rules) + owned_allow(rules, args.file)
+    settings_changed = hook_changed or deny_changed or allow_changed
+    inventory_changed = previous != owned
+
+    if not (settings_changed or inventory_changed):
         print("  = settings up to date")
         return 0
     if args.dry_run:
-        print("  ~ would update %s" % args.file)
+        if settings_changed:
+            print("  ~ would update %s" % args.file)
+        else:
+            print("  ~ would record the rules it owns in %s" % inventory_path)
         return 0
 
-    owned = owned_deny(rules) + owned_allow(rules, args.file)
     os.makedirs(os.path.dirname(os.path.abspath(args.file)) or ".", exist_ok=True)
-    with open(args.file, "w", encoding="utf-8") as fh:
-        json.dump(settings, fh, indent=2)
-        fh.write("\n")
+    if settings_changed:
+        with open(args.file, "w", encoding="utf-8") as fh:
+            json.dump(settings, fh, indent=2)
+            fh.write("\n")
     with open(inventory_path, "w", encoding="utf-8") as fh:
         json.dump(owned, fh, indent=2)
         fh.write("\n")
-    print("  + %s (hook, deny and allow rules)" % args.file)
+    if settings_changed:
+        print("  + %s (hook, deny and allow rules)" % args.file)
+    else:
+        print("  + %s (the rules it owns)" % inventory_path)
     return 0
 
 
@@ -514,6 +527,29 @@ def _selftest():
                 "a repeat run on the new inventory changes nothing",
                 merge_allow(got, arules, inv, f_other) is False
                 and merge_deny(got, arules, inv)[0] is False,
+            )
+
+            # (f) the rules are already in the settings -- put there by hand, or by a run
+            # whose inventory write was lost -- but the inventory does not list them. The
+            # settings need no change, yet the inventory must still record what it owns, or
+            # a later version can never withdraw those rules.
+            with open(inv_path, "w", encoding="utf-8") as fh:
+                json.dump(owned_deny(arules), fh)
+            before_settings = open(f_other, encoding="utf-8").read()
+            main(argv + ["--dry-run"])
+            check(
+                "a dry run does not write the inventory",
+                rv not in _load(inv_path, []),
+            )
+            rc = main(argv)
+            inv = _load(inv_path, [])
+            check(
+                "rules already present are still recorded as owned",
+                rc == 0 and rv in inv and ss in inv and "Read(**/.env)" in inv,
+            )
+            check(
+                "recording ownership leaves the settings file untouched",
+                open(f_other, encoding="utf-8").read() == before_settings,
             )
         finally:
             if saved_home is None:
