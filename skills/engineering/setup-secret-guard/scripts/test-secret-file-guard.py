@@ -267,6 +267,12 @@ def substitution_cases():
         'echo "$(docker exec c cat .env)"',
         'echo "$(kubectl exec p -- cat .env)"',
         "echo \"$(bash -c 'cat .env')\"",
+        # A `)` that closes an operand's own substitution does not end the read.
+        "head -n $(echo 5) .env",
+        "nl -w $(echo 3) .env",
+        "cat <(echo a) .env",
+        'cat a "b c)" .env',
+        "head -n `echo 5` .env",
     )
     # A head/tail limit must stay inside the substitution it was written in.
     shapes = (
@@ -281,6 +287,7 @@ def substitution_cases():
         'git commit -m "docs: say cat .env is rewritten"',
         'echo "$(date)"',
         "echo hi # $(cat .env)",
+        'echo "`cat VERSION` names .env"',
         # Text after the substitution closes is not part of the read.
         'git commit -m "bump $(cat VERSION) and fix .env loading"',
         'echo "version $(cat VERSION)" > .env.example',
