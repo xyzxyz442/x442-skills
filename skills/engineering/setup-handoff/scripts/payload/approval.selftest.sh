@@ -279,6 +279,11 @@ HW_VBANNER="$(cd "$HW" && printf '{}' | env -u HANDOFF_BIN bash "$HWB/scripts/ho
 mv "$HWB/handoff.aside" "$HWB/handoff"
 chk_contains "the banner verifies through a vendored, non-executable CLI" \
   "$(printf '%s\n' "$HW_VBANNER" | grep 'fixture-touch-handoff')" "APPROVAL: approve by fixture-touch (verified)"
+# An open call is not part of the ask: a line added under ## Open calls leaves a verified approval
+# verified (the ask is Context, Where, Verify and Decisions).
+printf '\n## Open calls\n\n- Keep the flag? — yes — none\n' >> "$HWB/fixture-touch-handoff.md"
+hb "$HW" verify-approval fixture-touch > /dev/null
+chk "an open call added after approval does not void it" "0" "$?"
 awk '{ print } /^## Decisions$/ { print ""; print "- a decision added after approval" }' \
   "$HWB/fixture-touch-handoff.md" > "$HWB/t" && cat "$HWB/t" > "$HWB/fixture-touch-handoff.md"
 chk_contains "an edit to Decisions voids a hardware approval" \

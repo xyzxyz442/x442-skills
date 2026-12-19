@@ -633,6 +633,25 @@ missing_boxes() { # path evidence -> NAME per line
   done < <(doc_boxes "$1")
 }
 
+# open-calls-awk:begin
+open_calls() { # path -> one unanswered call line per line
+  # Level B. A call is any list line under "## Open calls"; it is answered when it holds the exact
+  # marker " — answered — ". Fenced blocks and <!-- --> comment blocks are text, never calls, and a
+  # doc may carry the heading more than once. The em dash is matched with index() on the whole line,
+  # never by byte offset, so BSD awk, mawk and gawk (UTF-8) count the same lines. hooks.sh carries
+  # a byte-identical copy of this block, and the selftest compares the two.
+  awk '
+    /^```/ { fence = !fence; next }
+    fence { next }
+    incomment { if (index($0, "-->")) incomment = 0; next }
+    index($0, "<!--") { if (!index($0, "-->")) incomment = 1; next }
+    $0 == "## Open calls" { inside = 1; next }
+    /^## / { inside = 0; next }
+    inside && /^- / && !index($0, " — answered — ") { print }
+  ' "$1"
+}
+# open-calls-awk:end
+
 # Extract the spliced Result block from a doc (or a brief), bounded by the same marker pair
 # splice_result writes. Shared by import_result (reading the RETURNED brief's Result) and
 # cmd_release's copied-evidence check (reading the DOC's spliced Result) so both scan exactly the
@@ -3427,6 +3446,11 @@ cmd_list() {
       extra="$extra  ⇤ review${rvw_h:+ → $rvw_h}"
     fi
     [ -n "$(meta "$f" plan)" ] && extra="$extra  · plan"
+    # Calls the slice handed back and nobody answered. A count, never the text: the doc holds it.
+    local oc_n
+    oc_n="$(open_calls "$f" | awk 'END { print NR }')"
+    [ "$oc_n" = 1 ] && extra="$extra  · 1 open call"
+    [ "$oc_n" -gt 1 ] && extra="$extra  · $oc_n open calls"
     # A signed approval (ADR 0031), shown and never enforced. Only a doc that carries the section
     # pays for a check, which runs ssh-keygen and python3. A subshell, so nothing in it can end the
     # listing.
@@ -6690,6 +6714,21 @@ $(printf '%s\n' "$reasons" | sed 's/^/  - /')"
     [ -n "$missing_box_names" ] && {
       echo "⚠️  the release note does not name the box(es) declared in ## Verify: $missing_box_names. Name each box and what it showed."
     }
+  fi
+
+  # Level B: calls still unanswered under "## Open calls" are decisions the person never made. Say
+  # so, name them, and log the exception. Never a refusal. Before `done` archives the doc, so the
+  # log line travels with it.
+  if [ "$status" = "done" ]; then
+    local oc_lines oc_count
+    oc_lines="$(open_calls "$f")"
+    if [ -n "$oc_lines" ]; then
+      oc_count="$(printf '%s\n' "$oc_lines" | awk 'END { print NR }')"
+      echo "⚠️  closed with $oc_count unanswered open call(s):"
+      printf '%s\n' "$oc_lines" | sed 's/^/    /'
+      echo "    To put them back in front of the person: release $id --status open, then release $id --for-review --reviewer HANDLE."
+      log_activity "$f" "closed with $oc_count unanswered open call(s)"
+    fi
   fi
 
   # Last, after every check that can still refuse this release, so a refused release leaves the

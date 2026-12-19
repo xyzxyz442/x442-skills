@@ -97,3 +97,82 @@ insert_into_verify "$VBB/vb-c-handoff.md" 'Run the selftest and read the output.
 OUT="$(hb "$VB" release vb-c --status done --verified-by "ran it — file.sh:1")"
 chk_contains "a doc with no boxes still closes" "$OUT" "→ done"
 chk "a doc with no boxes gets no box warning" "0" "$(printf '%s' "$OUT" | grep -c 'box')"
+
+printf '\nopen calls go back to the person\n'
+OC="$(mkboard)"
+OCB="$OC/.agents/handoff"
+hb "$OC" new oc-a --title "Calls" > /dev/null
+cat >> "$OCB/oc-a-handoff.md" << 'DOCEOF'
+
+## Open calls
+
+- Keep the old flag one more release? — remove it now — a script may still pass it
+- Rename the column? — keep the name — a report reads it
+- Split the module? — no — none — answered — not now
+- Cache the index? — no — slow list — answered
+DOCEOF
+chk_contains "list counts the unanswered calls" "$(hb "$OC" list | grep 'oc-a-handoff')" "3 open calls"
+hb "$OC" claim oc-a "w" > /dev/null
+OUT="$(hb "$OC" release oc-a --status done --verified-by "ran it — file.sh:1")"
+chk_contains "done warns with the count" "$OUT" "closed with 3 unanswered open call(s)"
+chk_contains "and lists a call" "$OUT" "Rename the column?"
+chk_contains "and gives the way back" "$OUT" "release oc-a-handoff --status open, then release oc-a-handoff --for-review"
+chk_contains "the Activity log records the exception" "$(cat "$OCB/archive/oc-a-handoff.md")" "closed with 3 unanswered open call(s)"
+chk "the release still closes the doc" "yes" "$([ -f "$OCB/archive/oc-a-handoff.md" ] && echo yes || echo no)"
+hb "$OC" new oc-b --title "All answered" > /dev/null
+printf '\n## Open calls\n\n- A? — b — c — answered — b\n' >> "$OCB/oc-b-handoff.md"
+chk "a doc with every call answered shows no count" "0" "$(hb "$OC" list | grep 'oc-b-handoff' | grep -c 'open call')"
+hb "$OC" new oc-c --title "Template" > /dev/null
+chk "a new doc from the template has an Open calls section" "1" "$(grep -c '^## Open calls$' "$OCB/oc-c-handoff.md")"
+chk "and the template comments hold no call or box line" "0" "$(grep -c '^- ' "$OCB/oc-c-handoff.md")"
+hb "$OC" claim oc-c "w" > /dev/null
+OUT="$(hb "$OC" release oc-c --status done --verified-by "ran it — file.sh:1")"
+chk_contains "the template doc closes" "$OUT" "→ done"
+chk "and closes with no box or call warning" "0" "$(printf '%s' "$OUT" | grep -c 'open call\|does not name the box')"
+# One call counts once: a single call reads "1 open call", and "answered" without the marker stays open.
+hb "$OC" new oc-e --title "One" > /dev/null
+printf '\n## Open calls\n\n- x — answered\n' >> "$OCB/oc-e-handoff.md"
+chk_contains "one call reads as singular" "$(hb "$OC" list | grep 'oc-e-handoff')" "· 1 open call"
+chk "and not as plural" "0" "$(hb "$OC" list | grep 'oc-e-handoff' | grep -c 'open calls')"
+# A call inside a fence or a comment is text, and a call after the next heading is not in the section.
+hb "$OC" new oc-f --title "Fenced" > /dev/null
+cat >> "$OCB/oc-f-handoff.md" << 'DOCEOF'
+
+## Open calls
+
+```text
+- fenced? — a — b
+```
+<!--
+- commented? — a — b
+-->
+- real? — a — b
+
+## Suggested skills
+
+- not a call? — a — b
+DOCEOF
+chk_contains "only the real call counts" "$(hb "$OC" list | grep 'oc-f-handoff')" "· 1 open call"
+# Parity: the banner and list count the same calls, on a prefix-layout board too.
+hb "$OC" new oc-d --title "Parity" > /dev/null
+printf '\n## Open calls\n\n- One? — a — b\n- Two? — a — b\n' >> "$OCB/oc-d-handoff.md"
+cp "$SRC/hooks.sh" "$OCB/scripts/hooks.sh"
+oc_rows() { # board -> the banner, one row per line
+  (cd "$1" && printf '{}' | bash "$1/.agents/handoff/scripts/hooks.sh" --kind sessionstart --tool claude --project-dir "$1" 2>&1) \
+    | awk '{ gsub(/\\n/, "\n"); print }'
+}
+chk_contains "the banner shows the same count as list" "$(oc_rows "$OC" | grep 'oc-d-handoff')" "2 open calls"
+chk "the counting program is identical in both files" \
+  "$(sed -n '/# open-calls-awk:begin/,/# open-calls-awk:end/p' "$SRC/handoff")" \
+  "$(sed -n '/# open-calls-awk:begin/,/# open-calls-awk:end/p' "$SRC/hooks.sh")"
+chk "and the shared program is not empty" "yes" "$([ -n "$(sed -n '/# open-calls-awk:begin/,/# open-calls-awk:end/p' "$SRC/handoff")" ] && echo yes || echo no)"
+OP="$(mkboard)"
+OPB="$OP/.agents/handoff"
+printf '{\n  "topology": "single-repo",\n  "ttlHours": 4,\n  "groupLayout": "prefix",\n  "groups": ["libs"]\n}\n' > "$OPB/handoff.json"
+ohp() { HANDOFF_GROUP=libs hb "$OP" "$@"; }
+ohp new op-a --title "Prefix parity" > /dev/null
+printf '\n## Open calls\n\n- One? — a — b\n- Two? — a — b\n- Three? — a — b — answered — c\n' >> "$OPB/libs--op-a-handoff.md"
+cp "$SRC/hooks.sh" "$OPB/scripts/hooks.sh"
+chk_contains "list counts the calls on a prefix board" "$(ohp list | grep 'op-a-handoff')" "2 open calls"
+OP_BANNER="$( (cd "$OP" && printf '{}' | HANDOFF_GROUP=libs bash "$OPB/scripts/hooks.sh" --kind sessionstart --tool claude --project-dir "$OP" 2>&1) | awk '{ gsub(/\\n/, "\n"); print }')"
+chk_contains "the banner shows the same count on a prefix board" "$(printf '%s\n' "$OP_BANNER" | grep 'op-a-handoff')" "2 open calls"
