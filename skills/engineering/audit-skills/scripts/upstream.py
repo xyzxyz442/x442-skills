@@ -18,7 +18,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -208,6 +208,7 @@ FULL_SHA = re.compile(r"[0-9a-f]{40}")
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SAFE_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
 UNSAFE_NOTE = "(no command — unsafe name)"
+NOT_GITHUB_NOTE = "(no command — not a GitHub origin)"
 NO_RELEASE_NOTE = "(no command — release commit not found)"
 
 
@@ -374,7 +375,9 @@ def _one_gh(e: dict, accepted: dict, cache: _Cache) -> dict:
     return r
 
 
-def _has_commit(clone: Path, sha: str) -> bool:
+def _has_commit(clone: Path, sha: str | None) -> bool:
+    if not sha:
+        return False
     try:
         sources.git(clone, "cat-file", "-e", "%s^{commit}" % sha)
         return True
@@ -392,7 +395,7 @@ def _is_ancestor(clone: Path, older: str, newer: str) -> bool:
 
 def _log(clone: Path, rev: str, path: str, since: str | None) -> list[dict]:
     """At most PAGE commits of `rev` that touch `path`, newest first."""
-    args = ["log", "--max-count=%d" % PAGE, "--format=%H%x1f%cI%x1f%s"]
+    args = ["log", "--max-count=%d" % PAGE, "--format=%H%x1f%ct%x1f%s"]
     if since:
         args.append("--since=%s" % since)
     args.append(rev)
@@ -401,7 +404,15 @@ def _log(clone: Path, rev: str, path: str, since: str | None) -> list[dict]:
     out = []
     for line in sources.git(clone, *args).splitlines():
         sha, when, subject = (line.split("\x1f", 2) + ["", ""])[:3]
-        out.append({"sha": sha, "date": when, "subject": subject})
+        # UTC with a Z, as the commits API gives it, whatever offset the commit was made at.
+        stamp = datetime.fromtimestamp(int(when), timezone.utc)
+        out.append(
+            {
+                "sha": sha,
+                "date": stamp.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "subject": subject,
+            }
+        )
     return out
 
 
@@ -421,9 +432,8 @@ def _one_clone(e: dict, accepted: dict, clone: dict) -> dict | None:
         if e["kind"] == "adapted":
             if not _has_commit(where, sha):
                 return None
-            try:
-                recorded = sources.git(where, "rev-parse", "%s:%s" % (sha, path))
-            except sources.GitError:
+            recorded = sources.object_id(where, sha, path)
+            if recorded is None:
                 r["reason"] = "%s is missing at %s" % (
                     path or "the root folder",
                     sha[:7],
@@ -431,9 +441,8 @@ def _one_clone(e: dict, accepted: dict, clone: dict) -> dict | None:
                 return r
         else:
             recorded, acc = _recorded(e, accepted)
-        try:
-            head = sources.git(where, "rev-parse", "%s:%s" % (rsha, path))
-        except sources.GitError:
+        head = sources.object_id(where, rsha, path)
+        if head is None:
             at = rel["name"] if rel["kind"] == "tag" else rsha[:7]
             r["reason"] = "%s is missing at %s" % (path or "the root folder", at)
             if e["kind"] == "adapted" and path:

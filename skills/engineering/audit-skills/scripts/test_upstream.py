@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -604,6 +605,34 @@ class CloneCheck(unittest.TestCase):
         e = adapted(repo="acme/x", commit=self.c1, path="skills/acme-a")
         (r,), gh = self.check([e])
         self.assertEqual(r["state"], "gone")
+        self.assertEqual(gh.calls, [])
+
+    def test_a_missing_sha_runs_no_git(self):
+        with mock.patch("subprocess.run") as run:
+            self.assertFalse(upstream._has_commit(self.clone, None))
+            self.assertFalse(upstream._has_commit(self.clone, ""))
+        run.assert_not_called()
+
+    def test_clone_commit_dates_are_utc_with_a_z(self):
+        with mock.patch.dict(
+            os.environ, {"GIT_COMMITTER_DATE": "2026-10-01T23:30:00+02:00"}
+        ):
+            c3 = gf.commit(self.clone, {"skills/acme-a/SKILL.md": "three\n"}, "third")
+        (r,), _ = self.check([installed(commit=self.c2, tree=self.t2)])
+        self.assertEqual(
+            [(c["sha"], c["date"]) for c in r["commits"]],
+            [(c3, "2026-10-01T21:30:00Z")],
+        )
+
+    def test_a_git_error_other_than_a_missing_object_is_not_gone(self):
+        c3 = gf.commit(self.clone, {"skills/acme-a/SKILL.md": "three\n"}, "third")
+        clones = self.clones()
+        root = gf.run(self.clone, "rev-parse", c3 + "^{tree}")
+        (self.clone / ".git" / "objects" / root[:2] / root[2:]).unlink()
+        e = adapted(repo="acme/x", commit=self.c1, path="skills/acme-a")
+        (r,), gh = self.check([e], clones=clones)
+        self.assertEqual(r["state"], "unreachable")
+        self.assertTrue(r["reason"])
         self.assertEqual(gh.calls, [])
 
     def test_unknown_commit_falls_back_to_gh(self):

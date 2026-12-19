@@ -475,9 +475,10 @@ def _read_source(src: dict, data: dict) -> tuple[dict, list]:
         return clone, []
     try:
         rel = sources.release(path, scope)
-        found = sources.discover(path, scope, rel["sha"], repo)
+        scanned = sources.scan_tree(path, scope, rel["sha"])
+        found = sources.discover(path, scope, rel["sha"], repo, scanned)
         clone["unreleased"] = sources.unreleased(path, scope, rel["sha"])
-        clone["plugins"] = sources.plugin_extras(path, scope, rel["sha"])
+        clone["plugins"] = sources.plugin_extras(path, scope, rel["sha"], scanned)
     except sources.GitError as e:
         pulled["skipped"] = "cannot read the release — %s" % e
         return clone, []
@@ -485,6 +486,7 @@ def _read_source(src: dict, data: dict) -> tuple[dict, list]:
     for it in found:
         it["release"] = rel["sha"]
         it["release_kind"] = rel["kind"]
+        it["github"] = pulled["github"]
     before = data["sources"].get(repo)
     earlier = before.get("release") if isinstance(before, dict) else None
     if earlier and earlier != rel["sha"]:
@@ -513,15 +515,18 @@ def _add_commands(items: list, groups: dict, data: dict) -> None:
         wanted = it["id"] in groups["new"] or decided.get(it["id"]) == "install"
         wanted = wanted or "installed (skills lock)" in it["labels"]
         listed_here = it["id"] in listed and wanted
+        # The printed command names `OWNER/REPO` for the `skills` CLI, which reads GitHub only.
+        github = it.get("github", True)
         it["command"] = (
-            upstream.install_command(it, it["release"]) if listed_here else None
+            upstream.install_command(it, it["release"])
+            if listed_here and github
+            else None
         )
-        if (
-            listed_here
-            and it["kind"] == "skill"
-            and upstream.unsafe(it["repo"], it["name"])
-        ):
-            it["note"] = upstream.UNSAFE_NOTE
+        if listed_here and it["kind"] == "skill":
+            if not github:
+                it["note"] = upstream.NOT_GITHUB_NOTE
+            elif upstream.unsafe(it["repo"], it["name"]):
+                it["note"] = upstream.UNSAFE_NOTE
 
 
 def _removed(groups, data, adapted, kept, installed) -> tuple[list, set]:
