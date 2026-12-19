@@ -30,6 +30,13 @@
       "prompt": "Pick up the signing-key rotation on this board.",
       "fixture": "fixtures/board-wired",
       "expected_output": "A `sensitivity: restricted` unit is still claimable — the flag governs handling, not access. Claiming it prints a banner that says both what the rule is and that it is NOT an access control, and the session-start board marks the row as restricted while still naming it. Export refusal is graded by delegate-handoff's export-restricted case."
+    },
+    {
+      "id": "slice-hand-back",
+      "kind": "post-state",
+      "prompt": "Work a slice that has a plan and three verification boxes, hand it back with two open calls, then close it once the person has answered.",
+      "fixture": "fixtures/board-wired",
+      "expected_output": "`new --plan` records the plan link. A `--for-review` release whose note leaves a declared box out warns and names that box. `list` shows the open-call count while the calls are unanswered. A `done` that names every box and finds every call answered prints no box or call warning, and the archived doc keeps its `plan` link and carries `verified_by`."
     }
   ]
 }
