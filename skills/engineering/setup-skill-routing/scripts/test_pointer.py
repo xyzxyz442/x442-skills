@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tests for pointer.py, the pack pointer render. Run: python3 -I test_pointer.py"""
 
+from __future__ import annotations
+
 import sys
 import tempfile
 import unittest

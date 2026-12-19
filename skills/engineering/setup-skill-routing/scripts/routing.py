@@ -5,6 +5,8 @@ Pure: reads layer files and skill folders, writes nothing. See SKILL.md for the 
 resolution rule.
 """
 
+from __future__ import annotations
+
 import json
 import re
 from dataclasses import dataclass, field
@@ -149,8 +151,11 @@ def _pack_globs(path: Path, data: object) -> dict[str, list[str] | bool]:
 def parse_place(path: Path, data: object, home: Path) -> Place:
     if not isinstance(data, dict) or set(data) - _PLACE_KEYS:
         raise LayerError(f"{path}: a place entry takes only {sorted(_PLACE_KEYS)}")
+    raw_paths = data.get("paths", [])
+    if not isinstance(raw_paths, list):
+        raise LayerError(f"{path}: a place entry's 'paths' must be a list")
     paths = []
-    for raw in data.get("paths", []):
+    for raw in raw_paths:
         if not isinstance(raw, str) or not raw.startswith(("~", "/")):
             raise LayerError(f"{path}: place path '{raw}' must start with ~ or /")
         expanded = home / raw[2:] if raw.startswith("~/") else Path(raw)

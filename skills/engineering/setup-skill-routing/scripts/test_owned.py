@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tests for owned.py, the owned-key and memory-block writers. Run: python3 -I test_owned.py"""
 
+from __future__ import annotations
+
 import json
 import subprocess
 import sys
@@ -48,6 +50,16 @@ class KeyTests(Base):
             self.assertEqual(after[key], value)
         self.assertEqual(after["skillOverrides"], {"a": "off"})
         self.assertTrue(self.settings.read_text().endswith("}\n"))
+
+    def test_write_key_keeps_the_file_indent(self):
+        for indent in (4, "\t"):
+            self.settings.parent.mkdir(parents=True, exist_ok=True)
+            self.settings.write_text(json.dumps({"model": "x"}, indent=indent) + "\n")
+            owned.write_key(self.settings, "skillOverrides", {"a": "off"}, False)
+            want = {"model": "x", "skillOverrides": {"a": "off"}}
+            self.assertEqual(
+                self.settings.read_text(), json.dumps(want, indent=indent) + "\n"
+            )
 
     def test_write_key_empty_removes_key(self):
         self.seed()

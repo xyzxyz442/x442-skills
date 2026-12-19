@@ -8,6 +8,8 @@
 --repo defaults to the git top level of the current folder, else the current folder.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -15,6 +17,11 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+if sys.version_info < (3, 9):
+    sys.exit(
+        f"skill-routing.py needs Python 3.9 or newer; this is {sys.version.split()[0]}"
+    )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned  # noqa: E402
@@ -278,8 +285,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
     return 0
 
 
-def _read_json(path: Path) -> dict:
-    return json.loads(path.read_text()) if path.is_file() else {}
+def _object(parent: dict, key: str, path: Path) -> dict:
+    value = parent.get(key, {})
+    if not isinstance(value, dict):
+        raise ValueError(f"{path}: '{key}' must be an object")
+    return value
 
 
 def _tilde(path: Path, home: Path) -> str:
@@ -288,60 +298,86 @@ def _tilde(path: Path, home: Path) -> str:
 
 def cmd_import(args: argparse.Namespace) -> int:
     home = _home()
-    layer_path = home / routing.LAYER_FILE
     try:
-        data = _read_json(layer_path)
         if args.repo is None:
-            source, dest_path = _settings(home), layer_path
-            dest = data.setdefault("skills", {})
+            source, dest_path = _settings(home), home / routing.LAYER_FILE
+            data = owned.load_json(dest_path)
+            dest, new_place = data, None
+        elif args.place:
+            repo = _repo(args.repo)
+            source, dest_path = (
+                repo / ".claude" / "settings.local.json",
+                home / routing.LAYER_FILE,
+            )
+            data = owned.load_json(dest_path)
+            places = data.get("places", [])
+            if not isinstance(places, list):
+                raise ValueError(f"{dest_path}: 'places' must be a list")
+            dest = next(
+                (
+                    p
+                    for p in places
+                    if repo in routing.parse_place(dest_path, p, home).paths
+                ),
+                None,
+            )
+            new_place = None
+            if dest is None:
+                dest = new_place = {"paths": [_tilde(repo, home)]}
         else:
             repo = _repo(args.repo)
             source = repo / ".claude" / "settings.local.json"
-            if args.place:
-                dest_path = layer_path
-                places = data.setdefault("places", [])
-                entry = next(
-                    (
-                        p
-                        for p in places
-                        if repo in routing.parse_place(layer_path, p, home).paths
-                    ),
-                    None,
-                )
-                if entry is None:
-                    entry = {"paths": [_tilde(repo, home)]}
-                    places.append(entry)
-                dest = entry.setdefault("skills", {})
-            else:
-                dest_path = repo / routing.LAYER_FILE
-                data = _read_json(dest_path)
-                dest = data.setdefault("skills", {})
+            dest_path = repo / routing.LAYER_FILE
+            data = owned.load_json(dest_path)
+            dest, new_place = data, None
+        skills = _object(dest, "skills", dest_path)
+        plugins = _object(dest, "plugins", dest_path) if args.repo else {}
         entries = owned.read_key(source, "skillOverrides")
+        plugin_entries = owned.read_key(source, "enabledPlugins") if args.repo else {}
+        record = owned.load_record(home)
     except ValueError as exc:
         print(f"error: {exc}")
         return 1
     dropped = [k for k in entries if ":" in k or entries[k] not in routing.STATES]
-    added = [k for k in entries if k not in dropped and k not in dest]
+    added = [k for k in entries if k not in dropped and k not in skills]
     conflicts = [
-        k for k in entries if k not in dropped and k in dest and dest[k] != entries[k]
+        k
+        for k in entries
+        if k not in dropped and k in skills and skills[k] != entries[k]
     ]
-    for key in added:
-        dest[key] = entries[key]
-    dest_path.parent.mkdir(parents=True, exist_ok=True)
-    dest_path.write_text(json.dumps(data, indent=2) + "\n")
-    if entries:
-        record = owned.load_record(home)
-        record[f"{source}#skillOverrides"] = owned.fingerprint(entries)
+    plugins_on = [k for k, v in plugin_entries.items() if v is not False]
+    plugins_added = [
+        k for k in plugin_entries if k not in plugins_on and k not in plugins
+    ]
+    if added:
+        dest["skills"] = {**skills, **{k: entries[k] for k in added}}
+    if plugins_added:
+        dest["plugins"] = {**plugins, **{k: False for k in plugins_added}}
+    if added or plugins_added:
+        if new_place is not None:
+            data.setdefault("places", []).append(new_place)
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        dest_path.write_text(json.dumps(data, indent=2) + "\n")
+    for key, value in (("skillOverrides", entries), ("enabledPlugins", plugin_entries)):
+        if value:
+            record[f"{source}#{key}"] = owned.fingerprint(value)
+    if entries or plugin_entries:
         owned.save_record(home, record)
-    print(f"imported {len(added)} entries from {source} into {dest_path}")
+    count = len(added) + len(plugins_added)
+    print(f"imported {count} entries from {source} into {dest_path}")
     for key in conflicts:
         print(
-            f"kept layer value {dest[key]} for {key}; the hand value {entries[key]} "
+            f"kept layer value {skills[key]} for {key}; the hand value {entries[key]} "
             "is replaced at the next sync"
         )
     for key in dropped:
         print(
             f"dropped {key}: a plugin skill or an unknown state; skillOverrides cannot use it"
+        )
+    for key in plugins_on:
+        print(
+            f"dropped {key}: a layer can only turn a plugin off, so the next sync removes "
+            "this true entry"
         )
     return 0
 
@@ -362,6 +398,11 @@ def cmd_check(args: argparse.Namespace) -> int:
         )
         return 1 if counts["FAIL"] else 0
 
+    try:
+        owned.load_record(home)
+    except ValueError as exc:
+        line("FAIL", "record.valid", str(exc))
+        return summary()
     try:
         user, targets, warnings = _load(home, repo)
     except LookupError as exc:
@@ -401,14 +442,15 @@ def cmd_check(args: argparse.Namespace) -> int:
                         f"{routing.POINTER_PREFIX}{p.name} lists it twice",
                     )
     installed = routing.installed_skills(home / ".claude" / "skills")
-    exact = {
-        k
-        for skills in [user.skills, *(p.skills for p in user.places)]
-        for k in skills
-        if not routing.is_pattern(k)
-    }
-    if exact - installed:
-        line("warn", "skill.not_installed", ", ".join(sorted(exact - installed)))
+    missing = {k for k in user.skills if not routing.is_pattern(k)} - installed
+    for p in user.places:
+        # A place repo's own .claude/skills folder holds skills that only it lists.
+        here = installed | routing.installed_skills(
+            *(path / ".claude" / "skills" for path in p.paths)
+        )
+        missing |= {k for k in p.skills if not routing.is_pattern(k)} - here
+    if missing:
+        line("warn", "skill.not_installed", ", ".join(sorted(missing)))
     for path in _missing_places(user):
         line("warn", "place.missing", f"{path} does not exist")
     for target in routing.repo_targets(home, repo):

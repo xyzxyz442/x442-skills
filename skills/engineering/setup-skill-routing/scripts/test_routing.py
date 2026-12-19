@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tests for routing.py, the skill routing resolver. Run: python3 -I test_routing.py"""
 
+from __future__ import annotations
+
 import json
 import sys
 import tempfile
@@ -84,6 +86,9 @@ class LayerTests(Base):
 
     def test_plugins_only_false(self):
         self.assert_rejected({"plugins": {"p@m": True}}, "repo")
+
+    def test_place_paths_must_be_a_list(self):
+        self.assert_rejected({"places": [{"paths": "~/"}]}, "user")
 
     def test_place_path_must_be_absolute(self):
         self.assert_rejected({"places": [{"paths": ["work/repo"]}]}, "user")

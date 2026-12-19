@@ -4,8 +4,11 @@
 Run: python3 -I test_cli.py
 """
 
+from __future__ import annotations
+
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -322,6 +325,134 @@ class CheckTests(Base):
         self.assertIn(
             "[PASS] repo.skillOverrides", self.run_cli("check", cwd=self.repo).stdout
         )
+
+
+def _old_python() -> "str | None":
+    """A Python 3.9 interpreter, the oldest one the CLI supports, or None."""
+    for cand in ("/usr/bin/python3", shutil.which("python3.9")):
+        if not cand or not Path(cand).is_file():
+            continue
+        out = subprocess.run(
+            [cand, "-I", "-c", "import sys; print(sys.version_info[:2] == (3, 9))"],
+            capture_output=True,
+            text=True,
+        )
+        if out.stdout.strip() == "True":
+            return cand
+    return None
+
+
+class ReviewMinorTests(Base):
+    """Small findings from the routing map v1 review (handoff routing-map-v1-minors)."""
+
+    def assert_clean_error(self, proc: subprocess.CompletedProcess, path: Path) -> None:
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn(str(path), proc.stdout)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def test_bad_record_names_the_file(self):
+        write_json(self.layer, USER_LAYER)
+        write_json(self.local, {"skillOverrides": {"acme-c": "off"}})
+        record = self.home / ".agents" / "skills.rendered.json"
+        record.write_text("{not json")
+        for cmd in (("sync",), ("check",), ("import", "--repo", str(self.repo))):
+            self.assert_clean_error(self.run_cli(*cmd), record)
+
+    @unittest.skipUnless(_old_python(), "no Python 3.9 on this machine")
+    def test_cli_runs_on_python_3_9(self):
+        write_json(self.layer, USER_LAYER)
+        env = {**os.environ, "HOME": str(self.home)}
+        for cmd in ("sync", "check"):
+            proc = subprocess.run(
+                [_old_python(), "-I", str(CLI), cmd],
+                cwd=self.home,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_import_with_no_entries_creates_no_layer(self):
+        self.assertEqual(self.run_cli("import").returncode, 0)
+        self.assertFalse(self.layer.exists())
+        self.assertEqual(self.run_cli("import", "--repo", str(self.repo)).returncode, 0)
+        self.assertFalse((self.repo / ".agents" / "skills.json").exists())
+
+    def test_import_place_with_no_entries_leaves_layer(self):
+        write_json(self.layer, {"skills": {"x442-*": "off"}})
+        before = self.layer.read_bytes()
+        proc = self.run_cli("import", "--repo", str(self.repo), "--place")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.layer.read_bytes(), before)
+
+    def test_import_refuses_a_layer_that_is_not_an_object(self):
+        data = json.loads(self.settings.read_text())
+        data["skillOverrides"] = {"acme-c": "off"}
+        write_json(self.settings, data)
+        write_json(self.local, {"skillOverrides": {"acme-c": "off"}})
+        place = ("import", "--repo", str(self.repo), "--place")
+        for bad, cmd in (
+            ([], ("import",)),
+            ({"skills": []}, ("import",)),
+            ({"places": {}}, place),
+            ({"places": [{"paths": ["~/work/repo"], "plugins": []}]}, place),
+        ):
+            write_json(self.layer, bad)
+            before = self.layer.read_bytes()
+            self.assert_clean_error(self.run_cli(*cmd), self.layer)
+            self.assertEqual(self.layer.read_bytes(), before)
+
+    def test_import_repo_into_place_keeps_local_plugins(self):
+        write_json(self.layer, {})
+        write_json(
+            self.local,
+            {
+                "skillOverrides": {"acme-c": "off"},
+                "enabledPlugins": {"acme-plugin@acme": False, "other@m": True},
+            },
+        )
+        proc = self.run_cli("import", "--repo", str(self.repo), "--place")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("other@m", proc.stdout)
+        places = json.loads(self.layer.read_text())["places"]
+        self.assertEqual(
+            places,
+            [
+                {
+                    "paths": ["~/work/repo"],
+                    "skills": {"acme-c": "off"},
+                    "plugins": {"acme-plugin@acme": False},
+                }
+            ],
+        )
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        local = json.loads(self.local.read_text())
+        self.assertEqual(local["enabledPlugins"], {"acme-plugin@acme": False})
+
+    def test_import_repo_layer_keeps_local_plugins(self):
+        write_json(self.layer, {})
+        write_json(self.local, {"enabledPlugins": {"acme-plugin@acme": False}})
+        proc = self.run_cli("import", "--repo", str(self.repo))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        repo_layer = json.loads((self.repo / ".agents" / "skills.json").read_text())
+        self.assertEqual(repo_layer, {"plugins": {"acme-plugin@acme": False}})
+        self.assertEqual(self.run_cli("sync", cwd=self.repo).returncode, 0)
+
+    def test_check_counts_place_project_skills(self):
+        (self.repo / ".claude" / "skills" / "proj-skill").mkdir(parents=True)
+        layer = json.loads(json.dumps(USER_LAYER))
+        layer["places"][0]["skills"].update({"proj-skill": "off", "gone-skill": "off"})
+        write_json(self.layer, layer)
+        self.assertEqual(self.run_cli("sync").returncode, 0)
+        warn = [
+            line
+            for line in self.run_cli("check").stdout.splitlines()
+            if "skill.not_installed" in line
+        ]
+        self.assertEqual(len(warn), 1, warn)
+        self.assertIn("gone-skill", warn[0])
+        self.assertNotIn("proj-skill", warn[0])
 
 
 PACK_LAYER = {
