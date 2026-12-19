@@ -777,7 +777,9 @@ def _sources_md(report: dict) -> list[str]:
         lines.append("None.")
     lines += ["", "## Removed", ""]
     for r in report.get("removed_items") or []:
-        lines += _item_md(dict(r, description="no longer in the release"))
+        lines += _item_md(
+            dict(r, description=r.get("description") or "no longer in the release")
+        )
     if not report.get("removed_items"):
         lines.append("None.")
     lines += ["", "## Other files changed", ""]

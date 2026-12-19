@@ -27,6 +27,15 @@ GITHUB_URL = re.compile(
 NON_ITEM_FOLDERS = frozenset(("test", "tests", "fixtures", "testdata"))
 
 
+def in_skipped_folder(kind: str, path: str) -> bool:
+    """True when discovery leaves the item out: a folder part of its path is a test folder."""
+    return bool(
+        NON_ITEM_FOLDERS.intersection(
+            path.split("/")[: None if kind == "skill" else -1]
+        )
+    )
+
+
 class GitError(Exception):
     """A git command failed. The message is its first line of error output."""
 
@@ -388,9 +397,7 @@ def discover(
     items = []
 
     def add(kind: str, path: str, default_name: str, tree: str, blob: str) -> None:
-        if NON_ITEM_FOLDERS.intersection(
-            path.split("/")[: None if kind == "skill" else -1]
-        ):
+        if in_skipped_folder(kind, path):
             return
         text = _run(clone, "cat-file", "blob", blob)
         name = " ".join(_frontmatter(text).get("name", "").split()) or default_name

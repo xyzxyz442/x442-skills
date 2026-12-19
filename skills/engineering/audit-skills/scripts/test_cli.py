@@ -723,6 +723,27 @@ class UpstreamSources(unittest.TestCase):
         self.run_check()
         self.assertIn(self.FOO, self.seen()["items"])
 
+    def test_installed_item_in_a_skipped_folder_is_reported_once(self):
+        # seen.json holds an item that a run before the test-folder skip recorded.
+        self.decided_foo("install")
+        fixture = "acme/skills/tests/fixtures/foo"
+        self.publish({"tests/fixtures/foo/SKILL.md": SKILL % ("foo", "foo")}, "v1.1.0")
+        data = self.seen()
+        data["items"][fixture] = dict(
+            data["items"][self.FOO], path="tests/fixtures/foo"
+        )
+        (self.audit / "upstream" / "seen.json").write_text(json.dumps(data))
+        self.lock("foo", "tests/fixtures/foo")
+        report = self.run_check()
+        self.assertEqual(report["groups"]["removed"], [fixture])
+        md = self.md()
+        self.assertIn("now skipped (test folder)", md)
+        self.assertNotIn("pnpm dlx skills remove", md)
+        self.assertNotIn(fixture, self.seen()["items"])
+        report = self.run_check()
+        self.assertEqual(report["groups"]["removed"], [])
+        self.assertNotIn(fixture, self.md())
+
     def test_plain_item_deleted_upstream_leaves_seen(self):
         self.decided_foo()
         self.unskill("v2.0.0")
