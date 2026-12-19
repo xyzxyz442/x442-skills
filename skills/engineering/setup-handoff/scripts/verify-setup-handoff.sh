@@ -708,8 +708,23 @@ if [ -f "$HK" ]; then
   [ -z "$out" ] && ok hook.pretool.allow_ordinary "pretool-edit allows ordinary (non-handoff) files" || bad hook.pretool.allow_ordinary "pretool-edit wrongly acted on an ordinary file"
 
   # pretool-shell on `handoff approve` must ASK (ADR 0031). It is advice, so a miss warns, not fails.
-  out=$(printf '{"session_id":"verify","tool_name":"Bash","tool_input":{"command":"handoff approve verify-probe"}}' | bash "$HK" --kind pretool-shell --tool claude 2> /dev/null)
-  if is_json_str "$out" && printf '%s' "$out" | grep -qE '"permissionDecision": *"ask"'; then ok hook.pretool.shell_ask "pretool-shell asks before handoff approve"; else warn hook.pretool.shell_ask "pretool-shell did not ask before handoff approve — re-run setup-handoff"; fi
+  # Each tool sends its own payload and reads its own answer, so each shape is probed: claude reads
+  # hookSpecificOutput, copilot a top-level permissionDecision, antigravity a top-level decision.
+  ask_missed=""
+  for probe in \
+    'claude|{"tool_name":"Bash","tool_input":{"command":"handoff approve verify-probe"}}|"permissionDecision": *"ask"' \
+    'copilot|{"toolName":"bash","toolArgs":{"command":"handoff approve verify-probe"}}|^\{"permissionDecision": *"ask"' \
+    'antigravity|{"toolCall":{"name":"run_command","args":{"CommandLine":"handoff approve verify-probe"}}}|^\{"decision": *"ask"'; do
+    p_tool="${probe%%|*}"
+    p_rest="${probe#*|}"
+    p_payload="${p_rest%|*}"
+    p_want="${p_rest##*|}"
+    out=$(printf '%s' "$p_payload" | bash "$HK" --kind pretool-shell --tool "$p_tool" 2> /dev/null)
+    if ! is_json_str "$out" || [ "$(printf '%s' "$out" | grep -cE "$p_want")" -eq 0 ]; then
+      ask_missed="$ask_missed $p_tool"
+    fi
+  done
+  if [ -z "$ask_missed" ]; then ok hook.pretool.shell_ask "pretool-shell asks before handoff approve (claude, copilot, antigravity)"; else warn hook.pretool.shell_ask "pretool-shell did not ask before handoff approve for:$ask_missed — re-run setup-handoff"; fi
 else
   bad hook.present "hooks.sh missing — cannot fire"
 fi

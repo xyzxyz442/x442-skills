@@ -178,6 +178,46 @@ mv "$APB/signers" "$APK/signers.aside"
 chk_contains "no signers file is named as the cause" "$(hb "$AP" verify-approval ap-ver)" "approval unverified — no signers file at"
 mv "$APK/signers.aside" "$APB/signers"
 
+# An ssh-keygen older than OpenSSH 8.2 has no -Y. Its refusal is a missing feature, not a bad
+# signature, and the message must say which.
+APOLD="$(mktemp -d)"
+printf '#!/bin/sh\necho "ssh-keygen: illegal option -- Y" >&2\nexit 1\n' > "$APOLD/ssh-keygen"
+chmod +x "$APOLD/ssh-keygen"
+chk_contains "an ssh-keygen with no -Y verify is named as too old" \
+  "$(PATH="$APOLD:$PATH" hb "$AP" verify-approval ap-ver)" "OpenSSH 8.2 or later is needed"
+
+# shasum ships with perl, which a minimal image can lack. Without it, coreutils sha256sum hashes
+# the ask; without either, the cause is named rather than read as a changed ask.
+APNOSHA="$(mktemp -d)"
+ap_ifs="$IFS"
+IFS=:
+for ap_dir in $PATH; do
+  for ap_bin in "$ap_dir"/*; do
+    ap_name="${ap_bin##*/}"
+    case "$ap_name" in shasum* | sha256sum) continue ;; esac
+    [ -x "$ap_bin" ] && [ ! -e "$APNOSHA/$ap_name" ] && ln -s "$ap_bin" "$APNOSHA/$ap_name"
+  done
+done
+IFS="$ap_ifs"
+chk_contains "no shasum and no sha256sum is named as the cause" \
+  "$(PATH="$APNOSHA" hb "$AP" verify-approval ap-ver)" "neither shasum nor sha256sum is installed"
+APSUM="$(mktemp -d)"
+printf '#!/bin/sh\nexec python3 -I -c "import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest() + \\"  -\\")"\n' > "$APSUM/sha256sum"
+chmod +x "$APSUM/sha256sum"
+chk_contains "sha256sum hashes the ask when shasum is missing" \
+  "$(PATH="$APSUM:$APNOSHA" hb "$AP" verify-approval ap-ver)" "not a hardware key"
+
+# A key held by an agent (a password manager) signs through the program git commits with.
+APPROG="$(mktemp -d)"
+printf '#!/bin/sh\ntouch "%s/called"\nexec ssh-keygen "$@"\n' "$APPROG" > "$APPROG/signer"
+chmod +x "$APPROG/signer"
+git -C "$AP" config gpg.ssh.program "$APPROG/signer"
+hb "$AP" new ap-prog --title "Signing program" > /dev/null
+hb "$AP" claim ap-prog "drafting" > /dev/null
+hb "$AP" approve ap-prog --decision approve > /dev/null
+chk "approve signs through gpg.ssh.program" "yes" "$([ -f "$APPROG/called" ] && echo yes || echo no)"
+git -C "$AP" config --unset gpg.ssh.program
+
 printf '\nlist and the session banner show the approval\n'
 # Counted with grep -c, not tested with grep -q: under pipefail a -q that exits early makes the
 # pipeline fail, and a negative assertion built on it would pass whatever the output said.
@@ -193,6 +233,16 @@ chk "the banner shows the row with no approval" "1" \
   "$(printf '%s\n' "$AP_BANNER" | grep -c 'ap-none-handoff')"
 chk "the banner leaves a row with no approval unmarked" "0" \
   "$(printf '%s\n' "$AP_BANNER" | grep 'ap-none-handoff' | grep -c 'APPROVAL')"
+# The decision and signer lines are the doc's own text. Printed verbatim, one could spoof the state.
+ap_approved ap-spoof
+sed -e 's/^decision: approve$/decision: approve by alice (verified)/' \
+  -e 's/^signer: alice$/signer: alice (verified)/' "$(ap_doc ap-spoof)" > "$APK/s" && cat "$APK/s" > "$(ap_doc ap-spoof)"
+chk_contains "list shows a decision and signer that are not values as malformed" \
+  "$(hb "$AP" list | grep '^ap-spoof-handoff ')" "approval: (malformed) by (malformed) (unverified)"
+AP_SBANNER="$(cd "$AP" && printf '{}' | bash "$APB/scripts/hooks.sh" \
+  --kind sessionstart --tool claude --project-dir "$AP" 2>&1 | awk '{ gsub(/\\n/, "\n"); print }')"
+chk_contains "the banner shows them as malformed too" "$(printf '%s\n' "$AP_SBANNER" | grep 'ap-spoof-handoff')" \
+  "APPROVAL: (malformed) by (malformed) (unverified)"
 
 printf '\nverify-approval — hardware-key fixtures and user presence\n'
 # Made by harness/lib/approval-fixtures/make-fixtures.sh with a software security key (sk_sign.py):
@@ -220,8 +270,13 @@ chk_contains "the banner shows a verified approval" "$(printf '%s\n' "$HW_BANNER
 # `handoff`, so the banner must verify through it.
 cp "$SRC/handoff" "$HWB/scripts/handoff-cli"
 chmod -x "$HWB/scripts/handoff-cli"
-HW_VBANNER="$(cd "$HW" && printf '{}' | bash "$HWB/scripts/hooks.sh" \
+# The board's own `handoff` is the banner's last candidate. Make it fail for this run, so only the
+# vendored rung can print (verified).
+mv "$HWB/handoff" "$HWB/handoff.aside"
+printf '#!/bin/sh\nexit 1\n' > "$HWB/handoff"
+HW_VBANNER="$(cd "$HW" && printf '{}' | env -u HANDOFF_BIN bash "$HWB/scripts/hooks.sh" \
   --kind sessionstart --tool claude --project-dir "$HW" 2>&1 | awk '{ gsub(/\\n/, "\n"); print }')"
+mv "$HWB/handoff.aside" "$HWB/handoff"
 chk_contains "the banner verifies through a vendored, non-executable CLI" \
   "$(printf '%s\n' "$HW_VBANNER" | grep 'fixture-touch-handoff')" "APPROVAL: approve by fixture-touch (verified)"
 awk '{ print } /^## Decisions$/ { print ""; print "- a decision added after approval" }' \
@@ -248,9 +303,15 @@ bash_cmd() { python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Bash
 ASKS='"permissionDecision": "ask"'
 chk_contains "an env-prefixed approve asks" "$(adv claude "$(bash_cmd 'HANDOFF_GROUP=x442 ../.agents/handoff/handoff approve my-doc --decision approve')")" "$ASKS"
 chk_contains "the claude answer is a PreToolUse decision" "$(adv claude "$(bash_cmd 'handoff approve x')")" '"hookEventName": "PreToolUse"'
-chk_contains "the reason names the command" "$(adv claude "$(bash_cmd 'handoff approve x')")" 'runs `handoff approve`'
+chk_contains "the reason names the command, and does not claim it runs" "$(adv claude "$(bash_cmd 'handoff approve x')")" 'names `handoff approve`, so it may sign'
 chk_contains "a relative path asks" "$(adv claude "$(bash_cmd './.agents/handoff/handoff approve x')")" "$ASKS"
 chk_contains "a bash -c string asks" "$(adv claude "$(bash_cmd "bash -c 'cd /w && handoff approve x'")")" "$ASKS"
+chk_contains "a bash -lc string asks" "$(adv claude "$(bash_cmd "bash -lc 'handoff approve x'")")" "$ASKS"
+chk_contains "a backslash-newline split asks" "$(adv claude "$(bash_cmd "$(printf 'handoff \\\napprove x')")")" "$ASKS"
+# The payload reaches the program on stdin. As argv, a command past the argument cap stopped python
+# from running at all, and the hook exited 0 with no advice.
+ADV_BIG="$(python3 -I -c 'import json; print(json.dumps({"tool_name": "Bash", "tool_input": {"command": "handoff approve x # " + "a" * 1200000}}))')"
+chk_contains "a command past the argument cap still asks" "$(adv claude "$ADV_BIG")" "$ASKS"
 chk_contains "the vendored CLI asks" "$(adv claude "$(bash_cmd '.agents/handoff/scripts/handoff-cli approve x')")" "$ASKS"
 chk_contains "a quoted CLI path asks" "$(adv claude "$(bash_cmd '"$R/.agents/handoff/handoff" approve x')")" "$ASKS"
 chk_contains "a quoted CLI name asks" "$(adv claude "$(bash_cmd "'handoff' approve x")")" "$ASKS"
@@ -267,7 +328,7 @@ chk "gemini is never asked" "" "$(adv gemini "$(bash_cmd 'handoff approve x')")"
 AG_APPROVE='{"toolCall":{"name":"run_command","args":{"CommandLine":"./.agents/handoff/handoff approve x"}}}'
 chk "antigravity's ask is the top-level decision agy reads" "ask" \
   "$(adv antigravity "$AG_APPROVE" | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("decision", ""))' 2> /dev/null)"
-chk_contains "and its reason names the command" "$(adv antigravity "$AG_APPROVE")" 'runs `handoff approve`'
+chk_contains "and its reason names the command" "$(adv antigravity "$AG_APPROVE")" 'names `handoff approve`'
 chk "an antigravity echo is not asked" "" \
   "$(adv antigravity '{"toolCall":{"name":"run_command","args":{"CommandLine":"echo hi"}}}')"
 chk "a garbage payload prints nothing" "" "$(adv claude 'not json')"

@@ -84,10 +84,11 @@ done
 if [ "$KIND" = pretool-shell ]; then
   case "$TOOL" in claude | copilot | antigravity) ;; *) exit 0 ;; esac
   command -v python3 > /dev/null 2>&1 || exit 0
-  # The payload goes in as argv: a `python3 -` program would take stdin, where the payload arrives.
+  # The program goes in as argv and the payload stays on stdin. As argv the payload hit the argument
+  # cap on a large command, python never ran, and the advice was skipped without a word.
   python3 -I -c '
 import json, re, sys
-tool, raw = sys.argv[1], sys.argv[2]
+tool, raw = sys.argv[1], sys.stdin.read()
 try:
     d = json.loads(raw)
     ti = d.get("tool_input")
@@ -100,12 +101,15 @@ try:
     cmd = (ti.get("command") or ti.get("CommandLine")) if isinstance(ti, dict) else None
 except Exception:
     sys.exit(0)
+if isinstance(cmd, str):
+    cmd = re.sub(r"\\\r?\n", " ", cmd)  # a backslash-newline joins two lines into one command
 if not isinstance(cmd, str) or not re.search(
     r"(?:^|[\s/;&|(`\x27\"])handoff(?:-cli)?[\x27\"]?\s+[\x27\"]?approve(?=$|[\s;&|)`\x27\"])", cmd
 ):
     sys.exit(0)
-reason = ("This command runs `handoff approve`. An approval records that a person reviewed this "
-          "handoff. Approve it yourself, and touch the key only if you meant to.")
+reason = ("This command names `handoff approve`, so it may sign an approval. An approval records "
+          "that a person reviewed this handoff. Approve it yourself, and touch the key only if you "
+          "meant to.")
 event = "preToolUse" if tool == "copilot" else "PreToolUse"
 out = {"hookSpecificOutput": {"hookEventName": event,
     "permissionDecision": "ask", "permissionDecisionReason": reason}}
@@ -114,7 +118,7 @@ if tool == "copilot":  # the hooks reference documents top-level fields
 elif tool == "antigravity":  # agy reads a top-level decision and reason
     out = {"decision": "ask", "reason": reason}
 print(json.dumps(out))
-' "$TOOL" "$(cat)" 2> /dev/null
+' "$TOOL" 2> /dev/null
   exit 0
 fi
 
@@ -813,6 +817,21 @@ case "$KIND" in
       AP_CLI="$(handoff_cli_resolve "$DIR" 2> /dev/null | cut -d' ' -f2-)"
     fi
     [ -z "$AP_CLI" ] && [ -f "$DIR/handoff" ] && AP_CLI="$DIR/handoff"
+    # Every approval is checked in ONE CLI call: one process each cost about 0.2 s, past a second at
+    # five approvals. An older CLI that takes one id refuses the batch, and every row reads
+    # unverified, never verified.
+    AP_IDS=""
+    AP_RESULTS=""
+    if [ -n "$AP_CLI" ]; then
+      while IFS= read -r f; do
+        [ -n "$f" ] && grep -q '^## Approval$' "$f" 2> /dev/null || continue
+        ap_id="$(basename "$f" .md)"
+        [ "$LAYOUT" = "prefix" ] && [ -n "$GROUP" ] && ap_id="${ap_id#"$GROUP"--}"
+        AP_IDS="$AP_IDS $ap_id"
+      done < <(each_doc)
+      # shellcheck disable=SC2086 # ids are kebab-case stems, split on purpose
+      [ -n "$AP_IDS" ] && AP_RESULTS="$(HANDOFF_BOARD_PATH="$DIR" bash "$AP_CLI" verify-approval $AP_IDS 2> /dev/null)"
+    fi
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       id="$(basename "$f" .md)"
@@ -880,8 +899,12 @@ case "$KIND" in
         # The CLI takes the unprefixed id; a prefix-layout stem carries the section in front of it.
         ap_id="$id"
         [ "$LAYOUT" = "prefix" ] && [ -n "$GROUP" ] && ap_id="${id#"$GROUP"--}"
-        [ -n "$AP_CLI" ] && HANDOFF_BOARD_PATH="$DIR" bash "$AP_CLI" verify-approval "$ap_id" > /dev/null 2>&1 \
-          && ap_state=verified
+        printf '%s\n' "$AP_RESULTS" | awk -v want="$ap_id: approval verified" \
+          'index($0, want) == 1 { found = 1 } END { exit !found }' && ap_state=verified
+        # The doc's own text never reaches the banner: only a decision value and a handle-shaped
+        # signer do. The CLI's approval_display holds the same rule; keep the two in step.
+        case "$ap_dec" in approve | approve-with-changes | reject) ;; *) ap_dec="(malformed)" ;; esac
+        case "$ap_by" in "" | *[!A-Za-z0-9._@-]*) ap_by="(malformed)" ;; esac
         line="$line [APPROVAL: $ap_dec by $ap_by ($ap_state)]"
       fi
       if lock_live "$id" && [ -n "$(field session)" ] && [ "$(lock_session "$id")" = "$(field session)" ]; then
