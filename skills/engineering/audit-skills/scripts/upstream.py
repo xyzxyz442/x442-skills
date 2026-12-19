@@ -305,7 +305,7 @@ def _release_gh(cache: _Cache, repo: str) -> dict:
 
 
 def _tag_sha(cache: _Cache, repo: str, tag: str) -> str | None:
-    """The full commit SHA a release tag points at, or None when gh cannot say."""
+    """The full commit SHA a release tag, or `HEAD`, points at, or None when gh cannot say."""
     try:
         sha = cache.get("repos/%s/commits/%s" % (repo, quote(tag, safe="/")))["sha"]
     except (_Unreachable, ValueError, KeyError, TypeError):
@@ -358,6 +358,10 @@ def _one_gh(e: dict, accepted: dict, cache: _Cache) -> dict:
         return r
     r["state"] = "changed"
     r["url"] = _url(repo, sha, ref, path)
+    if rel["kind"] == "untagged":
+        # No release means the default branch head. Look it up only for a changed entry: it is
+        # the commit the printed command pins, so a current entry needs no call.
+        rel["sha"] = _tag_sha(cache, repo, "HEAD")
     # The trees already differ, so the entry is changed even when the commit list fails.
     try:
         r["commits"] = _commits(e, acc, sha, cache, repo, path, ref)

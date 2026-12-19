@@ -1114,6 +1114,37 @@ class GhRelease(unittest.TestCase):
             self.assertIsNone(r["release"]["sha"], bad)
             self.assertIn("(no command — release commit not found)", md)
 
+    def untagged(self, head: dict) -> tuple:
+        """An installed skill that changed upstream, in a repo with no release and no clone."""
+        return self.changed(
+            {
+                RELEASES_X: [],
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/compare/c0...HEAD": (1, "", "HTTP 404"),
+                "repos/acme/x/commits/HEAD": head,
+            }
+        )
+
+    def test_an_untagged_repo_is_pinned_to_its_head_commit(self):
+        r, md = self.untagged({"sha": self.SHA})
+        self.assertEqual(
+            r["release"], {"kind": "untagged", "name": "untagged", "sha": self.SHA}
+        )
+        self.assertIn(
+            "`pnpm dlx skills add acme/x@%s --skill acme-a -g -y --no-telemetry"
+            % self.SHA,
+            md,
+        )
+        self.assertIn("(release: untagged)", md)
+        self.assertNotIn("release commit not found", md)
+
+    def test_an_untagged_head_answer_without_a_full_sha_prints_the_note(self):
+        for bad in ({"sha": "abc1234"}, {"sha": None}, {}, {"sha": "D" * 40}):
+            r, md = self.untagged(bad)
+            self.assertIsNone(r["release"]["sha"], bad)
+            self.assertNotIn("pnpm dlx", md)
+            self.assertIn("(no command — release commit not found)", md)
+
     def test_a_tag_with_a_hash_is_quoted_in_the_commit_path(self):
         gh = FakeGh(
             {
