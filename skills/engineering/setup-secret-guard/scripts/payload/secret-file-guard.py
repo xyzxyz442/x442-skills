@@ -136,16 +136,15 @@ HEREDOC_START = re.compile(r"<<-?\s*[\"\']?([A-Za-z_][A-Za-z0-9_]*)[\"\']?")
 
 # A bare path token that looks like a secret file.
 PATH_TOKEN = r"""(?:"[^"]+"|'[^']+'|[^\s|;&><]+)"""
-# A flag's VALUE stops at a shell separator, exactly as a path token does. `\S+` here
-# did not: in `head -20 /etc/passwd; cat .env` the value ran on through `/etc/passwd;`,
-# so this match's "path" became `cat` -- the real credential read was swallowed by the
-# earlier match, never re-examined by the next `sub()` scan, and never rewritten. Nothing
-# was denied either, because `cat` is not a secret-looking path, so the command simply ran
-# and printed the file. See secret-guard-compound-cat-bypass-handoff.
-FLAG_VALUE = PATH_TOKEN
-# A read's bare operand also stops at `)` and a backtick: they close the substitution the
-# read runs in. Without the stop, `$(head -1 .env)" "$(tail -1 .env)` took `.env)"` as the
-# flag value and the second substitution as the path, and the first read ran raw.
+# A read's operand and a flag's VALUE stop at a shell separator, exactly as a path token
+# does. `\S+` here did not: in `head -20 /etc/passwd; cat .env` the value ran on through
+# `/etc/passwd;`, so this match's "path" became `cat` -- the real credential read was
+# swallowed by the earlier match, never re-examined by the next `sub()` scan, and never
+# rewritten. Nothing was denied either, because `cat` is not a secret-looking path, so the
+# command simply ran and printed the file. See secret-guard-compound-cat-bypass-handoff.
+# They also stop at `)` and a backtick, which close the substitution the read runs in.
+# In `"$(head -1 .env)" "$(tail -1 .env)"` the flag value was `.env)"`. The path was the
+# second substitution, and the first read ran raw.
 READ_TOKEN = r"""(?:"[^"]+"|'[^']+'|[^\s|;&><)`]+)"""
 READ_CALL = re.compile(
     rf"(?<![-/\w.])({REDACTABLE_VERBS})\b"
@@ -1101,22 +1100,38 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
         vm = STAGE_VERB.search(stage)
         if not vm or (vm.start() < len(code) and not code[vm.start()]):
             continue  # no plain reader here, or it is quoted data rather than a command
+        # The verb's operands end where its own substitution closes: at a `)` that closes
+        # more than the operands opened, or at a backtick when the verb sits inside one.
+        # Later words are not its operands. A `)` that closes `$(echo 5)` or `<(echo a)`
+        # does not end them, and `.env` after it is still read.
+        depth = 0
+        in_bt = stage[: vm.start()].replace("\\`", "").count("`") % 2
         prev = ""
-        for tok in stage[vm.end() :].split():
+        for tm in re.finditer(r"\S+", stage[vm.end() :]):
+            tok, at = tm.group(0), vm.end() + tm.start()
+            closed = False
+            for k, ch in enumerate(tok):
+                if at + k >= len(code) or not code[at + k]:
+                    continue
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    closed = closed or depth < 0
+                elif ch == "`" and in_bt:
+                    closed = True
             variable = "$" in tok or "`" in tok
             # Only a VARIABLE after one of this verb's value-taking flags is that flag's value:
             # `-n` is a plain flag for cat, and skipping what followed it hid `cat -n .env`.
             value, prev = _is_flag_value(vm.group(1), prev, tok), tok
-            if tok.startswith("-") or (tok.startswith("+") and variable) or value:
-                continue
-            if probes >= limit:
-                continue
-            probes += 1
-            tok, closers = split_closers(tok)
-            if tok and leaks(tok, cwd):
-                found.append(tok)
-            if ")" in closers or "`" in closers:
-                break  # the substitution closed: later words are not this verb's operands
+            skip = tok.startswith("-") or (tok.startswith("+") and variable) or value
+            if not skip and probes < limit:
+                probes += 1
+                tok = split_closers(tok)[0]
+                if tok and leaks(tok, cwd):
+                    found.append(tok)
+            if closed:
+                break
     return found
 
 
