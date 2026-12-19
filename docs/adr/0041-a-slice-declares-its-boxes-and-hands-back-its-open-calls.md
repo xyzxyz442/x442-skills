@@ -53,7 +53,9 @@ The two programs count with the same awk text, and a selftest compares them.
 The gate is about evidence, and an agent learns to work around a refusal.
 
 **A `· plan` marker replaces the `Plan` column.** `handoff list` marks a row that has a plan with
-`· plan`. `INDEX.md` links it as `[plan](PATH)`. This amends ADR 0001 on that point only.
+`· plan`. `INDEX.md` links it as `[plan](PATH)` when the file exists. It writes `[plan](<PATH>)`
+when the path holds a space. It shows plain text `· plan PATH` when the file is absent. This amends
+ADR 0001 on that point only.
 ADR 0001 said `list` shows a `Plan` column. A column would change the output for every old doc.
 ADR 0001 stays accepted for everything else.
 
@@ -76,8 +78,8 @@ ADR 0001 stays accepted for everything else.
 - `APPROVAL_SECTIONS` does not change. Box results and open-call answers stay out of the approved
   sections.
 - A doc with no box line and no `## Open calls` section behaves exactly as before.
-- The payload version moves five times, from `setup-handoff 105` to `setup-handoff 109`. Two review
-  rounds each needed their own bump. Every fixture mirror is re-synced.
+- The payload version moves from `setup-handoff 104` to `setup-handoff 110`. Each payload commit,
+  including the review fixes, carries its own bump. Every fixture mirror is re-synced.
 - The doc template gains an empty `## Open calls` section after `## Ruled out`.
 - `run-handoff` teaches two more slicing rules, the routine to implement a slice, and the boxes and
   open calls. The detail sits in a reference file.

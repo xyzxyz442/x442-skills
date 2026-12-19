@@ -41,8 +41,9 @@ handoff new ID --title "…" --plan docs/plans/slice.md
 
 The tool refuses a leading `/`, a `..` segment, a `:` and an empty path. It refuses `--plan` on an
 orchestrator or a standalone doc. It warns `plan file not found: PATH (may be filed later)` when
-the file is absent, and it goes on. `INDEX.md` shows `[plan](PATH)`. `handoff list` shows `· plan`
-on the row.
+the file is absent, and it goes on. `INDEX.md` links the plan as `[plan](PATH)` when the file
+exists. It writes `[plan](<PATH>)` when the path holds a space. It shows plain text `· plan PATH`
+when the file is absent. `handoff list` shows `· plan` on the row.
 
 ## Implement a slice
 
@@ -104,7 +105,8 @@ did not stop for it. Write each one as a list line in `## Open calls`:
 - Only `- ` list lines count. Prose, code fences and HTML comments in the section do not count. A
   line that starts with a date, such as `- 2026-12-19`, is an Activity log line, not a call.
 - `## Open calls` is not an approved section. A new call or an answer voids no approval.
-- An agent that writes the person's answer claims the doc first, as for any edit.
+- The CLI or an agent only records the answer the person gave. It never supplies an answer. It
+  claims the doc first, as for any edit.
 
 Hand a slice with an unanswered call back with `--for-review`. The doc stays on the board, marked
 `AWAITING REVIEW`, so the calls stay in front of the person.
