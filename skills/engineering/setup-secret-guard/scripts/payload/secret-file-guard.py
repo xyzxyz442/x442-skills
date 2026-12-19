@@ -150,6 +150,9 @@ READ_CALL = re.compile(
     rf"(?<![-/\w.])({REDACTABLE_VERBS})\b"
     rf"((?:\s+-{{1,2}}[A-Za-z0-9-]+(?:[= ]{READ_TOKEN})?)*)\s+({READ_TOKEN})"
 )
+# `$(<file)` is the shell's shorthand for `$(cat file)`: the `<` is the verb (group 4) and the
+# file its operand (group 5). One pattern with READ_CALL, so one pass keeps the line's offsets.
+ANY_READ = re.compile(READ_CALL.pattern + rf"|\$\(\s*(<)\s*({READ_TOKEN})\s*\)")
 # An already-redacted call, so we don't re-flag our own rewrite.
 REDACTED_CALL = re.compile(
     rf"""["']?(?:{re.escape(REDACT_VIEW)}|redact-view)["']?\s+(?:--(?:all|yaml|diff)\s+)*{PATH_TOKEN}"""
@@ -1045,9 +1048,8 @@ def rewrite_reads(cmd: str, cwd: str = ""):
                 break
         return any(first <= r < verb_at for r in runners)
 
-    def repl(m):
-        verb, flags = m.group(1), m.group(2) or ""
-        path, closers = split_closers(m.group(3))
+    def keep(verb_at, path):
+        """Leave the read at `verb_at` as written? A nested credential read is reported."""
         # A read whose VERB is inside quotes is data being passed along -- a fixture, a
         # message, a command being described -- not a command being run. Rewriting there
         # corrupts the caller's argument, which is worse than any decision this hook makes:
@@ -1055,17 +1057,28 @@ def rewrite_reads(cmd: str, cwd: str = ""):
         # is an ordinary read); it is the verb's position that settles it. A verb inside
         # `$( )` or backticks within double quotes is code, not data: bash runs it, so the
         # exec mask decides, not the quote mask.
-        masked = m.start(1) < len(line_code) and not line_code[m.start(1)]
+        masked = verb_at < len(line_code) and not line_code[verb_at]
         # `carried` -> inside a quote a previous line opened (a multi-line -c script).
         # `remote_at` -> a launcher earlier on this line already crossed the boundary.
         nested = (
             carried
-            or (remote_at is not None and m.start(1) > remote_at)
-            or (masked and runner_runs(m.string, m.start(1)))
+            or (remote_at is not None and verb_at > remote_at)
+            or (masked and runner_runs(line, verb_at))
         )
-        if masked or nested:
-            if nested and SECRET_RE.search(path):
-                embedded.append(path)
+        if nested and SECRET_RE.search(path):
+            embedded.append(path)
+        return masked or nested
+
+    def repl(m):
+        if m.group(4):
+            path = m.group(5)
+            if keep(m.start(4), path) or not leaks(path, cwd):
+                return m.group(0)
+            touched.append(path)
+            return f'$("{REDACT_VIEW}" {path})'
+        verb, flags = m.group(1), m.group(2) or ""
+        path, closers = split_closers(m.group(3))
+        if keep(m.start(1), path):
             return m.group(0)
         if _is_flag_value(verb, flags, path) or not leaks(path, cwd):
             return m.group(0)
@@ -1084,9 +1097,9 @@ def rewrite_reads(cmd: str, cwd: str = ""):
             # rewriting inside a document someone else executes is not this guard's to do.
             if kind == "body" and fed:
                 embedded.extend(
-                    rm.group(3)
-                    for rm in READ_CALL.finditer(line)
-                    if SECRET_RE.search(rm.group(3))
+                    rm.group(3) or rm.group(5)
+                    for rm in ANY_READ.finditer(line)
+                    if SECRET_RE.search(rm.group(3) or rm.group(5))
                 )
             out.append(line)
             continue
@@ -1107,7 +1120,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
             for rm in SCRIPT_RUNNER_RE.finditer(line)
             if rm.start() < len(line_code) and line_code[rm.start()]
         ]
-        out.append(READ_CALL.sub(repl, line))
+        out.append(ANY_READ.sub(repl, line))
     return "\n".join(out), touched, embedded
 
 
