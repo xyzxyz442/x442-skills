@@ -36,6 +36,26 @@ chk_contains "an empty value is refused as empty" "$(hb "$PL" new pl-f --title X
 chk_contains "a bundle refuses --plan with the reason" "$(hb "$PL" new pl-g --orchestrator --children a --title X --plan docs/plans/slice.md 2>&1)" "--plan applies to a coordination doc only"
 chk_contains "a standalone doc refuses --plan with the reason" "$(hb "$PL" new pl-h --standalone --title X --plan docs/plans/slice.md 2>&1)" "--plan applies to a coordination doc only"
 chk "no refused --plan left a doc" "0" "$(ls "$PLB" | grep -c '^pl-[c-h]-handoff')"
+# A credential-shaped plan value is refused BEFORE any message can print it. The token is built from
+# parts at run time, so no literal credential sits in this file. The output is captured and compared
+# with `case`, since `grep -q` under pipefail gives a false result on SIGPIPE.
+PLTOK="AKIA""IOSFODNN7EXAMPLE"
+PLRC=0
+PLOUT="$(hb "$PL" new pl-s --title X --plan "docs/plans/$PLTOK.md" 2>&1)" || PLRC=$?
+chk "a credential-shaped plan value is refused" "yes" "$([ "$PLRC" -ne 0 ] && echo yes || echo no)"
+chk "and no doc is written for it" "no" "$([ -f "$PLB/pl-s-handoff.md" ] && echo yes || echo no)"
+chk_contains "the refusal names the matched rule" "$PLOUT" "aws-access-key-id"
+case "$PLOUT" in
+  *"$PLTOK"*) chk "the refusal output never prints the plan value" "absent" "present" ;;
+  *) chk "the refusal output never prints the plan value" "absent" "absent" ;;
+esac
+PLF="$(mkboard)"
+PLOUT="$(hb "$PLF" new pl-s --title X --plan "docs/plans/$PLTOK.md" --force-secret "test value" 2>&1)"
+chk "--force-secret lets a credential-shaped plan through" "yes" "$([ -f "$PLF/.agents/handoff/pl-s-handoff.md" ] && echo yes || echo no)"
+case "$PLOUT" in
+  *"$PLTOK"*) chk "a forced plan value is not printed either" "absent" "present" ;;
+  *) chk "a forced plan value is not printed either" "absent" "absent" ;;
+esac
 printf '# p\n' > "$PL/docs/plans/my plan.md"
 hb "$PL" new pl-i --title "Spaced" --plan "docs/plans/my plan.md" > /dev/null 2>&1
 chk "a path with a space round-trips" "docs/plans/my plan.md" "$(sed -n 's/^plan: "\(.*\)"$/\1/p' "$PLB/pl-i-handoff.md")"

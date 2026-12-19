@@ -2100,10 +2100,19 @@ cmd_new() {
   if [ "$plan_set" = 1 ]; then
     [ "$type" = "coordination" ] || die "--plan applies to a coordination doc only"
     [ -n "$plan" ] || die "--plan needs a non-empty path"
+    # Scanned FIRST, before any message below can print the value. The doc scan further down also
+    # sees `plan:`, but it runs after the warning and the shape refusals, which both echo the path.
+    # A value that matched and was forced through is never echoed either; the doc scan records the
+    # override on the Activity log.
+    local plan_shown="$plan" plan_hits=""
+    if plan_hits="$(printf '%s\n' "$plan" | scan_secrets)"; then
+      [ -n "$force_secret" ] || die_on_secret "the --plan value" "$plan_hits"
+      plan_shown="(value withheld)"
+    fi
     case "/$plan/" in
-      //* | */../* | *:* | *$'\n'*) die "--plan must be a relative path inside the repository, with no leading /, no .. segment and no colon (got \"$plan\")" ;;
+      //* | */../* | *:* | *$'\n'*) die "--plan must be a relative path inside the repository, with no leading /, no .. segment and no colon (got \"$plan_shown\")" ;;
     esac
-    [ -e "$DIR/$plan" ] || [ -e "$plan" ] || echo "plan file not found: $plan (may be filed later)" >&2
+    [ -e "$DIR/$plan" ] || [ -e "$plan" ] || echo "plan file not found: $plan_shown (may be filed later)" >&2
   fi
   # --group (or the wired $HANDOFF_GROUP) selects the board section this doc lands in. Overriding the
   # ambient GROUP here reroutes doc_file/arch_file/sec_index/lock_key for the rest of this command; on

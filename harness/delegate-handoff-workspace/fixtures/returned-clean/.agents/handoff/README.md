@@ -283,6 +283,38 @@ convention, like Activity, but it is read at a different moment: before choosing
 where Activity would have to be replayed to find a dead end. It is **optional and not a schema
 change** (ADR 0012): a doc without it reads as nothing ruled out, and `migrate` never adds it.
 
+`new --plan PATH` links a coordination handoff to the plan file that carries its slice. It writes
+the optional `plan:` frontmatter field. The path stays relative to the repository: no leading `/`,
+no `..` segment and no colon. A reader on another machine then resolves it the same way. An empty
+value is refused, and so is a bundle or a standalone doc. A path that names no file only warns,
+because a handoff is often filed before its plan is committed. The value goes through the
+write-path secret scan before any message can print it. A credential-shaped value is refused, naming
+the rule and never the value, unless `--force-secret "reason"` records the exception. `INDEX.md`
+links the plan when the file exists and shows plain text when it is absent. A path that holds a
+space is wrapped in angle brackets so it stays a link. `list` marks the row with `· plan`, and
+`export` names the plan in the brief and tells the executor to stop if the file is missing. `plan:`
+is **optional and not a schema change** (ADR 0041): an older CLI keeps the field, and `migrate`
+never adds it.
+
+`## Verify` may declare verification boxes, one line each — `- NAME — TEXT` — with NAME in
+`[a-z][a-z0-9-]*` and an em dash as the separator. A box whose TEXT starts with `n/a` is not
+applicable and is never missing. Lines inside a fenced block or a `<!-- -->` comment block are text,
+never boxes. The check is a **warning only**. `release --status done` compares `--verified-by` with
+the boxes, and `release --for-review` compares the note, which may be empty. The warning names each
+box that the text leaves out. A name counts as named only as a whole word, in any case, so
+`unittest passed` does not cover the box `unit`. The release still happens, and a doc with no
+boxes gets no warning.
+
+`## Open calls` holds the decisions a slice hands back to the person. Each call is one list line. A
+call is **answered** when its line holds the word `answered` between two em dashes. Each dash has a
+space on both sides. A line that says only "answered" stays unanswered. Fenced and comment blocks
+are text, never calls. A line that starts with a date is an Activity log line, not a call. `list`
+and the session banner show the same count, `· 1 open call` or `· N open calls`. They show nothing
+when every call is answered. `release --status done` **warns** with the count and lists each
+unanswered call. It logs the exception on the Activity log and still closes the doc. It never
+refuses. Boxes and calls are **optional and not a schema change** (ADR 0041). A doc with no box
+line and no call line reads as having none.
+
 ## Two version numbers, and what each one does
 
 A board carries **`payload`** (the installed CLI, templates and hooks) and **`schema`** (the
