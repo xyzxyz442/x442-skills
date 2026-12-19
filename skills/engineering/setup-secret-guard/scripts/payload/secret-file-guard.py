@@ -469,7 +469,7 @@ def _command_word(cmd: str, i: int) -> bool:
     return cmd[k + 1 : j + 1] in COMMAND_LEADERS
 
 
-def _exec_mask(cmd: str):
+def _exec_mask(cmd: str, start: str = "top"):
     """Per character: True where the shell executes it as code.
 
     quoted_mask() calls every quoted character data, which is right for a read's verb --
@@ -479,6 +479,9 @@ def _exec_mask(cmd: str):
     Returns (code, drop, subst, comments): `drop` marks characters the shell consumes, `subst`
     maps the first character of an ANSI-C escape to the character bash decodes it to, and
     `comments` holds the offset of each `#` that starts a comment.
+
+    `start="hd"` reads a line of an unquoted heredoc body: text, as inside double quotes, except
+    that a `"` is a literal character. `$( )` and backticks there still run.
     """
     code = [True] * len(cmd)
     subst = {}
@@ -493,7 +496,7 @@ def _exec_mask(cmd: str):
         if at + 1 < len(cmd) and cmd[at + 1] == "\n":
             drop[at + 1] = True
 
-    stack = ["top"]
+    stack = [start]
     i = 0
     while i < len(cmd):
         c, top = cmd[i], stack[-1]
@@ -516,14 +519,14 @@ def _exec_mask(cmd: str):
             if c == "'":
                 stack.pop()
                 drop[i] = True
-        elif top == "dq":
+        elif top in ("dq", "hd"):
             code[i] = False
             if c == "\\":
-                escape(i, '$`"\\\n')
+                escape(i, '$`"\\\n' if top == "dq" else "$`\\\n")
                 if i + 1 < len(cmd):
                     code[i + 1] = False  # `"\cat"` is text, not a command
                 i += 1
-            elif c == '"':
+            elif c == '"' and top == "dq":
                 stack.pop()
                 drop[i] = True
             elif c == "$" and cmd[i + 1 : i + 2] == "(":
@@ -637,6 +640,33 @@ def _heredoc_bodies(cmd: str):
     if opened:
         bodies.append(HeredocBody(opened[0], len(cmd), *opened[1:]))
     return bodies
+
+
+def _expanding_body(bodies, pos: int) -> bool:
+    """Is offset `pos` in a heredoc body whose unquoted delimiter makes `$( )` run?"""
+    return any(b.start <= pos < b.end and b.expands for b in bodies)
+
+
+def executed_text(cmd: str) -> str:
+    """`cmd` with each heredoc body reduced to what the shell runs in it.
+
+    A quoted body is a document, and a body fed to a runner is reported as embedded, so both
+    drop out. An unquoted body keeps its `$( )` and backtick spans; its text becomes blanks.
+    """
+    bodies, out = _heredoc_bodies(cmd), []
+    for line, pos, kind, _ in _heredoc_lines(cmd):
+        if kind == "cmd":
+            out.append(line)
+        elif kind == "body" and _expanding_body(bodies, pos):
+            if any(b.start <= pos < b.end and b.fed_to_shell for b in bodies):
+                continue
+            code = _exec_mask(line, start="hd")[0]
+            out.append(
+                "".join(
+                    ch if code[k] or ch in "$`" else " " for k, ch in enumerate(line)
+                )
+            )
+    return "\n".join(out)
 
 
 def _scan_end(cmd: str, code, start: int, ends_at: str, comments=()) -> int:
@@ -1088,10 +1118,38 @@ def rewrite_reads(cmd: str, cwd: str = ""):
             return f'"{REDACT_VIEW}" {path} | {verb}{flags}{closers}'
         return f'"{REDACT_VIEW}" {path}{closers}'
 
-    # Apply only outside heredoc bodies: text inside one is a document being
-    # written, not a command being run. Rewriting there would corrupt the file.
+    def rewrite_line(line, body=False):
+        nonlocal carried, line_mask, pending, line_code, remote_at, runners
+        if body:
+            carried = False
+            line_code = _exec_mask(line, start="hd")[0]
+            line_mask = [not c for c in line_code]
+        else:
+            carried = pending is not None
+            line_mask, pending = quoted_mask(line, pending)
+            line_code = _exec_mask(line)[0]
+        remote_at = None
+        # A launcher is found by the exec mask, as a read's verb is: inside `"$( )"` it runs.
+        for rm in REMOTE_EXEC_RE.finditer(line):
+            if rm.start() >= len(line_code) or line_code[rm.start()]:
+                remote_at = rm.start()
+                break
+        runners = [
+            rm.start()
+            for rm in SCRIPT_RUNNER_RE.finditer(line)
+            if rm.start() < len(line_code) and line_code[rm.start()]
+        ]
+        return ANY_READ.sub(repl, line)
+
+    # Text inside a heredoc body is a document being written, not a command being run, and
+    # rewriting it would corrupt the file. The exception is a `$( )` or backtick inside a body
+    # with an unquoted delimiter: the shell runs it first, so a read there prints the file.
+    bodies = _heredoc_bodies(cmd)
     out, pending, fed = [], None, False
-    for line, _, kind, marker in _heredoc_lines(cmd):
+    for line, pos, kind, marker in _heredoc_lines(cmd):
+        if kind == "body" and not fed and _expanding_body(bodies, pos):
+            out.append(rewrite_line(line, body=True))
+            continue
         if kind != "cmd":
             # A body fed to a runner is a script, so a credential read in it runs. Report it;
             # rewriting inside a document someone else executes is not this guard's to do.
@@ -1106,21 +1164,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
         if marker:
             head = line[: marker.start()]
             fed = bool(HEREDOC_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head))
-        carried = pending is not None
-        line_mask, pending = quoted_mask(line, pending)
-        line_code = _exec_mask(line)[0]
-        remote_at = None
-        # A launcher is found by the exec mask, as a read's verb is: inside `"$( )"` it runs.
-        for rm in REMOTE_EXEC_RE.finditer(line):
-            if rm.start() >= len(line_code) or line_code[rm.start()]:
-                remote_at = rm.start()
-                break
-        runners = [
-            rm.start()
-            for rm in SCRIPT_RUNNER_RE.finditer(line)
-            if rm.start() < len(line_code) and line_code[rm.start()]
-        ]
-        out.append(ANY_READ.sub(repl, line))
+        out.append(rewrite_line(line))
     return "\n".join(out), touched, embedded
 
 
@@ -1141,9 +1185,9 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
     namespace boundary (handled by the embedded-shell path), are skipped.
     """
     found, probes = [], 0
-    # Heredoc bodies are documents being written, not reads being run -- the rewriter skips
-    # them, and asking here would prompt on every note that mentions `cat .env`.
-    for stage in stages(strip_heredocs(cmd)):
+    # Heredoc body text is a document being written, not a read being run, and asking here
+    # would prompt on every note that mentions `cat .env`. Only what the shell runs is kept.
+    for stage in stages(executed_text(cmd)):
         if REDACTED_CALL.search(stage) or REMOTE_EXEC_RE.search(stage):
             continue
         code = _exec_mask(stage)[0]
