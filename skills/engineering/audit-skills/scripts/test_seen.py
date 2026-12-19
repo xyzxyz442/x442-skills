@@ -196,6 +196,15 @@ class ParseSeed(unittest.TestCase):
             ],
         )
 
+    def test_parse_seed_reads_an_escaped_pipe_in_a_cell(self):
+        text = "## Seed\n\n| Item | Decision | Reason | Handoff |\n| - | - | - | - |\n"
+        text += "| `acme/skills/skills/a` | skip | not a\\|b, nor c\\| | |\n"
+        text += "| `acme/skills/skills/b` | input | r | ho\\|1 |\n"
+        rows = seen.parse_seed(text)
+        self.assertEqual(rows[0]["reason"], "not a|b, nor c|")
+        self.assertEqual(rows[0]["handoff"], None)
+        self.assertEqual((rows[1]["reason"], rows[1]["handoff"]), ("r", "ho|1"))
+
     def test_parse_seed_refuses_unknown_word(self):
         text = "## Seed\n\n| Item | Decision | Reason | Handoff |\n| - | - | - | - |\n"
         text += "| `acme/skills/skills/a` | maybe | r | |\n"
@@ -238,7 +247,10 @@ class Seed(TmpCase):
             }
         ]
         ledger = {"acme/skills/skills/rowed", "acme/skills/skills/adapted"}
-        installed = {"acme/skills/skills/installed", "acme/skills/skills/adapted"}
+        installed = {
+            "acme/skills/skills/installed": "installed (skills lock)",
+            "acme/skills/skills/adapted": "installed (skills lock)",
+        }
         data = seen.load(self.tmp)
         counts = seen.seed(data, rows, items, ledger, installed, TODAY)
         got = {k.rsplit("/", 1)[-1]: v for k, v in data["items"].items()}
@@ -246,6 +258,7 @@ class Seed(TmpCase):
         self.assertEqual(got["rowed"]["reason"], "chosen")
         self.assertEqual(got["adapted"]["decision"], "adapt")
         self.assertEqual(got["installed"]["decision"], "install")
+        self.assertEqual(got["installed"]["reason"], "installed (skills lock)")
         self.assertEqual(got["plain"]["decision"], "watch")
         self.assertEqual(got["plain"]["reason"], "baseline 2026-12-18")
         self.assertEqual(got["plain"]["date"], "2026-12-18")
@@ -256,7 +269,7 @@ class Seed(TmpCase):
         items.append(item("skills/other"))
         rows = seen.parse_seed(SEED)
         data = seen.load(self.tmp)
-        counts = seen.seed(data, rows, items, set(), set(), TODAY)
+        counts = seen.seed(data, rows, items, set(), {}, TODAY)
         self.assertEqual(counts, {"input": 3, "watch": 1})
         for n in ("a", "b", "c"):
             e = data["items"]["acme/skills/principles/%s" % n]
@@ -266,7 +279,8 @@ class Seed(TmpCase):
     def test_seed_installed_agent_or_command_falls_to_watch(self):
         items = [item("agents/x.md", "agent"), item("commands/y.md", "command")]
         data = seen.load(self.tmp)
-        counts = seen.seed(data, [], items, set(), {i["id"] for i in items}, TODAY)
+        installed = {i["id"]: "installed (skills lock)" for i in items}
+        counts = seen.seed(data, [], items, set(), installed, TODAY)
         self.assertEqual(counts, {"watch": 2})
         for i in items:
             e = data["items"][i["id"]]
@@ -285,7 +299,7 @@ class Seed(TmpCase):
         ]
         data = seen.load(self.tmp)
         with self.assertRaises(ValueError) as cm:
-            seen.seed(data, rows, [item("agents/x.md", "agent")], set(), set(), TODAY)
+            seen.seed(data, rows, [item("agents/x.md", "agent")], set(), {}, TODAY)
         self.assertIn("acme/skills/*", str(cm.exception))
         self.assertIn("acme/skills/agents/x.md", str(cm.exception))
 
@@ -294,7 +308,7 @@ class Seed(TmpCase):
         del bare["release"]
         data = seen.load(self.tmp)
         with self.assertRaises(ValueError) as cm:
-            seen.seed(data, [], [bare], set(), set(), TODAY)
+            seen.seed(data, [], [bare], set(), {}, TODAY)
         self.assertIn("acme/skills/skills/a", str(cm.exception))
 
     def test_seed_first_matching_row_wins(self):
@@ -488,7 +502,25 @@ class Labels(TmpCase):
         got = seen.plugins(self.home)
         self.assertEqual(
             got,
-            [{"name": "tool", "repo": "acme/plug", "path": str(cache), "root": ""}],
+            [
+                {"name": "tool", "repo": "acme/plug", "path": p, "root": ""}
+                for p in (str(self.tmp / "stale"), str(cache))
+            ],
+        )
+
+    def test_plugins_reads_every_install_entry(self):
+        cache = self.make_home(
+            {"source": "github", "repo": "acme/market"},
+            {"source": "github", "repo": "acme/skills"},
+        )
+        (self.tmp / "stale" / "skills" / "a").mkdir(parents=True)
+        plug = seen.plugins(self.home)
+        self.assertEqual(
+            [p["path"] for p in plug], [str(self.tmp / "stale"), str(cache)]
+        )
+        # The file sits in the first entry only. The last entry is no longer the only one read.
+        self.assertEqual(
+            seen.labels(item("skills/a"), [], [], plug), ["installed (plugin tool)"]
         )
 
     def test_plugin_github_source_and_relative_source(self):
@@ -508,9 +540,10 @@ class Labels(TmpCase):
                 {
                     "name": "tool",
                     "repo": "acme/market",
-                    "path": str(cache),
+                    "path": p,
                     "root": "plugins/x",
                 }
+                for p in (str(self.tmp / "stale"), str(cache))
             ],
         )
 

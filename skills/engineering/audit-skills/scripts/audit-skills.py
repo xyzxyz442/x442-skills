@@ -703,7 +703,9 @@ def _upstream_seed(a, root: Path) -> int:
             items,
             {i["id"] for i in items if "adapted" in i["labels"]},
             {
-                i["id"]
+                i["id"]: ", ".join(
+                    x for x in i["labels"] if x.startswith("installed (")
+                )
                 for i in items
                 if any(x.startswith("installed (") for x in i["labels"])
             },

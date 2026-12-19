@@ -682,6 +682,21 @@ class UpstreamSources(unittest.TestCase):
         self.assertIn("watch 1", proc.stdout)
         self.assertEqual(self.run_check()["groups"], NONE)
 
+    def test_seed_names_the_label_of_an_installed_item(self):
+        self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "foo")}, "v1.0.0")
+        self.lock("foo", "skills/foo")
+        self.run_check()
+        seed = self.tmp / "seed.md"
+        seed.write_text(
+            "## Seed\n\n| Item | Decision | Reason |\n| --- | --- | --- |\n"
+        )
+        proc = self.cli("upstream", "seed", str(seed))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        entry = self.seen()["items"][self.FOO]
+        self.assertEqual(
+            (entry["decision"], entry["reason"]), ("install", "installed (skills lock)")
+        )
+
     def test_dirty_clone_is_skipped_and_its_items_stay(self):
         self.decided_foo()
         (self.clone / "README.md").write_text("local edit\n")
