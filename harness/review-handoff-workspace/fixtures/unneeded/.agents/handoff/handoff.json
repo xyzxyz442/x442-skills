@@ -5,7 +5,7 @@
   "allowVerifyCmd": false,
   "groupLayout": "",
   "groups": [],
-  "repoName": "fixable",
+  "repoName": "unneeded",
   "schema": 1,
   "topology": "single-repo",
   "ttlHours": 4

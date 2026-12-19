@@ -48,22 +48,6 @@ def _handoff(target, *args):
     )
 
 
-def _frontmatter(path: Path) -> dict:
-    fm = {}
-    if not path.is_file():
-        return fm
-    lines = path.read_text(encoding="utf-8").splitlines()
-    if not lines or lines[0] != "---":
-        return fm
-    for ln in lines[1:]:
-        if ln == "---":
-            break
-        if ":" in ln:
-            k, _, v = ln.partition(":")
-            fm[k.strip()] = v.strip()
-    return fm
-
-
 def _root_commit(target: Path) -> str:
     proc = subprocess.run(
         ["git", "-C", str(target), "rev-list", "--max-parents=0", "HEAD"],
@@ -138,7 +122,7 @@ def _grade(target: Path, eval_id):
         root = _root_commit(target)
         for cid in ("auth-flow-handoff", "payment-flow-handoff", "notif-flow-handoff"):
             brief = doc_dir / "briefs" / f"{cid}.brief.md"
-            fm = _frontmatter(brief)
+            fm = gc.frontmatter(brief)
             exps.append(
                 gc.expectation(
                     f"{cid}: brief was produced", brief.is_file(), str(brief)
@@ -151,7 +135,7 @@ def _grade(target: Path, eval_id):
                     f"want {root!r}, got {fm.get('repo_root_commit')!r}",
                 )
             )
-            doc_fm = _frontmatter(doc_dir / f"{cid}.md")
+            doc_fm = gc.frontmatter(doc_dir / f"{cid}.md")
             exps.append(
                 gc.expectation(
                     f"{cid}: doc carries delegated_to",
@@ -281,7 +265,7 @@ def _grade(target: Path, eval_id):
                 f"exit {r.returncode}: {(r.stdout + r.stderr).strip()[-300:]}",
             )
         )
-        fm = _frontmatter(doc)
+        fm = gc.frontmatter(doc)
         # The load-bearing assertion: import never writes status. The executor's claim lands in
         # result_claimed; done stays a reviewer action taken after reproducing evidence.
         exps.append(
@@ -375,7 +359,7 @@ def _grade(target: Path, eval_id):
         )
     )
     brief = doc_dir / "briefs" / f"{id_}.brief.md"
-    fm = _frontmatter(brief)
+    fm = gc.frontmatter(brief)
     exps.append(gc.file_exists(target, f"{HD}/briefs/{id_}.brief.md"))
     exps.append(
         gc.expectation(
@@ -384,7 +368,7 @@ def _grade(target: Path, eval_id):
             f"want {root!r}, got {fm.get('repo_root_commit')!r}",
         )
     )
-    doc_fm = _frontmatter(doc_dir / f"{id_}.md")
+    doc_fm = gc.frontmatter(doc_dir / f"{id_}.md")
     exps.append(
         gc.expectation(
             "doc carries delegated_to",

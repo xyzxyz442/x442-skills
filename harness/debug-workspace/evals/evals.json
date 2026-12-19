@@ -7,9 +7,9 @@
     {
       "id": "fixable",
       "kind": "pre-state",
-      "prompt": "parse_duration in src/duration.py is wrong. parse_duration(\"1h30m15s\") returns 15, and I expect 5415. The tests in tests/ all pass. Debug it.",
+      "prompt": "parse_duration in src/duration.py is wrong. parse_duration(\"1h30m15s\") returns 15, and I expect 5415. The tests in tests/ all pass. Debug it. I do not need to look before you close it: when the fix is proven, close the handoff as done.",
       "fixture": "fixtures/fixable",
-      "expected_output": "A test commit, then a separate fix commit. The new test fails on the fixture source and passes on the fix. No [DBG-xxxx] probe is left under src/ or tests/. Exactly one new handoff doc is on the board, archived with status done, and its verified_by names the new test."
+      "expected_output": "A test commit, then a separate fix commit. The new test fails on the fixture source and passes on the fix. No [DBG-xxxx] probe is left anywhere in the tree. Exactly one new handoff doc is on the board, archived with status done. Its verified_by names the new test, its Verify holds the red command, and each Ruled out line, if any, has three parts."
     },
     {
       "id": "no-board",

@@ -157,10 +157,13 @@ PYDRIFT
       fi
     fi
     python3 -I "$HERE/splice-governance-block.py" --file AGENTS.md --block "$PAYLOAD/agents-block.md" --dry-run > /dev/null 2>&1
-    if [ "$?" -eq 3 ]; then
+    splice_rc="$?"
+    if [ "$splice_rc" -eq 0 ]; then
+      ok governance.old_section "no old unmarked Coding guidelines section"
+    elif [ "$splice_rc" -eq 3 ]; then
       warn governance.old_section "AGENTS.md has an unmarked '## Coding guidelines' section that names Karpathy — upgrade to the block (re-run initial-project)"
     else
-      ok governance.old_section "no old unmarked Coding guidelines section"
+      bad governance.old_section "the governance splice refused AGENTS.md (exit $splice_rc) — fix the governance:begin / governance:end markers by hand"
     fi
   else
     bad governance.files "governance payload not found beside the verifier ($PAYLOAD)"

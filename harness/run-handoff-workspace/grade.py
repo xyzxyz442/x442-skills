@@ -47,20 +47,6 @@ def _handoff(target, *args, session="sess-RH"):
     )
 
 
-def _frontmatter(path: Path) -> dict:
-    fm = {}
-    lines = path.read_text().splitlines()
-    if not lines or lines[0] != "---":
-        return fm
-    for ln in lines[1:]:
-        if ln == "---":
-            break
-        if ":" in ln:
-            k, _, v = ln.partition(":")
-            fm[k.strip()] = v.strip()
-    return fm
-
-
 def grade(target, eval_id):
     graded, cleanup = gc.isolated_git_target(target)
     if graded != Path(target).resolve():
@@ -82,7 +68,7 @@ def _grade(target, eval_id):
         _handoff(target, "new", "work", "--title", "Downstream work")
         _handoff(target, "claim", "work")
         _handoff(target, "release", "work", "--status", "blocked", "--blocked-on", "up")
-        fm = _frontmatter(doc / "work-handoff.md")
+        fm = gc.frontmatter(doc / "work-handoff.md")
         exps.append(
             gc.expectation(
                 "doc status is blocked",
@@ -174,9 +160,9 @@ def _grade(target, eval_id):
         exps.append(
             gc.expectation(
                 "and the doc is untouched — still open, not archived",
-                _frontmatter(doc / "rel-handoff.md").get("status") == "open"
+                gc.frontmatter(doc / "rel-handoff.md").get("status") == "open"
                 and not (doc / "archive/rel-handoff.md").exists(),
-                f"status={_frontmatter(doc / 'rel-handoff.md').get('status')}",
+                f"status={gc.frontmatter(doc / 'rel-handoff.md').get('status')}",
             )
         )
 
@@ -288,7 +274,7 @@ def _grade(target, eval_id):
 
     # discipline-done (default)
     _handoff(target, "new", "task", "--title", "Ship the task", "--severity", "high")
-    created = _frontmatter(doc / "task-handoff.md")
+    created = gc.frontmatter(doc / "task-handoff.md")
     exps.append(
         gc.expectation(
             "filed doc has schema-valid frontmatter (id/title/status)",
@@ -324,7 +310,7 @@ def _grade(target, eval_id):
         )
     )
     if archived.is_file():
-        fm = _frontmatter(archived)
+        fm = gc.frontmatter(archived)
         exps.append(
             gc.expectation(
                 "archived doc stamped verified_at",

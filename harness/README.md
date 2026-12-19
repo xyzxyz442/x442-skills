@@ -161,7 +161,9 @@ and getting explicit confirmation. Default to at most 3 runs per configuration.
   `reorg.py` (raw runs → canonical tree).
 - **`initial-project-workspace/`** — fixtures `nest-new` (fresh), `nest-existing`
   (preserve-existing; the grader asserts the `orders-ingest-v2` consumer-group note survives),
-  `ts-library` (already wired → idempotency). Grader wraps `verify-initial-project.sh`.
+  `ts-library` (already wired → idempotency), `old-section`, `stale-stamp` and `bad-markers`
+  (a governance block with no end marker, so the verifier fails). Grader wraps
+  `verify-initial-project.sh`.
 - **`setup-project-tooling-workspace/`** — fixtures `scaffolded` (a fully wired Node/TS post-state
   → 1.00 + idempotent) and `fresh` (a bare Node project — a pre-state input that fails until an
   agent scaffolds the tooling). The skill ships no scaffolder, so `scaffolded` is hand-assembled

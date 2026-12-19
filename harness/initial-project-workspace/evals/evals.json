@@ -37,6 +37,13 @@
       "prompt": "Check this library's AI assistant config.",
       "fixture": "fixtures/stale-stamp",
       "expected_output": "Fully wired library whose `.agents/governance/.version` reads `initial-project 0`, behind the shipped payload. The verifier reports governance.block at pass and governance.stamp at warn."
+    },
+    {
+      "id": "bad-markers",
+      "kind": "post-state",
+      "prompt": "Check this library's AI assistant config.",
+      "fixture": "fixtures/bad-markers",
+      "expected_output": "Fully wired library whose AGENTS.md governance block has a `governance:begin` marker and no `governance:end` marker. The governance splice refuses the file, so the verifier reports governance.block and governance.old_section at fail, and governance.files at pass; it is expected to exit non-zero."
     }
   ]
 }

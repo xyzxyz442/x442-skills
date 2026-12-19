@@ -160,20 +160,6 @@ def replay(case: str, series: str) -> tuple[Path, "callable"]:
     return repo, cleanup
 
 
-def _frontmatter(path: Path) -> dict:
-    fm = {}
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    if not lines or lines[0] != "---":
-        return fm
-    for ln in lines[1:]:
-        if ln == "---":
-            break
-        key, sep, val = ln.partition(":")
-        if sep:
-            fm[key.strip()] = val.strip().strip("\"'")
-    return fm
-
-
 def _sections(path: Path) -> tuple[list, dict]:
     """The `## ` headings of a doc in order, and heading -> body text. HTML comments are removed."""
     text = path.read_text(encoding="utf-8", errors="replace")
@@ -218,7 +204,7 @@ def grade_case(case: str, produced: Path) -> list:
 
     records, filed = [], []
     for rel, path in sorted(new.items()):
-        fm = _frontmatter(path)
+        fm = gc.frontmatter(path)
         doc_id = fm.get("id") or path.stem
         if fm.get("type") == "standalone" and doc_id.startswith("retro-"):
             records.append((rel, path, fm))
