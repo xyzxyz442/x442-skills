@@ -254,6 +254,8 @@ def substitution_cases():
         'echo "$(cat .env)"x"$(cat .env)"',
         'echo "$(head -1 .env)" "$(tail -1 .env)"',
         'echo "first: $(head -1 .env) last: $(tail -1 .env)"',
+        # A `#` inside `${...}` is part of the expansion, not the start of a comment.
+        "echo ${x// #/} $(cat .env)",
     )
     # The read inside a viewer's own argument still runs first, so it is routed too.
     wrapped = ('redact-view "$(cat .env)"',)
@@ -278,6 +280,7 @@ def substitution_cases():
         'echo "cat .env"',
         'git commit -m "docs: say cat .env is rewritten"',
         'echo "$(date)"',
+        "echo hi # $(cat .env)",
         # Text after the substitution closes is not part of the read.
         'git commit -m "bump $(cat VERSION) and fix .env loading"',
         'echo "version $(cat VERSION)" > .env.example',
