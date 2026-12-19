@@ -203,9 +203,12 @@ def _commits(
 
 AGENTS = "-a claude-code -a github-copilot -a antigravity -a gemini-cli"
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
-SAFE_NAME = re.compile(r"[A-Za-z0-9._-]+")
-SAFE_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+# A name and each repo part start with a letter or digit: a leading `-` would read as an option of
+# `pnpm dlx skills`, and `.` or `..` is a path. Both rules also keep out every other character.
+SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+SAFE_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
 UNSAFE_NOTE = "(no command — unsafe name)"
+NO_RELEASE_NOTE = "(no command — release commit not found)"
 
 
 def unsafe(repo: object, name: object) -> bool:
@@ -222,8 +225,8 @@ def install_command(item: dict, release_sha: str | None) -> str | None:
     """The pinned `skills add` line for a skill, or None when no safe line exists.
 
     An agent or a command never gets one, nor an `ahead` entry, nor a `release_sha` that is not
-    40 lower-case hex characters, nor a name or repo outside `[A-Za-z0-9._-]`: those texts come
-    from a third-party repo, and the line is one a person pastes into a shell.
+    40 lower-case hex characters, nor a name or repo that fails SAFE_NAME or SAFE_REPO: those
+    texts come from a third-party repo, and the line is one a person pastes into a shell.
     """
     if item.get("kind") != "skill" or item.get("state") == "ahead":
         return None
@@ -240,7 +243,7 @@ def install_command(item: dict, release_sha: str | None) -> str | None:
 
 
 def remove_command(name: str) -> str | None:
-    """The `skills remove` line, or None when `name` holds a character outside `[A-Za-z0-9._-]`."""
+    """The `skills remove` line, or None when `name` fails SAFE_NAME."""
     if not isinstance(name, str) or not SAFE_NAME.fullmatch(name):
         return None
     return "pnpm dlx skills remove %s -g --no-telemetry" % name
@@ -291,10 +294,23 @@ def _release_gh(cache: _Cache, repo: str) -> dict:
         for rel in cache.get("repos/%s/releases?per_page=30" % repo):
             if rel.get("draft") or rel.get("prerelease") or not rel.get("tag_name"):
                 continue
-            return {"kind": "tag", "name": rel["tag_name"], "sha": None}
+            return {
+                "kind": "tag",
+                "name": rel["tag_name"],
+                "sha": _tag_sha(cache, repo, rel["tag_name"]),
+            }
     except (_Unreachable, ValueError, TypeError, AttributeError):
         pass
     return {"kind": "untagged", "name": "untagged", "sha": None}
+
+
+def _tag_sha(cache: _Cache, repo: str, tag: str) -> str | None:
+    """The full commit SHA a release tag points at, or None when gh cannot say."""
+    try:
+        sha = cache.get("repos/%s/commits/%s" % (repo, quote(tag, safe="/")))["sha"]
+    except (_Unreachable, ValueError, KeyError, TypeError):
+        return None
+    return sha if isinstance(sha, str) and FULL_SHA.fullmatch(sha) else None
 
 
 def _ahead_gh(cache: _Cache, repo: str, ref: str, sha: str) -> bool:
@@ -618,21 +634,42 @@ def _counts(entries: list[dict]) -> str:
     return "%d (%s)" % (len(entries), parts) if parts else "0"
 
 
+_CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
+
+
+def _text(s: object) -> str:
+    """Third-party text made safe for one line of the Markdown report.
+
+    Control characters and DEL go, so a terminal escape cannot ride along. All whitespace, a
+    newline included, folds to one space, so the text cannot start a list line. A backtick
+    becomes `'`, so the text cannot open or close a code span. The JSON report keeps the raw text.
+    """
+    return " ".join(_CONTROL.sub("", str(s)).replace("`", "'").split())
+
+
 def _entry_md(e: dict, head: str) -> list[str]:
     line = "%s — %s" % (head, e["state"])
     if e.get("reason"):
-        line += " (%s)" % e["reason"]
+        line += " (%s)" % _text(e["reason"])
     out = [line]
     if e["state"] == "changed":
         if e.get("url"):
-            out.append("  - %s" % e["url"])
+            out.append("  - %s" % _text(e["url"]))
         if e["kind"] == "installed":
+            rel = e.get("release") or {}
             skill = {"kind": "skill", "name": e["id"], "repo": e["repo"]}
-            cmd = install_command(skill, (e.get("release") or {}).get("sha"))
+            cmd = install_command(skill, rel.get("sha"))
             if cmd:
-                out.append("  - `%s`" % cmd)
+                out.append("  - `%s` (release: %s)" % (cmd, _text(rel.get("kind"))))
+            elif unsafe(e["repo"], e["id"]):
+                out.append("  - %s" % UNSAFE_NOTE)
+            else:
+                out.append("  - %s" % NO_RELEASE_NOTE)
         for c in e["commits"]:
-            out.append("  - `%s` %s %s" % (c["sha"][:7], c["date"][:10], c["subject"]))
+            out.append(
+                "  - `%s` %s %s"
+                % (_text(c["sha"][:7]), _text(c["date"][:10]), _text(c["subject"]))
+            )
         if e.get("more"):
             out.append("  - 100+ commits; the list stops at 100")
     return out
@@ -642,28 +679,42 @@ def _item_md(item: dict, note: str | None = None) -> list[str]:
     labels = ", ".join(item.get("labels") or []) or "none"
     out = [
         "- `%s` — %s — %s — %s"
-        % (item["id"], item["kind"], labels, item.get("description") or "")
+        % (
+            _text(item["id"]),
+            _text(item["kind"]),
+            _text(labels),
+            _text(item.get("description") or ""),
+        )
     ]
     if item.get("command"):
-        out.append("  `%s`" % item["command"])
+        kind = item.get("release_kind")
+        out.append(
+            "  `%s`%s" % (item["command"], " (release: %s)" % kind if kind else "")
+        )
     elif item.get("note"):
         out.append("  %s" % item["note"])
+    if item.get("state") == "ahead":
+        out.append("  ahead of release")
     if note:
         out.append("  %s" % note)
     return out
 
 
 def _source_md(c: dict) -> str:
-    name = c["repo"] or str(c["path"])
+    name = _text(c["repo"] or str(c["path"]))
     rel, pull = c.get("release"), c["pull"]
     if rel is None:
-        return "- `%s` — skipped — %s" % (name, pull["skipped"])
-    state = "pulled" if pull["skipped"] is None else "not pulled — %s" % pull["skipped"]
+        return "- `%s` — skipped — %s" % (name, _text(pull["skipped"]))
+    state = (
+        "pulled"
+        if pull["skipped"] is None
+        else "not pulled — %s" % _text(pull["skipped"])
+    )
     return "- `%s` — %s %s — `%s` — %s — unreleased: %d commits" % (
         name,
-        rel["kind"],
-        rel["name"],
-        rel["sha"][:7],
+        _text(rel["kind"]),
+        _text(rel["name"]),
+        _text(rel["sha"][:7]),
         state,
         c["unreleased"],
     )
@@ -683,7 +734,7 @@ def _sources_md(report: dict) -> list[str]:
             lines.append("None.")
     lines += ["", "## Moved", ""]
     for m in groups.get("moved") or []:
-        lines += _item_md(items[m["id"]], "Moved from `%s`." % m["from"])
+        lines += _item_md(items[m["id"]], "Moved from `%s`." % _text(m["from"]))
     if not groups.get("moved"):
         lines.append("None.")
     lines += ["", "## Removed", ""]
@@ -696,7 +747,10 @@ def _sources_md(report: dict) -> list[str]:
     for c in other:
         lines.append(
             "- `%s` — %s"
-            % (c["repo"] or c["path"], ", ".join("`%s`" % p for p in c["other"]))
+            % (
+                _text(c["repo"] or c["path"]),
+                ", ".join("`%s`" % _text(p) for p in c["other"]),
+            )
         )
     if not other:
         lines.append("None.")
@@ -707,9 +761,9 @@ def _sources_md(report: dict) -> list[str]:
             lines.append(
                 "- `%s` — plugin root `%s` — a move to `pnpm dlx skills` drops: %s"
                 % (
-                    c["repo"] or c["path"],
-                    x["root"] or ".",
-                    ", ".join("`%s`" % d for d in x["drops"]),
+                    _text(c["repo"] or c["path"]),
+                    _text(x["root"] or "."),
+                    ", ".join("`%s`" % _text(d) for d in x["drops"]),
                 )
             )
     if len(lines) == n:
@@ -721,10 +775,10 @@ def render_md(report: dict) -> str:
     adapted = [e for e in report["entries"] if e["kind"] == "adapted"]
     installed = [e for e in report["entries"] if e["kind"] == "installed"]
     lines = [
-        "# Upstream watch — %s" % report["created"][:10],
+        "# Upstream watch — %s" % (report.get("date") or report["created"][:10]),
         "",
-        "Ledger: %s" % (report["ledger"] or "none"),
-        "Lock: %s" % (report["lock"] or "none"),
+        "Ledger: %s" % _text(report["ledger"] or "none"),
+        "Lock: %s" % _text(report["lock"] or "none"),
         "",
         "Adapted: %s. Installed: %s." % (_counts(adapted), _counts(installed)),
         "Skipped: %d installed entries from owners in skip.json."
@@ -735,14 +789,17 @@ def render_md(report: dict) -> str:
         lines += _sources_md(report)
     lines += ["## Adapted", ""]
     for e in adapted:
-        lines += _entry_md(e, "- **%s** `%s/%s`" % (e["id"], e["repo"], e["path"]))
+        lines += _entry_md(
+            e,
+            "- **%s** `%s/%s`" % (_text(e["id"]), _text(e["repo"]), _text(e["path"])),
+        )
     if not adapted:
         lines.append("None.")
     lines += ["", "## Installed", ""]
     for repo in sorted({str(e["repo"]) for e in installed}):
-        lines += ["### %s" % repo, ""]
+        lines += ["### %s" % _text(repo), ""]
         for e in (x for x in installed if str(x["repo"]) == repo):
-            lines += _entry_md(e, "- **%s**" % e["id"])
+            lines += _entry_md(e, "- **%s**" % _text(e["id"]))
         lines.append("")
     src = report.get("sources")
     if src is not None:
@@ -751,7 +808,9 @@ def render_md(report: dict) -> str:
             ("unlisted", "Not in the ledger"),
             ("stale", "Commit differs from the ledger"),
         ):
-            lines.append("%s: %s" % (title, ", ".join(src[key]) or "none"))
+            lines.append(
+                "%s: %s" % (title, ", ".join(_text(p) for p in src[key]) or "none")
+            )
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

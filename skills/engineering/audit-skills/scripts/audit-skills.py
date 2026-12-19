@@ -411,6 +411,7 @@ def cmd_upstream(a, root: Path) -> int:
     report = {
         "schema": 2,
         "created": datetime.now(timezone.utc).isoformat(),
+        "date": today.isoformat(),
         "ledger": str(ledger) if ledger else None,
         "lock": str(lock) if lock else None,
         "entries": checked,
@@ -483,6 +484,7 @@ def _read_source(src: dict, data: dict) -> tuple[dict, list]:
     clone["release"] = rel
     for it in found:
         it["release"] = rel["sha"]
+        it["release_kind"] = rel["kind"]
     before = data["sources"].get(repo)
     earlier = before.get("release") if isinstance(before, dict) else None
     if earlier and earlier != rel["sha"]:

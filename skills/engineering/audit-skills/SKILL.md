@@ -190,14 +190,17 @@ For each source, the watch runs `git fetch --tags`, then `git pull --ff-only`. I
 resets, switches or merges.
 
 - The watch skips a source that has local changes, a detached HEAD, a diverged branch, or a branch
-  ahead of upstream. It also skips a folder that is not a git repo.
+  ahead of upstream. It also skips a folder that is not a git repo, or one where `git pull
+--ff-only` fails (`pull failed`).
 - The report names each skip and its reason. The items of a skipped source stay as they are in
   `seen.json`.
 - A failed fetch, such as offline, does not stop the run. The source shows `fetch failed` in its
-  `not pulled` reason. The watch then reads the clone as it is.
+  `not pulled` reason. The watch then reads the clone as it is. It does the same for a branch with
+  no upstream branch (`no upstream branch`).
 - The release of a source is the first of these three that exists. The report shows which one
   applied.
-  1. The newest tag that is not a prerelease and is merged into HEAD.
+  1. The newest version tag that is merged into HEAD. A version tag is digits and dots, with an
+     optional leading `v`, such as `v1.2.0`.
   2. The last commit in scope that changed a `plugin.json` or `package.json`.
   3. HEAD, labelled `untagged`.
 - Commits after the release show as one line, `unreleased: N commits`. They need no action.
@@ -231,7 +234,12 @@ earlier decision that plugin updates are out of scope.
 - A new skill item gets the install command. A changed or moved skill gets it only when its
   decision is `install` or the skills lock holds it. An agent or command item never gets one,
   because the CLI installs only folders that hold a `SKILL.md`.
-- A name outside the safe characters shows as `(no command — unsafe name)`.
+- A name or repo is safe when it starts with a letter or digit. After that it holds only letters,
+  digits, `.`, `_` and `-`. The repo is `OWNER/REPO`, and each part follows that rule. Any other
+  name shows as `(no command — unsafe name)`.
+- Each command line ends with the release kind that it pins, such as `(release: tag)`. The kind is
+  `tag`, `manifest` or `untagged`.
+- An item that is `ahead` shows `ahead of release` and has no command.
 - A removed item that the skills lock holds gets the remove command.
 
 ```text
@@ -241,6 +249,9 @@ pnpm dlx skills remove NAME -g --no-telemetry
 
 `RELEASE_SHA` is the full 40-character commit SHA of the release. The pin goes on `OWNER/REPO`,
 never on a path. The person runs the command. It replaces `npx skills update NAME -g`.
+
+A repo with no clone gets its release commit from `gh`, which resolves the release tag to a commit.
+If `gh` cannot find that commit, the line shows `(no command — release commit not found)`.
 
 ### Review
 
@@ -255,10 +266,12 @@ An agent or command item takes `adapt`, `input`, `watch` or `skip`, never `insta
 
 - **Install or update** a skill: the person runs the printed command, then you run `decide` with
   `install`. The lock moves, so the next run shows the entry as `current`.
-- **Adapt** an upstream change: edit the x442 copies the entry lists and their `Source:` lines,
-  then run `upstream accept ID`. It moves the ledger commit to the newest listed commit.
-- **Ignore** a change: run `upstream accept ID`. For an installed skill, the upstream tree goes to
-  `~/.agents/audit/upstream/accepted.json` until the lock moves.
+- **Adapt** an upstream change: edit the x442 copies the entry lists and their `Source:` lines. For
+  a ledger entry, run `upstream accept ID`. It moves the ledger commit to the newest listed commit.
+  For a source item, run `upstream decide ID adapt --reason TEXT`.
+- **Ignore** a change: for a lock entry, run `upstream accept ID`. The upstream tree goes to
+  `~/.agents/audit/upstream/accepted.json` until the lock moves. For a source item, `accept` does
+  not apply. Run `upstream decide ID skip --reason TEXT`.
 - **Gone upstream**: for an adapted entry in state `gone`, run `upstream accept ID`. It writes
   `"upstream": "gone"` into the ledger entry. The x442 copy stays, and nothing is deleted.
 
