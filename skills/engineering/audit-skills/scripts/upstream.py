@@ -564,21 +564,41 @@ def source_lines(repo: Path, ledger: list[dict]) -> dict:
     return out
 
 
-_REPORT = re.compile(r"^\d{4}-\d{2}-\d{2}\.json$")
+# `YYYY-MM-DD.json` is the first report of a day. `YYYY-MM-DD.N.json` (N from 2) is a later run
+# of the same day. `YYYY-MM-DD.unreachable.json` matches neither: it is not a completed run.
+_REPORT = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\.(\d+))?\.json$")
 
 
 def folder(root: Path) -> Path:
     return root / "upstream"
 
 
-def newest_report(root: Path) -> Path | None:
+def _reports(root: Path) -> list[tuple[str, int, Path]]:
+    """(day, run number, path) of each completed report, oldest first."""
     d = folder(root)
-    names = (
-        sorted(p.name for p in d.iterdir() if _REPORT.match(p.name))
-        if d.is_dir()
-        else []
-    )
-    return d / names[-1] if names else None
+    found = []
+    for p in d.iterdir() if d.is_dir() else []:
+        m = _REPORT.match(p.name)
+        if m:
+            found.append((m.group(1), int(m.group(2) or 1), p))
+    return sorted(found)
+
+
+def newest_report(root: Path) -> Path | None:
+    """The report of the latest run: the latest day, then the highest run number."""
+    found = _reports(root)
+    return found[-1][2] if found else None
+
+
+def next_report(root: Path, day: str) -> Path:
+    """The JSON path for a new run on `day`. A report that exists is never reused."""
+    d = folder(root)
+    n = 1
+    while True:
+        path = d / ("%s.json" % day if n == 1 else "%s.%d.json" % (day, n))
+        if not path.exists():
+            return path
+        n += 1
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -647,13 +667,17 @@ def _counts(entries: list[dict]) -> str:
     return "%d (%s)" % (len(entries), parts) if parts else "0"
 
 
-_CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
+# C0 controls and DEL, C1 controls, and the bidi controls that reorder the text on a screen.
+_CONTROL = re.compile(
+    "[\x00-\x08\x0e-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+)
 
 
 def _text(s: object) -> str:
     """Third-party text made safe for one line of the Markdown report.
 
-    Control characters and DEL go, so a terminal escape cannot ride along. All whitespace, a
+    Control characters (C0, DEL, C1) and the bidi controls go, so a terminal escape or a
+    reordering mark cannot ride along. All whitespace, a
     newline included, folds to one space, so the text cannot start a list line. A backtick
     becomes `'`, so the text cannot open or close a code span. The JSON report keeps the raw text.
     """
@@ -717,7 +741,8 @@ def _source_md(c: dict) -> str:
     name = _text(c["repo"] or str(c["path"]))
     rel, pull = c.get("release"), c["pull"]
     if rel is None:
-        return "- `%s` — skipped — %s" % (name, _text(pull["skipped"]))
+        # No reason means the pull ran to the end but the clone has no origin to name the repo.
+        return "- `%s` — skipped — %s" % (name, _text(pull["skipped"] or "no origin"))
     state = (
         "pulled"
         if pull["skipped"] is None
@@ -839,7 +864,7 @@ def summary(report: dict, path: Path) -> str:
     for e in changed[:20]:
         lines.append(
             "  changed  %s (%d commits%s)"
-            % (e["id"], len(e["commits"]), "+" if e["more"] else "")
+            % (_text(e["id"]), len(e["commits"]), "+" if e["more"] else "")
         )
     if len(changed) > 20:
         lines.append("  ... %d more" % (len(changed) - 20))
@@ -875,12 +900,16 @@ MARK = "upstream-due.py"
 
 
 def due(root: Path, today: date, days: int = DUE_DAYS) -> str | None:
-    """One reminder line when the newest report is older than `days`. Reads only file names."""
-    newest = newest_report(root)
+    """One reminder line when the newest report is older than `days`. Reads only file names.
+
+    Only `YYYY-MM-DD.json` counts. A later run of the same day (`YYYY-MM-DD.2.json`) adds no
+    new day, so it is left out.
+    """
+    days_seen = [day for day, n, _p in _reports(root) if n == 1]
     run = "Run audit-skills.py upstream"
-    if newest is None:
+    if not days_seen:
         return "upstream check due — no upstream report yet. " + run
-    last = date.fromisoformat(newest.stem)
+    last = date.fromisoformat(days_seen[-1])
     age = (today - last).days
     if age <= days:
         return None

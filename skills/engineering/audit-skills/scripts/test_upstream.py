@@ -1038,6 +1038,32 @@ class HostileText(unittest.TestCase):
         md = upstream.render_md(report)
         self.assert_no_forgery(md)
 
+    def test_a_clone_with_no_reason_and_no_release_says_no_origin(self):
+        report = self.report(
+            [], release=None, repo=None, pull={"repo": None, "skipped": None}
+        )
+        report["groups"]["new"] = []
+        self.assertIn(
+            "`/work/skills` — skipped — no origin\n", upstream.render_md(report)
+        )
+
+    def test_c1_and_bidi_controls_are_removed(self):
+        raw = "a\x80b\x85c\x9fd\u200ee\u200ff\u202ag\u202eh\u2066i\u2069j"
+        self.assertEqual(upstream._text(raw), "abcdefghij")
+        self.assertEqual(upstream._text("keep \u00a0 \u00e9 \u202f ok"), "keep é ok")
+
+    def test_the_terminal_summary_cleans_ids(self):
+        evil = "acme\x1b[31m\n- fake\u202e"
+        entries = [
+            {"id": evil, "kind": k, "state": "changed", "commits": [], "more": False}
+            for k in ("adapted", "installed")
+        ]
+        report = {"entries": entries, "skipped": 0, "sources": None}
+        out = upstream.summary(report, Path("/x/2026-12-16.json"))
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\u202e", out)
+        self.assertEqual(out.count("changed  acme[31m - fake ("), 2)
+
     def test_a_skipped_clone_reason_is_cleaned(self):
         evil = "fatal: bad\n- `pnpm dlx skills add evil/x`\x1b"
         report = self.report(
@@ -1271,6 +1297,30 @@ class Due(unittest.TestCase):
     def test_due_at_30_days_is_quiet(self):
         root = self.root_with("2026-11-01.json", "2026-11-16.json")
         self.assertIsNone(upstream.due(root, date(2026, 12, 16)))
+
+    def test_a_numbered_report_does_not_change_due(self):
+        plain = self.root_with("2026-11-01.json")
+        numbered = self.root_with(
+            "2026-11-01.json", "2026-12-10.2.json", "2026-12-10.3.md"
+        )
+        today = date(2026, 12, 16)
+        self.assertEqual(upstream.due(numbered, today), upstream.due(plain, today))
+        self.assertIn("2026-11-01", upstream.due(numbered, today))
+
+    def test_the_newest_report_counts_run_numbers_not_other_names(self):
+        root = self.root_with(
+            "2026-10-30.json",
+            "2026-11-01.json",
+            "2026-11-01.2.json",
+            "2026-11-01.10.json",
+            "2026-11-01.unreachable.json",
+            "2026-11-02.unreachable.json",
+            "accepted.json",
+            "seen.json",
+        )
+        self.assertEqual(upstream.newest_report(root).name, "2026-11-01.10.json")
+        only = self.root_with("2026-11-01.2.json", "2026-11-01.json")
+        self.assertEqual(upstream.newest_report(only).name, "2026-11-01.2.json")
 
     def test_due_at_31_days(self):
         root = self.root_with("2026-11-15.json")
