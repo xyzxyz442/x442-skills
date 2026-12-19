@@ -143,9 +143,13 @@ PATH_TOKEN = r"""(?:"[^"]+"|'[^']+'|[^\s|;&><]+)"""
 # was denied either, because `cat` is not a secret-looking path, so the command simply ran
 # and printed the file. See secret-guard-compound-cat-bypass-handoff.
 FLAG_VALUE = PATH_TOKEN
+# A read's bare operand also stops at `)` and a backtick: they close the substitution the
+# read runs in. Without the stop, `$(head -1 .env)" "$(tail -1 .env)` took `.env)"` as the
+# flag value and the second substitution as the path, and the first read ran raw.
+READ_TOKEN = r"""(?:"[^"]+"|'[^']+'|[^\s|;&><)`]+)"""
 READ_CALL = re.compile(
     rf"(?<![-/\w.])({REDACTABLE_VERBS})\b"
-    rf"((?:\s+-{{1,2}}[A-Za-z0-9-]+(?:[= ]{FLAG_VALUE})?)*)\s+({PATH_TOKEN})"
+    rf"((?:\s+-{{1,2}}[A-Za-z0-9-]+(?:[= ]{READ_TOKEN})?)*)\s+({READ_TOKEN})"
 )
 # An already-redacted call, so we don't re-flag our own rewrite.
 REDACTED_CALL = re.compile(
@@ -491,6 +495,8 @@ def _exec_mask(cmd: str):
             code[i] = False
             if c == "\\":
                 escape(i, '$`"\\\n')
+                if i + 1 < len(cmd):
+                    code[i + 1] = False  # `"\cat"` is text, not a command
                 i += 1
             elif c == '"':
                 stack.pop()
@@ -958,10 +964,10 @@ def _is_flag_value(verb: str, flags: str, token: str) -> bool:
 def split_closers(token: str):
     """Split a path token into the path and the closers it swallowed.
 
-    PATH_TOKEN ends at whitespace, not at shell syntax. In `$(cat .env)` the token is
-    `.env)`, and in `"$(cat .env)"` it is `.env)"`. Those closers belong to the substitution
-    or the quote. Left on the path, they hid a content-bearing config from the probe, and
-    a head/tail limit was placed after them, outside the substitution.
+    A token split on whitespace ends at a space, not at shell syntax. In `"$(cat .env)"` the
+    backstop's token is `.env)"`, and the `)"` belongs to the substitution and the quote.
+    The closers hid a content-bearing config from the probe. READ_TOKEN stops at `)` and a
+    backtick itself, so in a read call only an unmatched `"` is left to split off.
     """
     core = token
     while core and (core[-1] in ")`" or (core[-1] == '"' and core.count('"') % 2)):
@@ -1049,14 +1055,15 @@ def rewrite_reads(cmd: str, cwd: str = ""):
         line_mask, pending = quoted_mask(line, pending)
         line_code = _exec_mask(line)[0]
         remote_at = None
+        # A launcher is found by the exec mask, as a read's verb is: inside `"$( )"` it runs.
         for rm in REMOTE_EXEC_RE.finditer(line):
-            if rm.start() >= len(line_mask) or not line_mask[rm.start()]:
+            if rm.start() >= len(line_code) or line_code[rm.start()]:
                 remote_at = rm.start()
                 break
         runners = [
             rm.start()
             for rm in SCRIPT_RUNNER_RE.finditer(line)
-            if rm.start() < len(line_mask) and not line_mask[rm.start()]
+            if rm.start() < len(line_code) and line_code[rm.start()]
         ]
         out.append(READ_CALL.sub(repl, line))
     return "\n".join(out), touched, embedded
@@ -1099,9 +1106,11 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
             if probes >= limit:
                 continue
             probes += 1
-            tok = split_closers(tok)[0]
+            tok, closers = split_closers(tok)
             if tok and leaks(tok, cwd):
                 found.append(tok)
+            if ")" in closers or "`" in closers:
+                break  # the substitution closed: later words are not this verb's operands
     return found
 
 

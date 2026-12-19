@@ -261,8 +261,10 @@ def substitution_cases():
     # that a launcher inside the substitution runs in another namespace.
     asks = (
         'echo "$(tail -n+2 .env)"',
+        'echo "$(tail -n+2 config.json)"',
         'echo "$(docker exec c cat .env)"',
         'echo "$(kubectl exec p -- cat .env)"',
+        "echo \"$(bash -c 'cat .env')\"",
     )
     # A head/tail limit must stay inside the substitution it was written in.
     shapes = (
@@ -291,6 +293,8 @@ def substitution_cases():
             fh.write(f"AUTH0_CLIENT_SECRET={value}\n")
         with open(os.path.join(d, "config.json"), "w") as fh:
             fh.write('{"database": {"password": "%s"}}\n' % db)
+        with open(os.path.join(d, "clean.json"), "w") as fh:
+            fh.write('{"name": "demo"}\n')
         for cmd in reads:
             checked += 1
             decision, updated = decide(cmd, d)
