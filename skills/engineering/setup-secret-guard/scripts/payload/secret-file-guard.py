@@ -136,16 +136,19 @@ HEREDOC_START = re.compile(r"<<-?\s*[\"\']?([A-Za-z_][A-Za-z0-9_]*)[\"\']?")
 
 # A bare path token that looks like a secret file.
 PATH_TOKEN = r"""(?:"[^"]+"|'[^']+'|[^\s|;&><]+)"""
-# A flag's VALUE stops at a shell separator, exactly as a path token does. `\S+` here
-# did not: in `head -20 /etc/passwd; cat .env` the value ran on through `/etc/passwd;`,
-# so this match's "path" became `cat` -- the real credential read was swallowed by the
-# earlier match, never re-examined by the next `sub()` scan, and never rewritten. Nothing
-# was denied either, because `cat` is not a secret-looking path, so the command simply ran
-# and printed the file. See secret-guard-compound-cat-bypass-handoff.
-FLAG_VALUE = PATH_TOKEN
+# A read's operand and a flag's VALUE stop at a shell separator, exactly as a path token
+# does. `\S+` here did not: in `head -20 /etc/passwd; cat .env` the value ran on through
+# `/etc/passwd;`, so this match's "path" became `cat` -- the real credential read was
+# swallowed by the earlier match, never re-examined by the next `sub()` scan, and never
+# rewritten. Nothing was denied either, because `cat` is not a secret-looking path, so the
+# command simply ran and printed the file. See secret-guard-compound-cat-bypass-handoff.
+# They also stop at `)` and a backtick, which close the substitution the read runs in.
+# In `"$(head -1 .env)" "$(tail -1 .env)"` the flag value was `.env)"`. The path was the
+# second substitution, and the first read ran raw.
+READ_TOKEN = r"""(?:"[^"]+"|'[^']+'|[^\s|;&><)`]+)"""
 READ_CALL = re.compile(
     rf"(?<![-/\w.])({REDACTABLE_VERBS})\b"
-    rf"((?:\s+-{{1,2}}[A-Za-z0-9-]+(?:[= ]{FLAG_VALUE})?)*)\s+({PATH_TOKEN})"
+    rf"((?:\s+-{{1,2}}[A-Za-z0-9-]+(?:[= ]{READ_TOKEN})?)*)\s+({READ_TOKEN})"
 )
 # An already-redacted call, so we don't re-flag our own rewrite.
 REDACTED_CALL = re.compile(
@@ -491,6 +494,8 @@ def _exec_mask(cmd: str):
             code[i] = False
             if c == "\\":
                 escape(i, '$`"\\\n')
+                if i + 1 < len(cmd):
+                    code[i + 1] = False  # `"\cat"` is text, not a command
                 i += 1
             elif c == '"':
                 stack.pop()
@@ -511,7 +516,7 @@ def _exec_mask(cmd: str):
         elif c == "\\":
             escape(i, None)
             i += 1
-        elif c == "#" and (i == 0 or cmd[i - 1] in " \t\n;|&("):
+        elif c == "#" and top != "brace" and (i == 0 or cmd[i - 1] in " \t\n;|&("):
             # A comment runs to the end of the line and executes nothing. A producer named
             # there was matched, "routed" into the comment, and excused the real step.
             while i < len(cmd) and cmd[i] != "\n":
@@ -526,6 +531,12 @@ def _exec_mask(cmd: str):
             stack.append("dq")
             code[i] = False
             drop[i] = True
+        elif c == "$" and cmd[i + 1 : i + 2] == "{":
+            # `${x// #/}`: inside a parameter expansion a `#` is not a comment.
+            stack.append("brace")
+            i += 1
+        elif c == "}" and top == "brace":
+            stack.pop()
         elif c == "(":
             stack.append("paren")
         elif c == ")" and top in ("sub", "paren"):
@@ -955,6 +966,20 @@ def _is_flag_value(verb: str, flags: str, token: str) -> bool:
     )
 
 
+def split_closers(token: str):
+    """Split a path token into the path and the closers it swallowed.
+
+    A token split on whitespace ends at a space, not at shell syntax. In `"$(cat .env)"` the
+    backstop's token is `.env)"`, and the `)"` belongs to the substitution and the quote.
+    The closers hid a content-bearing config from the probe. READ_TOKEN stops at `)` and a
+    backtick itself, so in a read call only an unmatched `"` is left to split off.
+    """
+    core = token
+    while core and (core[-1] in ")`" or (core[-1] == '"' and core.count('"') % 2)):
+        core = core[:-1]
+    return core, token[len(core) :]
+
+
 def rewrite_reads(cmd: str, cwd: str = ""):
     """Redirect plain reads of credential-bearing files through redact-view.
 
@@ -969,6 +994,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
     touched = []
     embedded = []
     line_mask = []
+    line_code = []
     carried = False
     remote_at = None
     runners = []
@@ -983,13 +1009,16 @@ def rewrite_reads(cmd: str, cwd: str = ""):
         return any(first <= r < verb_at for r in runners)
 
     def repl(m):
-        verb, flags, path = m.group(1), m.group(2) or "", m.group(3)
+        verb, flags = m.group(1), m.group(2) or ""
+        path, closers = split_closers(m.group(3))
         # A read whose VERB is inside quotes is data being passed along -- a fixture, a
         # message, a command being described -- not a command being run. Rewriting there
         # corrupts the caller's argument, which is worse than any decision this hook makes:
         # it changes what the command does. The operand may still be quoted (`cat ".env"`
-        # is an ordinary read); it is the verb's position that settles it.
-        masked = m.start(1) < len(line_mask) and line_mask[m.start(1)]
+        # is an ordinary read); it is the verb's position that settles it. A verb inside
+        # `$( )` or backticks within double quotes is code, not data: bash runs it, so the
+        # exec mask decides, not the quote mask.
+        masked = m.start(1) < len(line_code) and not line_code[m.start(1)]
         # `carried` -> inside a quote a previous line opened (a multi-line -c script).
         # `remote_at` -> a launcher earlier on this line already crossed the boundary.
         nested = (
@@ -1006,8 +1035,8 @@ def rewrite_reads(cmd: str, cwd: str = ""):
         touched.append(path)
         # head/tail keep their line limits by piping after redaction.
         if verb in ("head", "tail") and flags.strip():
-            return f'"{REDACT_VIEW}" {path} | {verb}{flags}'
-        return f'"{REDACT_VIEW}" {path}'
+            return f'"{REDACT_VIEW}" {path} | {verb}{flags}{closers}'
+        return f'"{REDACT_VIEW}" {path}{closers}'
 
     # Apply only outside heredoc bodies: text inside one is a document being
     # written, not a command being run. Rewriting there would corrupt the file.
@@ -1029,15 +1058,17 @@ def rewrite_reads(cmd: str, cwd: str = ""):
             fed = bool(HEREDOC_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head))
         carried = pending is not None
         line_mask, pending = quoted_mask(line, pending)
+        line_code = _exec_mask(line)[0]
         remote_at = None
+        # A launcher is found by the exec mask, as a read's verb is: inside `"$( )"` it runs.
         for rm in REMOTE_EXEC_RE.finditer(line):
-            if rm.start() >= len(line_mask) or not line_mask[rm.start()]:
+            if rm.start() >= len(line_code) or line_code[rm.start()]:
                 remote_at = rm.start()
                 break
         runners = [
             rm.start()
             for rm in SCRIPT_RUNNER_RE.finditer(line)
-            if rm.start() < len(line_mask) and not line_mask[rm.start()]
+            if rm.start() < len(line_code) and line_code[rm.start()]
         ]
         out.append(READ_CALL.sub(repl, line))
     return "\n".join(out), touched, embedded
@@ -1065,23 +1096,42 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
     for stage in stages(strip_heredocs(cmd)):
         if REDACTED_CALL.search(stage) or REMOTE_EXEC_RE.search(stage):
             continue
-        mask, _ = quoted_mask(stage)
+        code = _exec_mask(stage)[0]
         vm = STAGE_VERB.search(stage)
-        if not vm or (vm.start() < len(mask) and mask[vm.start()]):
+        if not vm or (vm.start() < len(code) and not code[vm.start()]):
             continue  # no plain reader here, or it is quoted data rather than a command
+        # The verb's operands end where its own substitution closes: at a `)` that closes
+        # more than the operands opened, or at a backtick when the verb sits inside one.
+        # Later words are not its operands. A `)` that closes `$(echo 5)` or `<(echo a)`
+        # does not end them, and `.env` after it is still read.
+        depth = 0
+        in_bt = stage[: vm.start()].replace("\\`", "").count("`") % 2
         prev = ""
-        for tok in stage[vm.end() :].split():
+        for tm in re.finditer(r"\S+", stage[vm.end() :]):
+            tok, at = tm.group(0), vm.end() + tm.start()
+            closed = False
+            for k, ch in enumerate(tok):
+                if at + k >= len(code) or not code[at + k]:
+                    continue
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    closed = closed or depth < 0
+                elif ch == "`" and in_bt:
+                    closed = True
             variable = "$" in tok or "`" in tok
             # Only a VARIABLE after one of this verb's value-taking flags is that flag's value:
             # `-n` is a plain flag for cat, and skipping what followed it hid `cat -n .env`.
             value, prev = _is_flag_value(vm.group(1), prev, tok), tok
-            if tok.startswith("-") or (tok.startswith("+") and variable) or value:
-                continue
-            if probes >= limit:
-                continue
-            probes += 1
-            if leaks(tok, cwd):
-                found.append(tok)
+            skip = tok.startswith("-") or (tok.startswith("+") and variable) or value
+            if not skip and probes < limit:
+                probes += 1
+                tok = split_closers(tok)[0]
+                if tok and leaks(tok, cwd):
+                    found.append(tok)
+            if closed:
+                break
     return found
 
 

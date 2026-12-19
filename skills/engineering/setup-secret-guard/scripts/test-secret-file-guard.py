@@ -228,6 +228,122 @@ def unreadable_arg_cases():
     return checked, failures
 
 
+def substitution_cases():
+    """A read inside a command substitution runs, even inside double quotes.
+
+    bash executes `$( )` and backticks inside "...", so `echo "$(cat .env)"` prints the
+    file. The guard treated the whole quoted string as data and let it run raw. The path
+    token also swallowed the closing `)` or quote, which hid a content-bearing config from
+    the probe and moved a head/tail limit outside the substitution.
+    """
+    failures, checked = [], 0
+    value, db = "FAKEfake0123456789abcdefFAKEfake", "FAKEdbPass0123456789abcdef"
+    reads = (
+        'echo "$(cat .env)"',
+        'X="$(cat .env)"; echo "$X"',
+        "printf '%s' \"$(cat .env)\"",
+        'echo "`cat .env`"',
+        'echo "prefix $(cat .env) suffix"',
+        'echo "$( cat .env )"',
+        'echo "$(cat "$PWD/.env")"',
+        'echo "$(cat config.json)"',
+        "echo $(cat config.json)",
+        'echo "$(head -1 .env)"',
+        # Two reads in one word or one command: each must be routed, not only the first.
+        'echo "$(cat .env)$(cat .env)"',
+        'echo "$(cat .env)"x"$(cat .env)"',
+        'echo "$(head -1 .env)" "$(tail -1 .env)"',
+        'echo "first: $(head -1 .env) last: $(tail -1 .env)"',
+        # A `#` inside `${...}` is part of the expansion, not the start of a comment.
+        "echo ${x// #/} $(cat .env)",
+    )
+    # The read inside a viewer's own argument still runs first, so it is routed too.
+    wrapped = ('redact-view "$(cat .env)"',)
+    # No rewrite fits these, so the guard must ask: a limit it cannot parse, or a read
+    # that a launcher inside the substitution runs in another namespace.
+    asks = (
+        'echo "$(tail -n+2 .env)"',
+        'echo "$(tail -n+2 config.json)"',
+        'echo "$(docker exec c cat .env)"',
+        'echo "$(kubectl exec p -- cat .env)"',
+        "echo \"$(bash -c 'cat .env')\"",
+        # A `)` that closes an operand's own substitution does not end the read.
+        "head -n $(echo 5) .env",
+        "nl -w $(echo 3) .env",
+        "cat <(echo a) .env",
+        'cat a "b c)" .env',
+        "head -n `echo 5` .env",
+    )
+    # A head/tail limit must stay inside the substitution it was written in.
+    shapes = (
+        ('echo "$(head -1 .env)"', "| head -1)"),
+        ("echo $(head -1 .env)", "| head -1)"),
+        ('echo "`tail -n 2 .env`"', "| tail -n 2`"),
+    )
+    # Quoted text that never runs stays untouched: it is data being passed along.
+    controls = (
+        "echo '$(cat .env)'",
+        'echo "cat .env"',
+        'git commit -m "docs: say cat .env is rewritten"',
+        'echo "$(date)"',
+        "echo hi # $(cat .env)",
+        'echo "`cat VERSION` names .env"',
+        # Text after the substitution closes is not part of the read.
+        'git commit -m "bump $(cat VERSION) and fix .env loading"',
+        'echo "version $(cat VERSION)" > .env.example',
+        'make build VERSION="$(cat VERSION)" ENV_FILE=.env',
+        'docker build --build-arg V="$(cat VERSION)" --secret id=e,src=.env .',
+        'echo "$(cat clean.json)" "head -1 .env is data"',
+        # A backslash inside double quotes does not make the next word a command.
+        'echo "\\cat .env"',
+        'printf "%s\\n" "C:\\cat .env"',
+    )
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, ".env"), "w") as fh:
+            fh.write(f"AUTH0_CLIENT_SECRET={value}\n")
+        with open(os.path.join(d, "config.json"), "w") as fh:
+            fh.write('{"database": {"password": "%s"}}\n' % db)
+        with open(os.path.join(d, "clean.json"), "w") as fh:
+            fh.write('{"name": "demo"}\n')
+        for cmd in reads:
+            checked += 1
+            decision, updated = decide(cmd, d)
+            if decision in ("deny", "ask"):
+                continue
+            if not (updated and "redact-view" in updated):
+                failures.append(f"substitution/read: {cmd!r} ran raw ({decision})")
+                continue
+            checked += 1
+            run = subprocess.run(
+                ["bash", "-c", updated], cwd=d, capture_output=True, text=True
+            )
+            if value in run.stdout + run.stderr or db in run.stdout + run.stderr:
+                failures.append(f"substitution/run: {cmd!r} printed a raw value")
+            elif run.returncode != 0:
+                failures.append(f"substitution/run: {cmd!r} broke ({run.stderr!r})")
+        for cmd in wrapped:
+            checked += 1
+            decision, updated = decide(cmd, d)
+            if decision not in ("deny", "ask") and "cat .env" in (updated or cmd):
+                failures.append(f"substitution/wrapped: {cmd!r} ran raw ({decision})")
+        for cmd in asks:
+            checked += 1
+            decision, _ = decide(cmd, d)
+            if decision != "ask":
+                failures.append(f"substitution/ask: {cmd!r} gave {decision}")
+        for cmd, want in shapes:
+            checked += 1
+            _, updated = decide(cmd, d)
+            if not (updated and want in updated):
+                failures.append(f"substitution/shape: {cmd!r} became {updated!r}")
+        for cmd in controls:
+            checked += 1
+            decision, updated = decide(cmd, d)
+            if decision != "allow" or (updated and "redact-view" in updated):
+                failures.append(f"substitution/control: {cmd!r} was interfered with")
+    return checked, failures
+
+
 def cluster_cases(d):
     failures, checked = [], 0
 
@@ -1206,6 +1322,9 @@ def main():
         checked += c
         failures += f
         c, f = unreadable_arg_cases()
+        checked += c
+        failures += f
+        c, f = substitution_cases()
         checked += c
         failures += f
 
