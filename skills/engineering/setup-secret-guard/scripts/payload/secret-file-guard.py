@@ -955,6 +955,20 @@ def _is_flag_value(verb: str, flags: str, token: str) -> bool:
     )
 
 
+def split_closers(token: str):
+    """Split a path token into the path and the closers it swallowed.
+
+    PATH_TOKEN ends at whitespace, not at shell syntax. In `$(cat .env)` the token is
+    `.env)`, and in `"$(cat .env)"` it is `.env)"`. Those closers belong to the substitution
+    or the quote. Left on the path, they hid a content-bearing config from the probe, and
+    a head/tail limit was placed after them, outside the substitution.
+    """
+    core = token
+    while core and (core[-1] in ")`" or (core[-1] == '"' and core.count('"') % 2)):
+        core = core[:-1]
+    return core, token[len(core) :]
+
+
 def rewrite_reads(cmd: str, cwd: str = ""):
     """Redirect plain reads of credential-bearing files through redact-view.
 
@@ -969,6 +983,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
     touched = []
     embedded = []
     line_mask = []
+    line_code = []
     carried = False
     remote_at = None
     runners = []
@@ -983,13 +998,16 @@ def rewrite_reads(cmd: str, cwd: str = ""):
         return any(first <= r < verb_at for r in runners)
 
     def repl(m):
-        verb, flags, path = m.group(1), m.group(2) or "", m.group(3)
+        verb, flags = m.group(1), m.group(2) or ""
+        path, closers = split_closers(m.group(3))
         # A read whose VERB is inside quotes is data being passed along -- a fixture, a
         # message, a command being described -- not a command being run. Rewriting there
         # corrupts the caller's argument, which is worse than any decision this hook makes:
         # it changes what the command does. The operand may still be quoted (`cat ".env"`
-        # is an ordinary read); it is the verb's position that settles it.
-        masked = m.start(1) < len(line_mask) and line_mask[m.start(1)]
+        # is an ordinary read); it is the verb's position that settles it. A verb inside
+        # `$( )` or backticks within double quotes is code, not data: bash runs it, so the
+        # exec mask decides, not the quote mask.
+        masked = m.start(1) < len(line_code) and not line_code[m.start(1)]
         # `carried` -> inside a quote a previous line opened (a multi-line -c script).
         # `remote_at` -> a launcher earlier on this line already crossed the boundary.
         nested = (
@@ -1006,8 +1024,8 @@ def rewrite_reads(cmd: str, cwd: str = ""):
         touched.append(path)
         # head/tail keep their line limits by piping after redaction.
         if verb in ("head", "tail") and flags.strip():
-            return f'"{REDACT_VIEW}" {path} | {verb}{flags}'
-        return f'"{REDACT_VIEW}" {path}'
+            return f'"{REDACT_VIEW}" {path} | {verb}{flags}{closers}'
+        return f'"{REDACT_VIEW}" {path}{closers}'
 
     # Apply only outside heredoc bodies: text inside one is a document being
     # written, not a command being run. Rewriting there would corrupt the file.
@@ -1029,6 +1047,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
             fed = bool(HEREDOC_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head))
         carried = pending is not None
         line_mask, pending = quoted_mask(line, pending)
+        line_code = _exec_mask(line)[0]
         remote_at = None
         for rm in REMOTE_EXEC_RE.finditer(line):
             if rm.start() >= len(line_mask) or not line_mask[rm.start()]:
@@ -1065,9 +1084,9 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
     for stage in stages(strip_heredocs(cmd)):
         if REDACTED_CALL.search(stage) or REMOTE_EXEC_RE.search(stage):
             continue
-        mask, _ = quoted_mask(stage)
+        code = _exec_mask(stage)[0]
         vm = STAGE_VERB.search(stage)
-        if not vm or (vm.start() < len(mask) and mask[vm.start()]):
+        if not vm or (vm.start() < len(code) and not code[vm.start()]):
             continue  # no plain reader here, or it is quoted data rather than a command
         prev = ""
         for tok in stage[vm.end() :].split():
@@ -1080,7 +1099,8 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
             if probes >= limit:
                 continue
             probes += 1
-            if leaks(tok, cwd):
+            tok = split_closers(tok)[0]
+            if tok and leaks(tok, cwd):
                 found.append(tok)
     return found
 
