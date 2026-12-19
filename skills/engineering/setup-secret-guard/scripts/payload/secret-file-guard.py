@@ -167,7 +167,9 @@ def strip_heredocs(cmd: str) -> str:
 # Launchers that move the rest of the line into another filesystem namespace. A read
 # downstream of one of these does not open a host file, so rewriting it to the host's
 # redact-view produces a path the guest cannot resolve. `ssh` is matched only as a bare
-# word so `ssh-keygen` and `~/.ssh/config` do not read as remote execution.
+# word so `ssh-keygen` and `~/.ssh/config` do not read as remote execution. A word starts
+# after whitespace, a separator, or the `(` or backtick that opens a substitution:
+# `$(ssh host cat .env)` runs the read remotely too.
 #
 # Every entry here WIDENS a pass-through, so each one is a security trade rather than a
 # convenience: downstream reads stop being redacted, and only credential-named ones ask.
@@ -183,7 +185,7 @@ REMOTE_EXEC_RE = re.compile(
     r"""(?:\b(?:docker|podman|nerdctl)\s+(?:exec|run)\b)"""
     r"""|(?:\b(?:docker|podman|nerdctl)\s+compose\s+(?:exec|run)\b)"""
     r"""|(?:\bkube(?:ctl|color)\s+exec\b)"""
-    r"""|(?<!\S)ssh(?=\s)"""
+    r"""|(?<![^\s(`;&|])ssh(?=\s)"""
     r"""|(?:\bdistrobox\s+enter\b)|(?:\btoolbox\s+run\b)"""
     r"""|(?:\bvagrant\s+ssh\b)|(?:\bheroku\s+run\b)"""
     r"""|(?:\blimactl\s+shell\b)|(?:\bmultipass\s+(?:exec|shell)\b)"""
