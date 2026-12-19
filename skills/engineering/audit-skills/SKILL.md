@@ -226,7 +226,9 @@ The report puts each item in one group:
 
 Two items with one tree SHA are never paired by guess. That case shows as one `new` and one
 `removed`. A `removed` item that was only seen drops out of `seen.json`. An item with a decision
-shows again only when its tree SHA moves.
+shows again only when its tree SHA moves. An item that `seen.json` holds in a test folder is
+still in the release, but discovery leaves it out. It shows once under `removed` as
+`now skipped (test folder)`, with no command. Then it drops out of `seen.json`, even with a label.
 
 Each item shows its kind, its description cut to one line, and a label when one applies:
 `installed (skills lock)`, `installed (plugin NAME)` or `adapted`. The labels do not reverse the
@@ -246,7 +248,7 @@ earlier decision that plugin updates are out of scope.
 - Each command line ends with the release kind that it pins, such as `(release: tag)`. The kind is
   `tag`, `manifest` or `untagged`.
 - An item that is `ahead` shows `ahead of release` and has no command.
-- A removed item that the skills lock holds gets the remove command.
+- A removed item that the skills lock holds gets the remove command. A `now skipped` item does not.
 
 ```text
 pnpm dlx skills add OWNER/REPO@RELEASE_SHA --skill NAME -g -y --no-telemetry -a claude-code -a github-copilot -a antigravity -a gemini-cli

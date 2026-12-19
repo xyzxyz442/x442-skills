@@ -539,14 +539,17 @@ def _removed(groups, data, adapted, kept, installed) -> tuple[list, set]:
     """The removed rows of the report, and the removed ids to keep in `seen.json`.
 
     A removed id is not a discovered item, so its labels come from its seen entry. An entry the
-    user installed or adapted stays; the lock entry gives the remove command.
+    user installed or adapted stays; the lock entry gives the remove command. An entry in a folder
+    that discovery now skips is still in the release: it is listed once, with no command, and
+    dropped.
     """
     rows, keep = [], set()
     for rid in groups["removed"]:
         e = data["items"][rid]
         ref = {"repo": str(e.get("repo", "")), "path": e.get("path", "")}
         labels = seen.labels(ref, adapted, kept, installed)
-        if labels:
+        skipped = sources.in_skipped_folder(e.get("kind", "skill"), ref["path"])
+        if labels and not skipped:
             keep.add(rid)
         lock = next(
             (
@@ -557,14 +560,19 @@ def _removed(groups, data, adapted, kept, installed) -> tuple[list, set]:
             ),
             None,
         )
-        cmd = upstream.remove_command(lock["id"]) if lock else None
+        cmd = upstream.remove_command(lock["id"]) if lock and not skipped else None
         rows.append(
             {
                 "id": rid,
                 "kind": e.get("kind", "skill"),
                 "labels": labels,
                 "command": cmd,
-                "note": upstream.UNSAFE_NOTE if lock and cmd is None else None,
+                "note": (
+                    upstream.UNSAFE_NOTE
+                    if lock and cmd is None and not skipped
+                    else None
+                ),
+                **({"description": "now skipped (test folder)"} if skipped else {}),
             }
         )
     return rows, keep
