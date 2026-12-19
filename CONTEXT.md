@@ -303,6 +303,19 @@ own, and can be checked without another child's unfinished work. A vertical cut 
 not a layer of it.
 _Avoid_: subtask, ticket, chunk
 
+**Verification box**:
+One named check that a **slice** declares in its `## Verify` section. The release **evidence** must
+name it — `unit`, `live` and `perf` are common. A box that does not apply is declared `n/a`. It is
+never ticked in `## Verify`, because that section is an **approved** ask. Distinguished from
+**Evidence**, which is the written result.
+_Avoid_: checkbox, acceptance criterion
+
+**Open call**:
+A decision that only the person can make, met inside a **slice** and not stopped for. It is listed
+in `## Open calls` with a recommended pick and its risk. The person answers on the same line, and
+the line stays as a record. A slice with an unanswered open call goes back for review, not closed.
+_Avoid_: question, TODO, blocker
+
 **Evidence**:
 What a closing session recorded to show it verified against live code — a command and its
 output, or a file reference it checked. Persisted as a field, not as prose.

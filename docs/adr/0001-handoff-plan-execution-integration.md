@@ -88,3 +88,9 @@ and the plan file would no longer be the single source of task structure.
    design spec and the implementation plan are the control documents for implementation
    and sub-agent delegation. Most of the work will be a handoff that references the plan
    and the spec — the envelope/payload pattern in practice.
+
+## Amendment — 2026-12-19, ADR 0041
+
+[ADR 0041](0041-a-slice-declares-its-boxes-and-hands-back-its-open-calls.md) replaces the `Plan`
+column in `handoff list` with a `· plan` marker on the row. A column would change the output for
+every doc written before the plan link existed. The rest of this ADR stands.
