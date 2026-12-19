@@ -248,18 +248,21 @@ def cmd_check(a, root: Path) -> int:
     def check(ok: bool, cid: str, msg: str) -> None:
         results.append(("ok" if ok else "FAIL", cid, msg))
 
-    snaps = store.list_snapshots(root)
-    if not snaps:
-        print("[skip] snapshot.none — no snapshot under %s" % root)
-        _check_seen(root, check)
+    def finish() -> int:
         for level, cid, msg in results:
             print("[%s] %s — %s" % (level, cid, msg))
-        failed = len(results) - sum(1 for r in results if r[0] == "ok")
+        failed = sum(1 for r in results if r[0] == "FAIL")
         print(
             "Summary: %d passed, 0 warnings, %d failed"
             % (len(results) - failed, failed)
         )
         return 1 if failed else 0
+
+    snaps = store.list_snapshots(root)
+    if not snaps:
+        print("[skip] snapshot.none — no snapshot under %s" % root)
+        _check_seen(root, check)
+        return finish()
     try:
         snap = store.read(snaps[-1])
     except ValueError as e:
@@ -315,11 +318,7 @@ def cmd_check(a, root: Path) -> int:
 
     print("Snapshot: %s" % snaps[-1])
     _check_seen(root, check)
-    for level, cid, msg in results:
-        print("[%s] %s — %s" % (level, cid, msg))
-    failed = sum(1 for r in results if r[0] == "FAIL")
-    print("Summary: %d passed, 0 warnings, %d failed" % (len(results) - failed, failed))
-    return 1 if failed else 0
+    return finish()
 
 
 def _git_root(cwd: Path) -> Path | None:
@@ -389,6 +388,12 @@ def cmd_upstream(a, root: Path) -> int:
         if (it["repo"].lower(), it["path"]) in ahead:
             it["state"] = "ahead"
     groups = seen.classify(items, data, {c["repo"] for c in clones if c["release"]})
+    by_id = {i["id"]: i for i in items}
+    # A moved item is ahead when the lock entry at its old path is: the lock still names that path.
+    for m in groups["moved"]:
+        old_repo = "/".join(m["from"].split("/")[:2])
+        if (old_repo.lower(), m["from"][len(old_repo) + 1 :]) in ahead:
+            by_id[m["id"]]["state"] = "ahead"
     _add_commands(items, groups, data)
     removed, keep = _removed(groups, data, adapted, kept, installed)
     meta = {
@@ -402,7 +407,6 @@ def cmd_upstream(a, root: Path) -> int:
         if c["release"]
     }
     seen.apply_run(data, groups, keep, meta, today)
-    by_id = {i["id"]: i for i in items}
     for m in groups["moved"]:
         if m["id"] in data["items"]:
             data["items"][m["id"]]["release"] = by_id[m["id"]]["release"]
@@ -424,12 +428,14 @@ def cmd_upstream(a, root: Path) -> int:
     }
     # A run that reached nothing is not a completed run: `due` counts only `YYYY-MM-DD.json`, so
     # that run goes to its own file and never overwrites a good report from the same day.
-    # A run that read a source did reach something, so it is a normal report.
+    # A run that read a source did reach something, so it is a normal report. A normal report
+    # never overwrites an earlier one: the second run of a day is `YYYY-MM-DD.2.json`.
     name = today.isoformat()
     read = any(c["release"] for c in clones)
     if checked and not read and all(e["state"] == "unreachable" for e in checked):
-        name += ".unreachable"
-    path = upstream.folder(root) / ("%s.json" % name)
+        path = upstream.folder(root) / ("%s.unreachable.json" % name)
+    else:
+        path = upstream.next_report(root, name)
     # The report goes first: seen.json moves on only once the report that shows why is on disk.
     try:
         text = upstream.render_md(report)
@@ -475,9 +481,10 @@ def _read_source(src: dict, data: dict) -> tuple[dict, list]:
         return clone, []
     try:
         rel = sources.release(path, scope)
-        found = sources.discover(path, scope, rel["sha"], repo)
+        scanned = sources.scan_tree(path, scope, rel["sha"])
+        found = sources.discover(path, scope, rel["sha"], repo, scanned)
         clone["unreleased"] = sources.unreleased(path, scope, rel["sha"])
-        clone["plugins"] = sources.plugin_extras(path, scope, rel["sha"])
+        clone["plugins"] = sources.plugin_extras(path, scope, rel["sha"], scanned)
     except sources.GitError as e:
         pulled["skipped"] = "cannot read the release — %s" % e
         return clone, []
@@ -485,6 +492,7 @@ def _read_source(src: dict, data: dict) -> tuple[dict, list]:
     for it in found:
         it["release"] = rel["sha"]
         it["release_kind"] = rel["kind"]
+        it["github"] = pulled["github"]
     before = data["sources"].get(repo)
     earlier = before.get("release") if isinstance(before, dict) else None
     if earlier and earlier != rel["sha"]:
@@ -513,15 +521,18 @@ def _add_commands(items: list, groups: dict, data: dict) -> None:
         wanted = it["id"] in groups["new"] or decided.get(it["id"]) == "install"
         wanted = wanted or "installed (skills lock)" in it["labels"]
         listed_here = it["id"] in listed and wanted
+        # The printed command names `OWNER/REPO` for the `skills` CLI, which reads GitHub only.
+        github = it.get("github", True)
         it["command"] = (
-            upstream.install_command(it, it["release"]) if listed_here else None
+            upstream.install_command(it, it["release"])
+            if listed_here and github
+            else None
         )
-        if (
-            listed_here
-            and it["kind"] == "skill"
-            and upstream.unsafe(it["repo"], it["name"])
-        ):
-            it["note"] = upstream.UNSAFE_NOTE
+        if listed_here and it["kind"] == "skill":
+            if not github:
+                it["note"] = upstream.NOT_GITHUB_NOTE
+            elif upstream.unsafe(it["repo"], it["name"]):
+                it["note"] = upstream.UNSAFE_NOTE
 
 
 def _removed(groups, data, adapted, kept, installed) -> tuple[list, set]:
@@ -692,7 +703,9 @@ def _upstream_seed(a, root: Path) -> int:
             items,
             {i["id"] for i in items if "adapted" in i["labels"]},
             {
-                i["id"]
+                i["id"]: ", ".join(
+                    x for x in i["labels"] if x.startswith("installed (")
+                )
                 for i in items
                 if any(x.startswith("installed (") for x in i["labels"])
             },

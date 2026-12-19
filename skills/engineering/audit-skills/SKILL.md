@@ -176,6 +176,8 @@ them, and never name a machine path in x442.
 
 - `~/.agents/audit/upstream/sources.json` lists the clones:
   `{"sources": [{"path": "DIR", "subdir": "SUB"}]}`. `subdir` is optional.
+  Two entries may share one `path` with different `subdir` values. Two different paths for one
+  repo stop the run, and the error names both paths. The repo comes from the `origin` URL.
 - `~/.agents/audit/upstream/seen.json` is the baseline. Each entry keeps the item's tree SHA, the
   release, the decision, a one-line reason and a date. The run, `decide` and `seed` write it. Do
   not edit it by hand. A decision outside the five words, or bad JSON, stops the run, and the
@@ -190,8 +192,8 @@ For each source, the watch runs `git fetch --tags`, then `git pull --ff-only`. I
 resets, switches or merges.
 
 - The watch skips a source that has local changes, a detached HEAD, a diverged branch, or a branch
-  ahead of upstream. It also skips a folder that is not a git repo, or one where `git pull
---ff-only` fails (`pull failed`).
+  ahead of upstream. It also skips a folder that is not a git repo. It also skips a source where
+  `git pull --ff-only` fails (`pull failed`).
 - The report names each skip and its reason. The items of a skipped source stay as they are in
   `seen.json`.
 - A failed fetch, such as offline, does not stop the run. The source shows `fetch failed` in its
@@ -211,8 +213,9 @@ resets, switches or merges.
 
 An item is a folder that holds a `SKILL.md`, a `*.md` file in `agents/`, or a `*.md` file in
 `commands/`. The `agents/` and `commands/` folders count only at the source root or at a plugin
-root. The item ID is `OWNER/REPO/PATH`. Hooks and scripts are not items. A change to them shows as
-`other files changed`, with the paths.
+root. The item ID is `OWNER/REPO/PATH`. An item whose path has a folder named exactly `test`,
+`tests`, `fixtures` or `testdata` is left out. A folder named `examples` is not. Hooks and scripts
+are not items. A change to them shows as `other files changed`, with the paths.
 
 The report puts each item in one group:
 
@@ -236,7 +239,10 @@ earlier decision that plugin updates are out of scope.
   because the CLI installs only folders that hold a `SKILL.md`.
 - A name or repo is safe when it starts with a letter or digit. After that it holds only letters,
   digits, `.`, `_` and `-`. The repo is `OWNER/REPO`, and each part follows that rule. Any other
-  name shows as `(no command — unsafe name)`.
+  name shows as `(no command — unsafe name)`. The note means: read the skill, then install it by
+  hand.
+- A clone whose `origin` is not on `github.com` shows `(no command — not a GitHub origin)`. The
+  `skills` CLI reads GitHub only. The watch still discovers and lists its items.
 - Each command line ends with the release kind that it pins, such as `(release: tag)`. The kind is
   `tag`, `manifest` or `untagged`.
 - An item that is `ahead` shows `ahead of release` and has no command.
@@ -269,6 +275,10 @@ An agent or command item takes `adapt`, `input`, `watch` or `skip`, never `insta
 - **Adapt** an upstream change: edit the x442 copies the entry lists and their `Source:` lines. For
   a ledger entry, run `upstream accept ID`. It moves the ledger commit to the newest listed commit.
   For a source item, run `upstream decide ID adapt --reason TEXT`.
+- **Changed with no commits**: an adapted entry can show `changed (0 commits)`. The ledger
+  recorded it against HEAD, and the run now compares it with the release tree. Run
+  `upstream accept ID`. If it says `lists no commit`, add `--commit SHA` with the full release
+  commit.
 - **Ignore** a change: for a lock entry, run `upstream accept ID`. The upstream tree goes to
   `~/.agents/audit/upstream/accepted.json` until the lock moves. For a source item, `accept` does
   not apply. Run `upstream decide ID skip --reason TEXT`.
@@ -286,9 +296,10 @@ The first run lists every upstream item as `new`. Write a reviewed report to a f
 
 - `Item` is an item ID or a glob, in backticks. The first matching row decides an item.
 - `Decision` is one of the five words. `input` needs a `Handoff`. Every row needs a `Reason`.
-- A `|` inside a `Reason` splits the cell. Avoid it.
+- A `|` inside a cell splits it. Write `\|` for a literal `|`.
 - An item that no row names takes `adapt` when the ledger lists it. It takes `install` when it is
-  an installed skill. All other items take `watch`, with the reason `baseline DATE`.
+  an installed skill, with the reason `installed (LABEL)`, such as `installed (skills lock)`. All
+  other items take `watch`, with the reason `baseline DATE`.
 - A row that gives `install` to an agent or command item is refused.
 
 The next run then lists only real changes.
@@ -310,9 +321,12 @@ The report also lists each `Source:` line that names a commit but is missing fro
 names another commit. A file that several entries list may carry a `Source:` line for each of them.
 A line is checked against the entry whose folder name it contains.
 
-A run that read a source writes `YYYY-MM-DD.json` and `.md`. A run where every entry is
-`unreachable` and no source was read is not a completed run. It goes to `YYYY-MM-DD.unreachable.md`
-and `.json`, so it never replaces a report and the reminder stays due.
+A run that read a source writes `YYYY-MM-DD.json` and `.md`. A second run on the same day never
+replaces the first report. It writes `YYYY-MM-DD.2.json` and `.md`, then `.3`, and so on.
+`accept`, `decide` and `seed` read the latest run. The reminder counts only `YYYY-MM-DD.json`.
+
+A run where every entry is `unreachable` and no source was read is not a completed run. It goes to
+`YYYY-MM-DD.unreachable.md` and `.json`, so it never replaces a report and the reminder stays due.
 
 Install the reminder once: `upstream install-reminder`. At each session start it prints
 `upstream check due` when the newest report is more than 30 days old, and nothing otherwise.

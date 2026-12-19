@@ -25,6 +25,8 @@ import upstream
 DECISIONS = ("adapt", "input", "install", "watch", "skip")
 SCHEMA = 1
 _SEPARATOR = re.compile(r"^:?-+:?$")
+_ROW_EDGE = re.compile(r"^\||(?<!\\)\|+$")
+_CELL_BREAK = re.compile(r"(?<!\\)\|")
 _HEADING = re.compile(r"^##\s+Seed\s*$")
 
 
@@ -117,6 +119,12 @@ def decide(
     data["items"][item["id"]] = _entry(item, decision, reason.strip(), handoff, today)
 
 
+def _cells(line: str) -> list[str]:
+    """The cells of one table row. `\\|` inside a cell is a literal `|`, not a cell break."""
+    body = _ROW_EDGE.sub("", line.strip())
+    return [c.replace("\\|", "|").strip() for c in _CELL_BREAK.split(body)]
+
+
 def parse_seed(text: str) -> list[dict]:
     lines = text.splitlines()
     start = next((i for i, ln in enumerate(lines) if _HEADING.match(ln)), None)
@@ -128,7 +136,7 @@ def parse_seed(text: str) -> list[dict]:
             break
         if not line.strip().startswith("|"):
             continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        cells = _cells(line)
         if all(_SEPARATOR.match(c) for c in cells if c) and any(cells):
             continue
         if cells[0].lower() == "item":
@@ -159,9 +167,10 @@ def seed(
     rows: list[dict],
     items: list[dict],
     ledger_ids: set[str],
-    installed_ids: set[str],
+    installed: dict[str, str],
     today: date,
 ) -> dict:
+    """Write one decision for each item. `installed` maps an installed item ID to its labels."""
     counts: dict = {}
     for it in items:
         row = next(
@@ -176,8 +185,8 @@ def seed(
                 )
         elif it["id"] in ledger_ids:
             decision, reason, handoff = "adapt", "in the adapted ledger", None
-        elif it["id"] in installed_ids and it["kind"] == "skill":
-            decision, reason, handoff = "install", "installed", None
+        elif it["id"] in installed and it["kind"] == "skill":
+            decision, reason, handoff = "install", installed[it["id"]], None
         else:
             decision, reason, handoff = "watch", "baseline %s" % today.isoformat(), None
         data["items"][it["id"]] = _entry(it, decision, reason, handoff, today)
@@ -248,8 +257,10 @@ def _source_repo(source: object) -> str | None:
 def plugins(home: Path) -> list[dict]:
     """Installed Claude Code plugins as {"name", "repo", "path", "root"}.
 
-    `path` is the plugin's install folder. `root` is the plugin's folder inside its repo, ""
-    when it is the repo root. A plugin whose files are missing or unreadable is skipped.
+    `path` is an install folder of the plugin. `root` is the plugin's folder inside its repo, ""
+    when it is the repo root. A plugin with more than one install entry (a scope, or an older
+    version) gives one record for each. A plugin whose files are missing or unreadable is
+    skipped.
     """
     base = home / ".claude" / "plugins"
     installed = _json(base / "installed_plugins.json")
@@ -262,11 +273,9 @@ def plugins(home: Path) -> list[dict]:
         runs = found[key]
         if not isinstance(runs, list) or not runs or "@" not in key:
             continue
-        last = runs[-1]
-        install = last.get("installPath") if isinstance(last, dict) else None
         name, _, market_name = key.rpartition("@")
         market = markets.get(market_name)
-        if not isinstance(install, str) or not install or not isinstance(market, dict):
+        if not isinstance(market, dict):
             continue
         location = market.get("installLocation")
         if not isinstance(location, str):
@@ -288,8 +297,12 @@ def plugins(home: Path) -> list[dict]:
             root = "" if root == "." else root.strip("/")
         else:
             repo = _source_repo(source)
-        if repo:
-            out.append({"name": name, "repo": repo, "path": install, "root": root})
+        if not repo:
+            continue
+        for run in runs:
+            install = run.get("installPath") if isinstance(run, dict) else None
+            if isinstance(install, str) and install:
+                out.append({"name": name, "repo": repo, "path": install, "root": root})
     return out
 
 

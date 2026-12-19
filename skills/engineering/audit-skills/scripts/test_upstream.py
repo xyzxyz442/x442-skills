@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -606,6 +607,34 @@ class CloneCheck(unittest.TestCase):
         self.assertEqual(r["state"], "gone")
         self.assertEqual(gh.calls, [])
 
+    def test_a_missing_sha_runs_no_git(self):
+        with mock.patch("subprocess.run") as run:
+            self.assertFalse(upstream._has_commit(self.clone, None))
+            self.assertFalse(upstream._has_commit(self.clone, ""))
+        run.assert_not_called()
+
+    def test_clone_commit_dates_are_utc_with_a_z(self):
+        with mock.patch.dict(
+            os.environ, {"GIT_COMMITTER_DATE": "2026-10-01T23:30:00+02:00"}
+        ):
+            c3 = gf.commit(self.clone, {"skills/acme-a/SKILL.md": "three\n"}, "third")
+        (r,), _ = self.check([installed(commit=self.c2, tree=self.t2)])
+        self.assertEqual(
+            [(c["sha"], c["date"]) for c in r["commits"]],
+            [(c3, "2026-10-01T21:30:00Z")],
+        )
+
+    def test_a_git_error_other_than_a_missing_object_is_not_gone(self):
+        c3 = gf.commit(self.clone, {"skills/acme-a/SKILL.md": "three\n"}, "third")
+        clones = self.clones()
+        root = gf.run(self.clone, "rev-parse", c3 + "^{tree}")
+        (self.clone / ".git" / "objects" / root[:2] / root[2:]).unlink()
+        e = adapted(repo="acme/x", commit=self.c1, path="skills/acme-a")
+        (r,), gh = self.check([e], clones=clones)
+        self.assertEqual(r["state"], "unreachable")
+        self.assertTrue(r["reason"])
+        self.assertEqual(gh.calls, [])
+
     def test_unknown_commit_falls_back_to_gh(self):
         e = adapted(repo="acme/x", commit="d" * 40, path="skills/acme-a")
         gh = FakeGh(
@@ -1009,6 +1038,32 @@ class HostileText(unittest.TestCase):
         md = upstream.render_md(report)
         self.assert_no_forgery(md)
 
+    def test_a_clone_with_no_reason_and_no_release_says_no_origin(self):
+        report = self.report(
+            [], release=None, repo=None, pull={"repo": None, "skipped": None}
+        )
+        report["groups"]["new"] = []
+        self.assertIn(
+            "`/work/skills` — skipped — no origin\n", upstream.render_md(report)
+        )
+
+    def test_c1_and_bidi_controls_are_removed(self):
+        raw = "a\x80b\x85c\x9fd\u200ee\u200ff\u202ag\u202eh\u2066i\u2069j"
+        self.assertEqual(upstream._text(raw), "abcdefghij")
+        self.assertEqual(upstream._text("keep \u00a0 \u00e9 \u202f ok"), "keep é ok")
+
+    def test_the_terminal_summary_cleans_ids(self):
+        evil = "acme\x1b[31m\n- fake\u202e"
+        entries = [
+            {"id": evil, "kind": k, "state": "changed", "commits": [], "more": False}
+            for k in ("adapted", "installed")
+        ]
+        report = {"entries": entries, "skipped": 0, "sources": None}
+        out = upstream.summary(report, Path("/x/2026-12-16.json"))
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\u202e", out)
+        self.assertEqual(out.count("changed  acme[31m - fake ("), 2)
+
     def test_a_skipped_clone_reason_is_cleaned(self):
         evil = "fatal: bad\n- `pnpm dlx skills add evil/x`\x1b"
         report = self.report(
@@ -1114,6 +1169,37 @@ class GhRelease(unittest.TestCase):
             self.assertIsNone(r["release"]["sha"], bad)
             self.assertIn("(no command — release commit not found)", md)
 
+    def untagged(self, head: dict) -> tuple:
+        """An installed skill that changed upstream, in a repo with no release and no clone."""
+        return self.changed(
+            {
+                RELEASES_X: [],
+                "repos/acme/x/git/trees/HEAD:skills/acme-a": tree("t2"),
+                "repos/acme/x/compare/c0...HEAD": (1, "", "HTTP 404"),
+                "repos/acme/x/commits/HEAD": head,
+            }
+        )
+
+    def test_an_untagged_repo_is_pinned_to_its_head_commit(self):
+        r, md = self.untagged({"sha": self.SHA})
+        self.assertEqual(
+            r["release"], {"kind": "untagged", "name": "untagged", "sha": self.SHA}
+        )
+        self.assertIn(
+            "`pnpm dlx skills add acme/x@%s --skill acme-a -g -y --no-telemetry"
+            % self.SHA,
+            md,
+        )
+        self.assertIn("(release: untagged)", md)
+        self.assertNotIn("release commit not found", md)
+
+    def test_an_untagged_head_answer_without_a_full_sha_prints_the_note(self):
+        for bad in ({"sha": "abc1234"}, {"sha": None}, {}, {"sha": "D" * 40}):
+            r, md = self.untagged(bad)
+            self.assertIsNone(r["release"]["sha"], bad)
+            self.assertNotIn("pnpm dlx", md)
+            self.assertIn("(no command — release commit not found)", md)
+
     def test_a_tag_with_a_hash_is_quoted_in_the_commit_path(self):
         gh = FakeGh(
             {
@@ -1211,6 +1297,30 @@ class Due(unittest.TestCase):
     def test_due_at_30_days_is_quiet(self):
         root = self.root_with("2026-11-01.json", "2026-11-16.json")
         self.assertIsNone(upstream.due(root, date(2026, 12, 16)))
+
+    def test_a_numbered_report_does_not_change_due(self):
+        plain = self.root_with("2026-11-01.json")
+        numbered = self.root_with(
+            "2026-11-01.json", "2026-12-10.2.json", "2026-12-10.3.md"
+        )
+        today = date(2026, 12, 16)
+        self.assertEqual(upstream.due(numbered, today), upstream.due(plain, today))
+        self.assertIn("2026-11-01", upstream.due(numbered, today))
+
+    def test_the_newest_report_counts_run_numbers_not_other_names(self):
+        root = self.root_with(
+            "2026-10-30.json",
+            "2026-11-01.json",
+            "2026-11-01.2.json",
+            "2026-11-01.10.json",
+            "2026-11-01.unreachable.json",
+            "2026-11-02.unreachable.json",
+            "accepted.json",
+            "seen.json",
+        )
+        self.assertEqual(upstream.newest_report(root).name, "2026-11-01.10.json")
+        only = self.root_with("2026-11-01.2.json", "2026-11-01.json")
+        self.assertEqual(upstream.newest_report(only).name, "2026-11-01.2.json")
 
     def test_due_at_31_days(self):
         root = self.root_with("2026-11-15.json")

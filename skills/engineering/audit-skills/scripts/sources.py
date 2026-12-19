@@ -18,6 +18,13 @@ import subprocess
 from pathlib import Path
 
 VERSION_TAG = re.compile(r"^v?\d+(\.\d+)*$")
+# A repo URL on github.com: https, `git@github.com:` or `ssh://git@github.com/`. The host ends at
+# the next `/` or `:`, so `github.com.evil.net` and a `github.com` path part do not match.
+GITHUB_URL = re.compile(
+    r"^(?:https://(?:[^@/]+@)?|ssh://(?:[^@/]+@)?|git@)github\.com[/:]", re.IGNORECASE
+)
+# Discovery skips an item whose path has a folder part with one of these exact names.
+NON_ITEM_FOLDERS = frozenset(("test", "tests", "fixtures", "testdata"))
 
 
 class GitError(Exception):
@@ -25,7 +32,11 @@ class GitError(Exception):
 
 
 def load_sources(root: Path) -> list[dict]:
-    """Read `root/upstream/sources.json`. Each item is {"path": Path, "subdir": str}."""
+    """Read `root/upstream/sources.json`. Each item is {"path": Path, "subdir": str}.
+
+    Two entries may share one clone path with different subdirs. Two different clone paths for
+    one repo are refused, because a run keeps one clone per repo.
+    """
     f = root / "upstream" / "sources.json"
     if not f.is_file():
         return []
@@ -48,7 +59,26 @@ def load_sources(root: Path) -> list[dict]:
         if not isinstance(subdir, str):
             raise ValueError("%s: source %d subdir is not a string" % (f, i))
         out.append({"path": Path(e["path"]).expanduser(), "subdir": subdir})
+    clones: dict = {}
+    for src in out:
+        try:
+            repo = repo_id(git(src["path"], "remote", "get-url", "origin"))
+        except GitError:
+            continue
+        if not repo:
+            continue
+        first = clones.setdefault(repo.lower(), src["path"])
+        if first.resolve() != src["path"].resolve():
+            raise ValueError(
+                "%s: %s and %s are both clones of %s; list one clone path for each repo"
+                % (f, first, src["path"], repo)
+            )
     return out
+
+
+def is_github(url: str) -> bool:
+    """True when `url` is an https or ssh URL on github.com."""
+    return bool(GITHUB_URL.match(url.strip()))
 
 
 def repo_id(url: str) -> str | None:
@@ -62,8 +92,8 @@ def repo_id(url: str) -> str | None:
     return "%s/%s" % (parts[-2], parts[-1])
 
 
-def _run(clone: Path, *args: str) -> str:
-    """Run `git -C clone ARGS` and return stdout as it is. A non-zero exit raises GitError.
+def _exec(clone: Path, *args: str) -> subprocess.CompletedProcess:
+    """Run `git -C clone ARGS`. Only a git that cannot run raises GitError.
 
     Git never waits on a prompt: stdin is closed and the terminal prompt is off, so a remote
     that wants credentials fails at once.
@@ -71,7 +101,7 @@ def _run(clone: Path, *args: str) -> str:
     env = dict(os.environ)
     env["GIT_TERMINAL_PROMPT"] = "0"
     try:
-        p = subprocess.run(
+        return subprocess.run(
             ["git", "-C", str(clone)] + list(args),
             capture_output=True,
             text=True,
@@ -82,15 +112,41 @@ def _run(clone: Path, *args: str) -> str:
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise GitError(str(e))
+
+
+def _fail(p: subprocess.CompletedProcess) -> GitError:
+    msg = (p.stderr.strip() or p.stdout.strip()).splitlines()
+    return GitError(msg[0] if msg else "git exited %d" % p.returncode)
+
+
+def _run(clone: Path, *args: str) -> str:
+    """Run `git -C clone ARGS` and return stdout as it is. A non-zero exit raises GitError."""
+    p = _exec(clone, *args)
     if p.returncode != 0:
-        msg = (p.stderr.strip() or p.stdout.strip()).splitlines()
-        raise GitError(msg[0] if msg else "git exited %d" % p.returncode)
+        raise _fail(p)
     return p.stdout
 
 
 def git(clone: Path, *args: str) -> str:
     """Run `git -C clone ARGS` and return stripped stdout. A non-zero exit raises GitError."""
     return _run(clone, *args).strip()
+
+
+def object_id(clone: Path, rev: str, path: str) -> str | None:
+    """The object ID of `path` at commit `rev`, or None when `rev` holds no such path.
+
+    The root folder is the empty path. Only a missing path gives None. Any other git failure,
+    such as an unreadable tree, raises GitError, so the caller never reads it as a missing path.
+    `rev-parse` cannot tell the two apart: with `--quiet` it exits 1 for both.
+    """
+    path = path.rstrip("/")
+    if not path:
+        return git(clone, "rev-parse", "%s^{tree}" % rev)
+    for rec in _run(clone, "ls-tree", "-z", "--full-tree", rev, "--", path).split("\0"):
+        head, sep, name = rec.partition("\t")
+        if sep and name == path:
+            return head.split(" ")[2]
+    return None
 
 
 def _head(clone: Path) -> str:
@@ -103,10 +159,18 @@ def _head(clone: Path) -> str:
 def pull(clone: Path) -> dict:
     """Fast-forward one clone. Every check before the fetch is read-only.
 
-    Returns {"repo", "before", "after", "skipped", "pulled"}. `skipped` is None when the clone
-    was read and, if upstream had news, fast-forwarded.
+    Returns {"repo", "github", "before", "after", "skipped", "pulled"}. `github` is True when
+    the origin URL is on github.com. `skipped` is None when the clone was read and, if upstream
+    had news, fast-forwarded.
     """
-    result = {"repo": None, "before": "", "after": "", "skipped": None, "pulled": False}
+    result = {
+        "repo": None,
+        "github": False,
+        "before": "",
+        "after": "",
+        "skipped": None,
+        "pulled": False,
+    }
     try:
         if git(clone, "rev-parse", "--show-prefix"):
             raise GitError("inside a repo, not its root")
@@ -115,6 +179,11 @@ def pull(clone: Path) -> dict:
         return result
     try:
         result["repo"] = repo_id(git(clone, "remote", "get-url", "origin"))
+    except GitError:
+        pass
+    try:
+        # The URL as written in the config: a local `insteadOf` rule does not change it.
+        result["github"] = is_github(git(clone, "config", "--get", "remote.origin.url"))
     except GitError:
         pass
     before = _head(clone)
@@ -254,7 +323,7 @@ def _join(folder: str, name: str) -> str:
     return "%s/%s" % (folder, name) if folder else name
 
 
-def _scan(clone: Path, scope: str, rev: str) -> tuple:
+def scan_tree(clone: Path, scope: str, rev: str) -> tuple:
     """Read the tree of `rev` under `scope` once.
 
     Returns (folders, plugin_roots). `folders` maps a folder path to {entry name: (type, sha)}
@@ -298,19 +367,31 @@ def _file_items(folders: dict, root: str) -> list:
     return out
 
 
-def discover(clone: Path, scope: str, rev: str, repo: str) -> list:
+def discover(
+    clone: Path, scope: str, rev: str, repo: str, scanned: tuple | None = None
+) -> list:
     """The items of `clone` at commit `rev` inside `scope`, sorted by id.
 
     A skill is a folder with a `SKILL.md` directly in it. An agent or a command is a `*.md`
     file directly in `agents/` or `commands/` at the scope root or at a plugin root. Each item
     is {"id", "repo", "path", "kind", "name", "tree", "description"}. `tree` is the git SHA of
-    the skill folder, or of the file for an agent or a command.
+    the skill folder, or of the file for an agent or a command. An item whose path has a folder
+    named `test`, `tests`, `fixtures` or `testdata` is left out.
+
+    `scanned` is the `scan_tree` result for the same clone, scope and rev. Pass it to read the
+    tree once for several calls.
     """
-    folders, plugin_roots = _scan(clone, scope, rev)
+    if scanned is None:
+        scanned = scan_tree(clone, scope, rev)
+    folders, plugin_roots = scanned
     roots = sorted(set(plugin_roots) | {scope.strip("/")})
     items = []
 
     def add(kind: str, path: str, default_name: str, tree: str, blob: str) -> None:
+        if NON_ITEM_FOLDERS.intersection(
+            path.split("/")[: None if kind == "skill" else -1]
+        ):
+            return
         text = _run(clone, "cat-file", "blob", blob)
         name = " ".join(_frontmatter(text).get("name", "").split()) or default_name
         items.append(
@@ -362,13 +443,17 @@ def other_changes(
     )
 
 
-def plugin_extras(clone: Path, scope: str, rev: str) -> list:
+def plugin_extras(
+    clone: Path, scope: str, rev: str, scanned: tuple | None = None
+) -> list:
     """Per plugin root, what the `skills` CLI does not install: {"root", "drops": [path]}.
 
     Drops are the files under `hooks/`, `hooks.json`, `.mcp.json`, `.lsp.json`, and the agent
-    and command files. A plugin root with no drops is left out.
+    and command files. A plugin root with no drops is left out. `scanned` is as for `discover`.
     """
-    folders, plugin_roots = _scan(clone, scope, rev)
+    if scanned is None:
+        scanned = scan_tree(clone, scope, rev)
+    folders, plugin_roots = scanned
     out = []
     for root in plugin_roots:
         drops = [path for _kind, path, _stem in _file_items(folders, root)]

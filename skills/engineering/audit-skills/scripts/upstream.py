@@ -18,7 +18,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -208,6 +208,7 @@ FULL_SHA = re.compile(r"[0-9a-f]{40}")
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SAFE_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
 UNSAFE_NOTE = "(no command — unsafe name)"
+NOT_GITHUB_NOTE = "(no command — not a GitHub origin)"
 NO_RELEASE_NOTE = "(no command — release commit not found)"
 
 
@@ -305,7 +306,7 @@ def _release_gh(cache: _Cache, repo: str) -> dict:
 
 
 def _tag_sha(cache: _Cache, repo: str, tag: str) -> str | None:
-    """The full commit SHA a release tag points at, or None when gh cannot say."""
+    """The full commit SHA a release tag, or `HEAD`, points at, or None when gh cannot say."""
     try:
         sha = cache.get("repos/%s/commits/%s" % (repo, quote(tag, safe="/")))["sha"]
     except (_Unreachable, ValueError, KeyError, TypeError):
@@ -358,6 +359,10 @@ def _one_gh(e: dict, accepted: dict, cache: _Cache) -> dict:
         return r
     r["state"] = "changed"
     r["url"] = _url(repo, sha, ref, path)
+    if rel["kind"] == "untagged":
+        # No release means the default branch head. Look it up only for a changed entry: it is
+        # the commit the printed command pins, so a current entry needs no call.
+        rel["sha"] = _tag_sha(cache, repo, "HEAD")
     # The trees already differ, so the entry is changed even when the commit list fails.
     try:
         r["commits"] = _commits(e, acc, sha, cache, repo, path, ref)
@@ -370,7 +375,9 @@ def _one_gh(e: dict, accepted: dict, cache: _Cache) -> dict:
     return r
 
 
-def _has_commit(clone: Path, sha: str) -> bool:
+def _has_commit(clone: Path, sha: str | None) -> bool:
+    if not sha:
+        return False
     try:
         sources.git(clone, "cat-file", "-e", "%s^{commit}" % sha)
         return True
@@ -388,7 +395,7 @@ def _is_ancestor(clone: Path, older: str, newer: str) -> bool:
 
 def _log(clone: Path, rev: str, path: str, since: str | None) -> list[dict]:
     """At most PAGE commits of `rev` that touch `path`, newest first."""
-    args = ["log", "--max-count=%d" % PAGE, "--format=%H%x1f%cI%x1f%s"]
+    args = ["log", "--max-count=%d" % PAGE, "--format=%H%x1f%ct%x1f%s"]
     if since:
         args.append("--since=%s" % since)
     args.append(rev)
@@ -397,7 +404,15 @@ def _log(clone: Path, rev: str, path: str, since: str | None) -> list[dict]:
     out = []
     for line in sources.git(clone, *args).splitlines():
         sha, when, subject = (line.split("\x1f", 2) + ["", ""])[:3]
-        out.append({"sha": sha, "date": when, "subject": subject})
+        # UTC with a Z, as the commits API gives it, whatever offset the commit was made at.
+        stamp = datetime.fromtimestamp(int(when), timezone.utc)
+        out.append(
+            {
+                "sha": sha,
+                "date": stamp.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "subject": subject,
+            }
+        )
     return out
 
 
@@ -417,9 +432,8 @@ def _one_clone(e: dict, accepted: dict, clone: dict) -> dict | None:
         if e["kind"] == "adapted":
             if not _has_commit(where, sha):
                 return None
-            try:
-                recorded = sources.git(where, "rev-parse", "%s:%s" % (sha, path))
-            except sources.GitError:
+            recorded = sources.object_id(where, sha, path)
+            if recorded is None:
                 r["reason"] = "%s is missing at %s" % (
                     path or "the root folder",
                     sha[:7],
@@ -427,9 +441,8 @@ def _one_clone(e: dict, accepted: dict, clone: dict) -> dict | None:
                 return r
         else:
             recorded, acc = _recorded(e, accepted)
-        try:
-            head = sources.git(where, "rev-parse", "%s:%s" % (rsha, path))
-        except sources.GitError:
+        head = sources.object_id(where, rsha, path)
+        if head is None:
             at = rel["name"] if rel["kind"] == "tag" else rsha[:7]
             r["reason"] = "%s is missing at %s" % (path or "the root folder", at)
             if e["kind"] == "adapted" and path:
@@ -551,21 +564,41 @@ def source_lines(repo: Path, ledger: list[dict]) -> dict:
     return out
 
 
-_REPORT = re.compile(r"^\d{4}-\d{2}-\d{2}\.json$")
+# `YYYY-MM-DD.json` is the first report of a day. `YYYY-MM-DD.N.json` (N from 2) is a later run
+# of the same day. `YYYY-MM-DD.unreachable.json` matches neither: it is not a completed run.
+_REPORT = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\.(\d+))?\.json$")
 
 
 def folder(root: Path) -> Path:
     return root / "upstream"
 
 
-def newest_report(root: Path) -> Path | None:
+def _reports(root: Path) -> list[tuple[str, int, Path]]:
+    """(day, run number, path) of each completed report, oldest first."""
     d = folder(root)
-    names = (
-        sorted(p.name for p in d.iterdir() if _REPORT.match(p.name))
-        if d.is_dir()
-        else []
-    )
-    return d / names[-1] if names else None
+    found = []
+    for p in d.iterdir() if d.is_dir() else []:
+        m = _REPORT.match(p.name)
+        if m:
+            found.append((m.group(1), int(m.group(2) or 1), p))
+    return sorted(found)
+
+
+def newest_report(root: Path) -> Path | None:
+    """The report of the latest run: the latest day, then the highest run number."""
+    found = _reports(root)
+    return found[-1][2] if found else None
+
+
+def next_report(root: Path, day: str) -> Path:
+    """The JSON path for a new run on `day`. A report that exists is never reused."""
+    d = folder(root)
+    n = 1
+    while True:
+        path = d / ("%s.json" % day if n == 1 else "%s.%d.json" % (day, n))
+        if not path.exists():
+            return path
+        n += 1
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -634,13 +667,17 @@ def _counts(entries: list[dict]) -> str:
     return "%d (%s)" % (len(entries), parts) if parts else "0"
 
 
-_CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
+# C0 controls and DEL, C1 controls, and the bidi controls that reorder the text on a screen.
+_CONTROL = re.compile(
+    "[\x00-\x08\x0e-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+)
 
 
 def _text(s: object) -> str:
     """Third-party text made safe for one line of the Markdown report.
 
-    Control characters and DEL go, so a terminal escape cannot ride along. All whitespace, a
+    Control characters (C0, DEL, C1) and the bidi controls go, so a terminal escape or a
+    reordering mark cannot ride along. All whitespace, a
     newline included, folds to one space, so the text cannot start a list line. A backtick
     becomes `'`, so the text cannot open or close a code span. The JSON report keeps the raw text.
     """
@@ -704,7 +741,8 @@ def _source_md(c: dict) -> str:
     name = _text(c["repo"] or str(c["path"]))
     rel, pull = c.get("release"), c["pull"]
     if rel is None:
-        return "- `%s` — skipped — %s" % (name, _text(pull["skipped"]))
+        # No reason means the pull ran to the end but the clone has no origin to name the repo.
+        return "- `%s` — skipped — %s" % (name, _text(pull["skipped"] or "no origin"))
     state = (
         "pulled"
         if pull["skipped"] is None
@@ -826,7 +864,7 @@ def summary(report: dict, path: Path) -> str:
     for e in changed[:20]:
         lines.append(
             "  changed  %s (%d commits%s)"
-            % (e["id"], len(e["commits"]), "+" if e["more"] else "")
+            % (_text(e["id"]), len(e["commits"]), "+" if e["more"] else "")
         )
     if len(changed) > 20:
         lines.append("  ... %d more" % (len(changed) - 20))
@@ -862,12 +900,16 @@ MARK = "upstream-due.py"
 
 
 def due(root: Path, today: date, days: int = DUE_DAYS) -> str | None:
-    """One reminder line when the newest report is older than `days`. Reads only file names."""
-    newest = newest_report(root)
+    """One reminder line when the newest report is older than `days`. Reads only file names.
+
+    Only `YYYY-MM-DD.json` counts. A later run of the same day (`YYYY-MM-DD.2.json`) adds no
+    new day, so it is left out.
+    """
+    days_seen = [day for day, n, _p in _reports(root) if n == 1]
     run = "Run audit-skills.py upstream"
-    if newest is None:
+    if not days_seen:
         return "upstream check due — no upstream report yet. " + run
-    last = date.fromisoformat(newest.stem)
+    last = date.fromisoformat(days_seen[-1])
     age = (today - last).days
     if age <= days:
         return None

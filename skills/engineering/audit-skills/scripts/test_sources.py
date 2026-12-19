@@ -148,6 +148,36 @@ class Pull(TmpCase):
             self.assertEqual(sources.repo_id(url), "acme/skills", url)
         self.assertIsNone(sources.repo_id(""))
 
+    def test_is_github_forms(self):
+        for url in (
+            "https://github.com/acme/skills.git",
+            "https://github.com/acme/skills",
+            "https://user@github.com/acme/skills.git",
+            "git@github.com:acme/skills.git",
+            "ssh://git@github.com/acme/skills.git",
+        ):
+            self.assertTrue(sources.is_github(url), url)
+        for url in (
+            "",
+            "/tmp/x/acme/skills.git",
+            "https://gitlab.com/acme/skills.git",
+            "git@gitlab.com:acme/skills.git",
+            "git@github.com.evil.net:acme/skills.git",
+            "https://evil.net/github.com/acme/skills.git",
+            "https://github.com.evil.net/acme/skills.git",
+        ):
+            self.assertFalse(sources.is_github(url), url)
+
+    def test_pull_says_whether_the_origin_is_github(self):
+        clone, _ = gf.make_source(self.tmp)
+        self.assertTrue(sources.pull(clone)["github"])
+        local, _ = gf.make_source(self.tmp, repo="local", github=False)
+        r = sources.pull(local)
+        self.assertFalse(r["github"])
+        self.assertEqual(r["repo"], "acme/local")
+        gf.run(clone, "remote", "remove", "origin")
+        self.assertFalse(sources.pull(clone)["github"])
+
     def test_pull_without_origin_has_no_repo(self):
         clone, _ = gf.make_source(self.tmp)
         gf.run(clone, "remote", "remove", "origin")
@@ -407,6 +437,60 @@ class Discover(TmpCase):
         self.assertIn("acme/skills/commands/sp ace.md", items)
         self.assertIn("\ufffd", items["acme/skills/agents/bin.md"]["description"])
 
+    def test_test_and_fixture_folders_are_not_items(self):
+        clone, _ = gf.make_source(self.tmp)
+        skill = "---\nname: s\ndescription: d\n---\n"
+        gf.commit(
+            clone,
+            {
+                "skills/real/SKILL.md": skill,
+                "skills/real/tests/inner/SKILL.md": skill,
+                "tests/a/SKILL.md": skill,
+                "test/b/SKILL.md": skill,
+                "skills/fixtures/c/SKILL.md": skill,
+                "testdata/d/SKILL.md": skill,
+                "examples/e/SKILL.md": skill,
+                "skills/testing/f/SKILL.md": skill,
+                "Fixtures/g/SKILL.md": skill,
+                "tests/agents/x.md": "x\n",
+                "plug/.claude-plugin/plugin.json": "{}\n",
+                "plug/agents/y.md": "y\n",
+                "plug/tests/agents/z.md": "z\n",
+            },
+        )
+        items = sources.discover(clone, "", self.rev(clone), "acme/skills")
+        self.assertEqual(
+            [i["path"] for i in items],
+            [
+                "Fixtures/g",
+                "examples/e",
+                "plug/agents/y.md",
+                "skills/real",
+                "skills/testing/f",
+            ],
+        )
+
+    def test_scanning_once_serves_discover_and_plugin_extras(self):
+        clone, _ = gf.make_source(self.tmp)
+        gf.commit(
+            clone,
+            {
+                "plug/.claude-plugin/plugin.json": "{}\n",
+                "plug/hooks/h.sh": "h\n",
+                "plug/skills/s/SKILL.md": "s\n",
+            },
+        )
+        rev = self.rev(clone)
+        want_items = sources.discover(clone, "", rev, "acme/skills")
+        want_extras = sources.plugin_extras(clone, "", rev)
+        with mock.patch.object(sources, "scan_tree", wraps=sources.scan_tree) as spy:
+            tree = sources.scan_tree(clone, "", rev)
+            got_items = sources.discover(clone, "", rev, "acme/skills", tree)
+            got_extras = sources.plugin_extras(clone, "", rev, tree)
+        self.assertEqual(spy.call_count, 1)
+        self.assertEqual(got_items, want_items)
+        self.assertEqual(got_extras, want_extras)
+
     def test_describe_forms(self):
         cases = {
             "---\nname: n\ndescription: Use when foo\n---\nbody\n": "Use when foo",
@@ -561,6 +645,54 @@ class LoadSources(TmpCase):
 
     def test_missing_file_is_empty(self):
         self.assertEqual(sources.load_sources(self.tmp), [])
+
+    def test_two_clone_paths_for_one_repo_are_refused(self):
+        one, _ = gf.make_source(self.tmp)
+        two = self.tmp / "second"
+        gf.second_clone(self.tmp / "acme" / "skills.git", two)
+        gf.run(two, "remote", "set-url", "origin", "https://github.com/ACME/Skills.git")
+        self.write(json.dumps({"sources": [{"path": str(one)}, {"path": str(two)}]}))
+        with self.assertRaises(ValueError) as cm:
+            sources.load_sources(self.tmp)
+        msg = str(cm.exception)
+        self.assertIn("sources.json", msg)
+        self.assertIn("acme/skills", msg.lower())
+        self.assertIn(str(one), msg)
+        self.assertIn(str(two), msg)
+
+    def test_one_clone_path_may_list_two_subdirs(self):
+        one, _ = gf.make_source(self.tmp)
+        entries = [
+            {"path": str(one), "subdir": "skills/a"},
+            {"path": str(one), "subdir": "skills/b"},
+        ]
+        self.write(json.dumps({"sources": entries}))
+        out = sources.load_sources(self.tmp)
+        self.assertEqual([o["subdir"] for o in out], ["skills/a", "skills/b"])
+
+    def test_two_subdirs_of_one_clone_are_both_discovered_and_share_a_release(self):
+        one, _ = gf.make_source(self.tmp)
+        skill = "---\nname: s\ndescription: d\n---\n"
+        gf.commit(one, {"skills/a/x/SKILL.md": skill, "skills/b/y/SKILL.md": skill})
+        gf.tag(one, "v1.0.0")
+        rev = gf.run(one, "rev-parse", "HEAD")
+        self.write(
+            json.dumps(
+                {
+                    "sources": [
+                        {"path": str(one), "subdir": "skills/a"},
+                        {"path": str(one), "subdir": "skills/b"},
+                    ]
+                }
+            )
+        )
+        found, releases = [], set()
+        for src in sources.load_sources(self.tmp):
+            rel = sources.release(src["path"], src["subdir"])
+            releases.add(rel["sha"])
+            found += sources.discover(src["path"], src["subdir"], rev, "acme/skills")
+        self.assertEqual([i["path"] for i in found], ["skills/a/x", "skills/b/y"])
+        self.assertEqual(releases, {rev})
 
 
 if __name__ == "__main__":

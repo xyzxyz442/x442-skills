@@ -6,6 +6,7 @@ Run: python3 -I test_cli.py
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "testdata"))
@@ -24,6 +26,17 @@ import gitfixture as gf  # noqa: E402  (sets the git environment first)
 CLI = HERE / "audit-skills.py"
 VERIFY = HERE / "verify-audit-skills.sh"
 REPORT = re.compile(r"^\d{4}-\d{2}-\d{2}\.json$")
+NUMBERED = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\.(\d+))?\.json$")
+
+
+def newest_json(folder: Path) -> Path:
+    """The newest report: the latest day, then the highest run number of that day."""
+    found = [
+        (m.group(1), int(m.group(2) or 1), p)
+        for p in folder.glob("2*.json")
+        if (m := NUMBERED.match(p.name))
+    ]
+    return max(found)[2]
 
 
 def canned(n: int) -> str:
@@ -251,9 +264,7 @@ class Cli(unittest.TestCase):
         proc = self.cli("upstream", "accept", "acme-a")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(self.cli("upstream").returncode, 0)
-        report = json.loads(
-            sorted((self.audit / "upstream").glob("*.json"))[0].read_text()
-        )
+        report = json.loads(newest_json(self.audit / "upstream").read_text())
         self.assertEqual(report["entries"][0]["state"], "current")
 
     def test_m2_accept_records_when_the_accepted_report_was_made(self):
@@ -513,11 +524,10 @@ class UpstreamSources(unittest.TestCase):
         return self.report()
 
     def report(self) -> dict:
-        reports = sorted((self.audit / "upstream").glob("2*.json"))
-        return json.loads(reports[-1].read_text())
+        return json.loads(newest_json(self.audit / "upstream").read_text())
 
     def md(self) -> str:
-        return sorted((self.audit / "upstream").glob("2*.md"))[-1].read_text()
+        return newest_json(self.audit / "upstream").with_suffix(".md").read_text()
 
     def seen(self) -> dict:
         return json.loads((self.audit / "upstream" / "seen.json").read_text())
@@ -558,6 +568,73 @@ class UpstreamSources(unittest.TestCase):
         self.assertIn(self.FOO, md)
         self.assertIn("`%s`" % (INSTALL % (sha, "foo")), md)
         self.assertIn("## Sources", md)
+
+    def test_a_clone_with_no_github_origin_lists_items_and_prints_no_command(self):
+        local, _ = gf.make_source(self.tmp, repo="local", github=False)
+        gf.commit(local, {"skills/foo/SKILL.md": SKILL % ("foo", "foo")})
+        gf.tag(local, "v1.0.0")
+        gf.run(local, "push", "-q", "--tags", "origin", "main")
+        self.sources([{"path": str(local)}])
+        report = self.run_check()
+        self.assertEqual(report["groups"]["new"], ["acme/local/skills/foo"])
+        md = self.md()
+        self.assertIn("acme/local/skills/foo", md)
+        self.assertIn("(no command — not a GitHub origin)", md)
+        self.assertNotIn("pnpm dlx", md)
+
+    def test_two_clone_paths_for_one_repo_stop_the_run(self):
+        twin = gf.second_clone(self.bare, self.tmp / "twin")
+        self.sources([{"path": str(self.clone)}, {"path": str(twin)}])
+        proc = self.cli("upstream", "check")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn(str(self.clone), proc.stderr)
+        self.assertIn(str(twin), proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertEqual(list((self.audit / "upstream").glob("2*")), [])
+
+    def test_two_subdirs_of_one_clone_are_both_read_with_one_release(self):
+        sha = self.publish(
+            {
+                "skills/a/foo/SKILL.md": SKILL % ("foo", "foo"),
+                "skills/b/bar/SKILL.md": SKILL % ("bar", "bar"),
+            },
+            "v1.0.0",
+        )
+        self.sources(
+            [
+                {"path": str(self.clone), "subdir": "skills/a"},
+                {"path": str(self.clone), "subdir": "skills/b"},
+            ]
+        )
+        report = self.run_check()
+        self.assertEqual(
+            report["groups"]["new"],
+            ["acme/skills/skills/a/foo", "acme/skills/skills/b/bar"],
+        )
+        self.assertEqual([c["release"]["sha"] for c in report["clones"]], [sha, sha])
+        self.assertEqual({i["release"] for i in report["items"]}, {sha})
+
+    def test_one_scan_serves_each_source(self):
+        self.publish(
+            {
+                "skills/foo/SKILL.md": SKILL % ("foo", "foo"),
+                "plug/.claude-plugin/plugin.json": "{}\n",
+                "plug/hooks/h.sh": "h\n",
+            },
+            "v1.0.0",
+        )
+        spec = importlib.util.spec_from_file_location("audit_skills_cli", CLI)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        import sources
+
+        with mock.patch.object(sources, "scan_tree", wraps=sources.scan_tree) as spy:
+            clone, items = cli._read_source(
+                {"path": self.clone, "subdir": ""}, {"sources": {}}
+            )
+        self.assertEqual(spy.call_count, 1)
+        self.assertEqual([i["path"] for i in items], ["skills/foo"])
+        self.assertEqual([x["root"] for x in clone["plugins"]], ["plug"])
 
     def test_agent_item_gets_no_install_command(self):
         self.publish({"agents/helper.md": "---\nname: helper\n---\nbody\n"}, "v1.0.0")
@@ -604,6 +681,21 @@ class UpstreamSources(unittest.TestCase):
         self.assertIn("skip 1", proc.stdout)
         self.assertIn("watch 1", proc.stdout)
         self.assertEqual(self.run_check()["groups"], NONE)
+
+    def test_seed_names_the_label_of_an_installed_item(self):
+        self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "foo")}, "v1.0.0")
+        self.lock("foo", "skills/foo")
+        self.run_check()
+        seed = self.tmp / "seed.md"
+        seed.write_text(
+            "## Seed\n\n| Item | Decision | Reason |\n| --- | --- | --- |\n"
+        )
+        proc = self.cli("upstream", "seed", str(seed))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        entry = self.seen()["items"][self.FOO]
+        self.assertEqual(
+            (entry["decision"], entry["reason"]), ("install", "installed (skills lock)")
+        )
 
     def test_dirty_clone_is_skipped_and_its_items_stay(self):
         self.decided_foo()
@@ -680,6 +772,19 @@ class UpstreamSources(unittest.TestCase):
         self.assertIsNone(report["clones"][0]["repo"])
         self.assertIn("`%s`" % solo, self.md())
 
+    def test_source_with_a_local_upstream_and_no_origin_names_the_reason(self):
+        solo = self.tmp / "solo"
+        solo.mkdir()
+        gf.run(solo, "init", "-q", "-b", "main")
+        gf.commit(solo, {"README.md": "x\n"})
+        gf.run(solo, "checkout", "-q", "-b", "work")
+        gf.run(solo, "branch", "--set-upstream-to=main", "work")
+        self.sources([{"path": str(solo)}])
+        report = self.run_check()
+        self.assertIsNone(report["clones"][0]["pull"]["skipped"])
+        self.assertIsNone(report["clones"][0]["release"])
+        self.assertIn("`%s` — skipped — no origin" % solo, self.md())
+
     def test_decide_unknown_id_names_the_report(self):
         self.decided_foo()
         proc = self.cli(
@@ -729,6 +834,58 @@ class UpstreamSources(unittest.TestCase):
         self.assertEqual(report["groups"]["new"], [self.FOO])
         self.assertIn(self.FOO, self.md())
         self.assertNotIn("pnpm dlx skills add", self.md())
+
+    def test_a_second_run_on_one_day_keeps_the_first_report(self):
+        self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "foo")}, "v1.0.0")
+        folder = self.audit / "upstream"
+        day = date.today().isoformat()
+        self.run_check()
+        first = (folder / ("%s.json" % day)).read_text()
+        first_md = (folder / ("%s.md" % day)).read_text()
+        self.run_check()
+        third = self.cli("upstream", "check")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertEqual((folder / ("%s.json" % day)).read_text(), first)
+        self.assertEqual((folder / ("%s.md" % day)).read_text(), first_md)
+        names = sorted(p.name for p in folder.glob("2*"))
+        self.assertEqual(
+            names,
+            [
+                "%s%s" % (day, tail)
+                for tail in (".2.json", ".2.md", ".3.json", ".3.md", ".json", ".md")
+            ],
+        )
+        self.assertEqual(newest_json(folder).name, "%s.3.json" % day)
+        self.assertIn("%s.3.md" % day, third.stdout)
+
+    def test_decide_reads_the_report_of_the_latest_run(self):
+        self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "foo")}, "v1.0.0")
+        self.run_check()
+        self.publish({"skills/bar/SKILL.md": SKILL % ("bar", "bar")}, "v1.1.0")
+        self.run_check()
+        proc = self.cli(
+            "upstream", "decide", "acme/skills/skills/bar", "watch", "--reason", "r"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_a_moved_item_whose_old_lock_entry_is_ahead_gets_no_command(self):
+        self.decided_foo("install")
+        gf.run(self.clone, "mv", "skills/foo", "skills/foo2")
+        (self.clone / "skills" / "foo").mkdir()
+        (self.clone / "skills" / "foo" / "README.md").write_text("left behind\n")
+        gf.run(self.clone, "add", "-A")
+        gf.run(self.clone, "commit", "-q", "-m", "move foo, leave a readme")
+        self.push("v2.0.0")
+        later = self.publish({"notes.txt": "after the release\n"})
+        self.lock("foo", "skills/foo", commit=later)
+        report = self.run_check()
+        new = "acme/skills/skills/foo2"
+        self.assertEqual(report["groups"]["moved"], [{"id": new, "from": self.FOO}])
+        self.assertEqual(report["entries"][0]["state"], "ahead")
+        md = self.md()
+        self.assertIn(new, md)
+        self.assertIn("ahead of release", md)
+        self.assertNotIn("pnpm dlx skills add", md)
 
     def test_seen_is_not_saved_when_the_report_cannot_be_written(self):
         self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "foo")}, "v1.0.0")
@@ -797,7 +954,7 @@ class UpstreamSources(unittest.TestCase):
         report = self.run_check()
         self.assertEqual({e["state"] for e in report["entries"]}, {"unreachable"})
         names = sorted(p.name for p in (self.audit / "upstream").glob("2*.json"))
-        self.assertEqual(names, ["%s.json" % date.today().isoformat()])
+        self.assertTrue(all(NUMBERED.match(n) for n in names), names)
 
     def test_old_report_without_items_is_named_for_decide_and_seed(self):
         folder = self.audit / "upstream"

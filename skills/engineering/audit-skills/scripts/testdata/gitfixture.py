@@ -52,10 +52,15 @@ def second_clone(bare: Path, dest: Path) -> Path:
     return dest
 
 
-def make_source(tmp: Path, owner: str = "acme", repo: str = "skills") -> tuple:
+def make_source(
+    tmp: Path, owner: str = "acme", repo: str = "skills", github: bool = True
+) -> tuple:
     """Make `tmp/OWNER/REPO.git` (bare) and a clone of it with one commit on `main`.
 
     The clone sits at `tmp/clones/OWNER/REPO` and tracks `origin/main`. Returns (clone, bare).
+    With `github` the origin URL reads `https://github.com/OWNER/REPO.git`, and a local
+    `insteadOf` rule sends every fetch and push to the bare repo, so nothing leaves the machine.
+    Without it the origin is the bare repo path, which is not a GitHub origin.
     """
     bare = tmp / owner / (repo + ".git")
     bare.parent.mkdir(parents=True, exist_ok=True)
@@ -72,4 +77,8 @@ def make_source(tmp: Path, owner: str = "acme", repo: str = "skills") -> tuple:
     run(clone, "checkout", "-q", "-b", "main")
     commit(clone, {"README.md": "acme\n"}, "initial")
     run(clone, "push", "-q", "-u", "origin", "main")
+    if github:
+        url = "https://github.com/%s/%s.git" % (owner, repo)
+        run(clone, "config", "url.%s.insteadOf" % bare, url)
+        run(clone, "remote", "set-url", "origin", url)
     return clone, bare

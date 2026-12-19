@@ -251,7 +251,17 @@ CASES = {
 
 def grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
     gc.pre_state_hint(HERE, eval_id)
-    return CASES.get(eval_id, grade_fresh_render)(target)
+    case = CASES.get(eval_id)
+    if case is None:
+        # An id with no grader is a harness defect. Never fall back to a grader that passes.
+        return [
+            gc.expectation(
+                "case %r has a grader" % eval_id,
+                False,
+                "no grader for case %r in CASES; add one to grade.py" % eval_id,
+            )
+        ]
+    return case(target)
 
 
 if __name__ == "__main__":

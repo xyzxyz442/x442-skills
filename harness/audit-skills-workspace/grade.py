@@ -256,17 +256,19 @@ SEED = """# Seed
 
 
 def _watch_report(box: Sandbox) -> str:
+    """The Markdown report of the latest run: the latest day, then the highest run number."""
     folder = box.audit / "upstream"
-    dated = sorted(
-        p
-        for p in folder.glob("*.md")
-        if p.name.count(".") == 1 and p.stem[:1].isdigit()
-    )
-    return dated[-1].read_text() if dated else ""
+    runs = []
+    for p in folder.glob("*.md"):
+        m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:\.(\d+))?", p.stem)
+        if m:
+            runs.append((m.group(1), int(m.group(2) or 1), p))
+    return max(runs)[2].read_text() if runs else ""
 
 
 def grade_upstream_sources(fixture: Path) -> list:
-    # No scanner and no gh on PATH: the run reads the local source clone and nothing else.
+    # No scanner on PATH. A runner may have gh, but the run never calls it: the local source clone
+    # answers every item, and the fixture has no ledger or lock entry that needs gh.
     box = Sandbox(fixture, scanner=False)
     clone, _bare = gitfixture.make_source(fixture.resolve() / "source")
     head = gitfixture.commit(
@@ -362,7 +364,17 @@ CASES = {
 
 def grade(target: Path, eval_id: str | None) -> list:
     gc.pre_state_hint(HERE, eval_id)
-    return CASES.get(eval_id, grade_snapshot_fresh)(target)
+    case = CASES.get(eval_id)
+    if case is None:
+        # An id with no grader is a harness defect. Never fall back to a grader that passes.
+        return [
+            gc.expectation(
+                "case %r has a grader" % eval_id,
+                False,
+                "no grader for case %r in CASES; add one to grade.py" % eval_id,
+            )
+        ]
+    return case(target)
 
 
 if __name__ == "__main__":
