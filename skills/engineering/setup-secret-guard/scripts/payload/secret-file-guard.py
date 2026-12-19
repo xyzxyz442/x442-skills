@@ -1168,8 +1168,16 @@ def rewrite_reads(cmd: str, cwd: str = ""):
     return "\n".join(out), touched, embedded
 
 
-# A verb at the head of a stage, used by the backstop below.
-STAGE_VERB = re.compile(rf"(?<![-/\w.])({REDACTABLE_VERBS})\b")
+# A verb at the head of a stage, used by the backstop below. `$(<` is the read shorthand.
+STAGE_VERB = re.compile(rf"(?<![-/\w.])({REDACTABLE_VERBS})\b|\$\(\s*(<)(?![<(&>])")
+# A stage that is only an input redirection. zsh runs it through its pager and prints the
+# file; bash runs nothing. `< .env wc -l` names a command, which reads stdin itself.
+BARE_REDIRECT = re.compile(rf"\s*<\s*({READ_TOKEN})\s*")
+# The viewer's own word, quoted as a pair or not at all. Only the word is blanked: a read in
+# its argument (`redact-view "$(tail -n+2 .env)"`) or elsewhere in its stage still runs raw.
+VIEWER_WORD = re.compile(
+    rf"""(["']?)(?:{re.escape(REDACT_VIEW)}|redact-view)\1(?:\s+--(?:all|yaml|diff))*"""
+)
 
 
 def missed_reads(cmd: str, cwd: str, limit: int = 40):
@@ -1181,25 +1189,32 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
     Prevention is the only lever this guard has, so ask the question a second time in a
     different shape -- per stage, token by token -- and prefer a prompt over a silent pass.
 
-    Deliberately narrow. Stages already routed through the viewer, and stages that cross a
-    namespace boundary (handled by the embedded-shell path), are skipped.
+    Deliberately narrow. The viewer's own word is not a read, and stages that cross a
+    namespace boundary (handled by the embedded-shell path) are skipped.
     """
     found, probes = [], 0
     # Heredoc body text is a document being written, not a read being run, and asking here
     # would prompt on every note that mentions `cat .env`. Only what the shell runs is kept.
     for stage in stages(executed_text(cmd)):
-        if REDACTED_CALL.search(stage) or REMOTE_EXEC_RE.search(stage):
+        if REMOTE_EXEC_RE.search(stage):
+            continue
+        stage = VIEWER_WORD.sub(lambda m: " " * len(m.group(0)), stage)
+        bare = BARE_REDIRECT.fullmatch(stage)
+        if bare:
+            if leaks(bare.group(1), cwd):
+                found.append(bare.group(1))
             continue
         code = _exec_mask(stage)[0]
         vm = STAGE_VERB.search(stage)
-        if not vm or (vm.start() < len(code) and not code[vm.start()]):
+        verb_at = vm.start(vm.lastindex) if vm else 0
+        if not vm or (verb_at < len(code) and not code[verb_at]):
             continue  # no plain reader here, or it is quoted data rather than a command
         # The verb's operands end where its own substitution closes: at a `)` that closes
         # more than the operands opened, or at a backtick when the verb sits inside one.
         # Later words are not its operands. A `)` that closes `$(echo 5)` or `<(echo a)`
         # does not end them, and `.env` after it is still read.
         depth = 0
-        in_bt = stage[: vm.start()].replace("\\`", "").count("`") % 2
+        in_bt = stage[:verb_at].replace("\\`", "").count("`") % 2
         prev = ""
         for tm in re.finditer(r"\S+", stage[vm.end() :]):
             tok, at = tm.group(0), vm.end() + tm.start()
@@ -1229,8 +1244,12 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
     return found
 
 
-def backstop(cmd: str, cwd: str):
-    """Last line of defence: never exit quiet on a read that still looks credential-bearing."""
+def backstop(cmd: str, cwd: str, updated=None):
+    """Last line of defence: never exit quiet on a read that still looks credential-bearing.
+
+    `updated` is the rewritten tool input when other reads in `cmd` were routed: the ask then
+    runs that, so approving the one missed read does not also print the routed ones raw.
+    """
     missed = missed_reads(cmd, cwd)
     if missed:
         emit(
@@ -1239,6 +1258,7 @@ def backstop(cmd: str, cwd: str):
             f"could not rewrite the read automatically, so the raw value would reach the "
             f'transcript. Cancel and run `"{REDACT_VIEW}" <file>` for a redacted view, '
             f"or approve if you know this file holds no secret.",
+            updated,
         )
 
 
@@ -1337,6 +1357,8 @@ def main():
         if touched:
             new_input = dict(ti)
             new_input["command"] = rewritten
+            # A read the rewriter missed is still a read: one routed read must not excuse it.
+            backstop(rewritten, cwd, new_input)
             emit(
                 "allow",
                 f"Redirected through redact-view ({', '.join(touched)}): this file "
@@ -1402,6 +1424,7 @@ def main():
         ):
             new_input = dict(ti)
             new_input["command"] = rewritten
+            backstop(rewritten, cwd, new_input)
             emit(
                 "allow",
                 f"Redirected through redact-view ({', '.join(touched)}): values are "
