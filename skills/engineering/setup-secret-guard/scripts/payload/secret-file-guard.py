@@ -150,9 +150,13 @@ READ_CALL = re.compile(
     rf"(?<![-/\w.])({REDACTABLE_VERBS})\b"
     rf"((?:\s+-{{1,2}}[A-Za-z0-9-]+(?:[= ]{READ_TOKEN})?)*)\s+({READ_TOKEN})"
 )
-# `$(<file)` is the shell's shorthand for `$(cat file)`: the `<` is the verb (group 4) and the
-# file its operand (group 5). One pattern with READ_CALL, so one pass keeps the line's offsets.
-ANY_READ = re.compile(READ_CALL.pattern + rf"|\$\(\s*(<)\s*({READ_TOKEN})\s*\)")
+# `$(<file)`, or `` `<file` ``, is the shell's shorthand for `$(cat file)`: `lt` is the verb and
+# `lpath` its operand. The closer matches the opener. One pattern with READ_CALL, so one pass
+# keeps the line's offsets.
+ANY_READ = re.compile(
+    READ_CALL.pattern
+    + rf"|(?:(?P<sub>\$\()|`)\s*(?P<lt><)\s*(?P<lpath>{READ_TOKEN})\s*(?(sub)\)|`)"
+)
 # An already-redacted call, so we don't re-flag our own rewrite.
 REDACTED_CALL = re.compile(
     rf"""["']?(?:{re.escape(REDACT_VIEW)}|redact-view)["']?\s+(?:--(?:all|yaml|diff)\s+)*{PATH_TOKEN}"""
@@ -1080,7 +1084,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
     line_mask = []
     line_code = []
     carried = False
-    remote_at = None
+    remote = []  # (start, end) of each launcher's stage on this line
     runners = []
 
     def runner_runs(line, verb_at):
@@ -1103,10 +1107,11 @@ def rewrite_reads(cmd: str, cwd: str = ""):
         # exec mask decides, not the quote mask.
         masked = verb_at < len(line_code) and not line_code[verb_at]
         # `carried` -> inside a quote a previous line opened (a multi-line -c script).
-        # `remote_at` -> a launcher earlier on this line already crossed the boundary.
+        # `remote` -> a launcher earlier in the same stage already crossed the boundary. Its
+        # reach ends with its stage: in `x=$(ssh host hostname); cat .env` the read is local.
         nested = (
             carried
-            or (remote_at is not None and verb_at > remote_at)
+            or any(start < verb_at < end for start, end in remote)
             or (masked and runner_runs(line, verb_at))
         )
         if nested and SECRET_RE.search(path):
@@ -1114,12 +1119,14 @@ def rewrite_reads(cmd: str, cwd: str = ""):
         return masked or nested
 
     def repl(m):
-        if m.group(4):
-            path = m.group(5)
-            if keep(m.start(4), path) or not leaks(path, cwd):
+        if m.group("lt"):
+            path = m.group("lpath")
+            if keep(m.start("lt"), path) or not leaks(path, cwd):
                 return m.group(0)
             touched.append(path)
-            return f'$("{REDACT_VIEW}" {path})'
+            if m.group("sub"):
+                return f'$("{REDACT_VIEW}" {path})'
+            return f'`"{REDACT_VIEW}" {path}`'
         verb, flags = m.group(1), m.group(2) or ""
         path, closers = split_closers(m.group(3))
         if keep(m.start(1), path):
@@ -1133,7 +1140,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
         return f'"{REDACT_VIEW}" {path}{closers}'
 
     def rewrite_line(line, body=False):
-        nonlocal carried, line_mask, pending, line_code, remote_at, runners
+        nonlocal carried, line_mask, pending, line_code, remote, runners
         if body:
             carried = False
             line_code = _exec_mask(line, start="hd")[0]
@@ -1142,12 +1149,12 @@ def rewrite_reads(cmd: str, cwd: str = ""):
             carried = pending is not None
             line_mask, pending = quoted_mask(line, pending)
             line_code = _exec_mask(line)[0]
-        remote_at = None
         # A launcher is found by the exec mask, as a read's verb is: inside `"$( )"` it runs.
-        for rm in REMOTE_EXEC_RE.finditer(line):
-            if rm.start() >= len(line_code) or line_code[rm.start()]:
-                remote_at = rm.start()
-                break
+        remote = [
+            (rm.start(), _scan_end(line, line_code, rm.start(), "|"))
+            for rm in REMOTE_EXEC_RE.finditer(line)
+            if rm.start() >= len(line_code) or line_code[rm.start()]
+        ]
         runners = [
             rm.start()
             for rm in SCRIPT_RUNNER_RE.finditer(line)
@@ -1169,9 +1176,9 @@ def rewrite_reads(cmd: str, cwd: str = ""):
             # rewriting inside a document someone else executes is not this guard's to do.
             if kind == "body" and fed:
                 embedded.extend(
-                    rm.group(3) or rm.group(5)
+                    rm.group(3) or rm.group("lpath")
                     for rm in ANY_READ.finditer(line)
-                    if SECRET_RE.search(rm.group(3) or rm.group(5))
+                    if SECRET_RE.search(rm.group(3) or rm.group("lpath"))
                 )
             out.append(line)
             continue
@@ -1185,7 +1192,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
 # A verb at the head of a stage, used by the backstop below. `$(<` is the read shorthand.
 # `head=$(...)` assigns a variable named `head`; it runs no reader.
 STAGE_VERB = re.compile(
-    rf"(?<![-/\w.])({REDACTABLE_VERBS})\b(?!=)|\$\(\s*(<)(?![<(&>])"
+    rf"(?<![-/\w.])({REDACTABLE_VERBS})\b(?!=)|(?:\$\(|`)\s*(<)(?![<(&>])"
 )
 # An output redirection, with its target joined (`2>err.log`, `>&2`) or in the next word.
 # The target is written, not read: `cat > $W/notes.md <<'EOF'` reads nothing from it.

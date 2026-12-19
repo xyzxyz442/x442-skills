@@ -364,6 +364,8 @@ def read_gap_cases():
         "cat <<EOF\n$(cat .env)\nEOF",
         "cat <<EOF\n`cat .env`\nEOF",
         "cat <<-EOF\n\tline $(head -1 .env)\n\tEOF",
+        # The backtick form of the read shorthand.
+        "echo `<.env`",
         # A read the rewriter misses is still found after another read is rewritten.
         'cat .env; echo "$(<.env)"',
     )
@@ -382,12 +384,15 @@ def read_gap_cases():
         'echo "$(ssh host cat .env)"',
         # zsh still reads the file with a second redirection; the rewrite does not fit it.
         'echo "$(< .env 2>/dev/null)"',
+        # After a rewrite, a credential the content probe finds still asks.
+        "cat app.json; echo $(tail -n+2 app.json)",
     )
     # A rewrite runs without a prompt, so these must be rewritten, not only asked about.
     shapes = (
         ('echo "$(<.env)"', '$("'),
         ("cat <<EOF\n$(cat .env)\nEOF", 'redact-view" .env)'),
         ("cat <<EOF\n`cat .env`\nEOF", 'redact-view" .env`'),
+        ("echo `<.env`", 'redact-view" .env`'),
     )
     # A case arm's `)` does not close the substitution in bash 4+ or zsh. bash 3.2 rejects
     # this form, so only the decision is checked, not a run.
@@ -421,10 +426,16 @@ def read_gap_cases():
         # After a rewrite, only a credential-named or credential-holding file asks. A path the
         # guard cannot resolve asked here on 29 honest commands in a replay of real sessions.
         "cat .env; for f in $(git ls-files); do tail -n+2 $f; done",
+        # A launcher runs only its own stage remotely; a later read is local.
+        "x=$(ssh host hostname); cat .env",
+        "ssh host uptime; cat .env",
     )
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, ".env"), "w") as fh:
             fh.write(f"NODE_ENV=dev\nAUTH0_CLIENT_SECRET={value}\n")
+        # Credential-shaped by content only: the name says nothing.
+        with open(os.path.join(d, "app.json"), "w") as fh:
+            fh.write('{\n  "database": {\n    "password": "%s"\n  }\n}\n' % value)
         for cmd in reads:
             checked += 1
             decision, updated = decide(cmd, d)
