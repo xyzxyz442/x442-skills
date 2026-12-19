@@ -249,6 +249,20 @@ def substitution_cases():
         'echo "$(cat config.json)"',
         "echo $(cat config.json)",
         'echo "$(head -1 .env)"',
+        # Two reads in one word or one command: each must be routed, not only the first.
+        'echo "$(cat .env)$(cat .env)"',
+        'echo "$(cat .env)"x"$(cat .env)"',
+        'echo "$(head -1 .env)" "$(tail -1 .env)"',
+        'echo "first: $(head -1 .env) last: $(tail -1 .env)"',
+    )
+    # The read inside a viewer's own argument still runs first, so it is routed too.
+    wrapped = ('redact-view "$(cat .env)"',)
+    # No rewrite fits these, so the guard must ask: a limit it cannot parse, or a read
+    # that a launcher inside the substitution runs in another namespace.
+    asks = (
+        'echo "$(tail -n+2 .env)"',
+        'echo "$(docker exec c cat .env)"',
+        'echo "$(kubectl exec p -- cat .env)"',
     )
     # A head/tail limit must stay inside the substitution it was written in.
     shapes = (
@@ -262,6 +276,15 @@ def substitution_cases():
         'echo "cat .env"',
         'git commit -m "docs: say cat .env is rewritten"',
         'echo "$(date)"',
+        # Text after the substitution closes is not part of the read.
+        'git commit -m "bump $(cat VERSION) and fix .env loading"',
+        'echo "version $(cat VERSION)" > .env.example',
+        'make build VERSION="$(cat VERSION)" ENV_FILE=.env',
+        'docker build --build-arg V="$(cat VERSION)" --secret id=e,src=.env .',
+        'echo "$(cat clean.json)" "head -1 .env is data"',
+        # A backslash inside double quotes does not make the next word a command.
+        'echo "\\cat .env"',
+        'printf "%s\\n" "C:\\cat .env"',
     )
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, ".env"), "w") as fh:
@@ -282,6 +305,18 @@ def substitution_cases():
             )
             if value in run.stdout + run.stderr or db in run.stdout + run.stderr:
                 failures.append(f"substitution/run: {cmd!r} printed a raw value")
+            elif run.returncode != 0:
+                failures.append(f"substitution/run: {cmd!r} broke ({run.stderr!r})")
+        for cmd in wrapped:
+            checked += 1
+            decision, updated = decide(cmd, d)
+            if decision not in ("deny", "ask") and "cat .env" in (updated or cmd):
+                failures.append(f"substitution/wrapped: {cmd!r} ran raw ({decision})")
+        for cmd in asks:
+            checked += 1
+            decision, _ = decide(cmd, d)
+            if decision != "ask":
+                failures.append(f"substitution/ask: {cmd!r} gave {decision}")
         for cmd, want in shapes:
             checked += 1
             _, updated = decide(cmd, d)
