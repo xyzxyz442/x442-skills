@@ -452,11 +452,13 @@ def _exec_mask(cmd: str):
     `echo "cat .env"` runs nothing. For a producer it is wrong in one place: `$( )` inside
     double quotes is code, and `echo "$(argocd app get APP -o json)"` prints the output.
 
-    Returns (code, drop, subst): `drop` marks characters the shell consumes, and `subst` maps
-    the first character of an ANSI-C escape to the character bash decodes it to.
+    Returns (code, drop, subst, comments): `drop` marks characters the shell consumes, `subst`
+    maps the first character of an ANSI-C escape to the character bash decodes it to, and
+    `comments` holds the offset of each `#` that starts a comment.
     """
     code = [True] * len(cmd)
     subst = {}
+    comments = set()
     # Characters the shell consumes rather than passes on: quote delimiters, escaping
     # backslashes, and the newline of a line continuation. Removing them yields the words
     # the command actually receives -- `ya'ml'` is `yaml`, `kube\ctl` is `kubectl`.
@@ -519,6 +521,7 @@ def _exec_mask(cmd: str):
         elif c == "#" and top != "brace" and (i == 0 or cmd[i - 1] in " \t\n;|&("):
             # A comment runs to the end of the line and executes nothing. A producer named
             # there was matched, "routed" into the comment, and excused the real step.
+            comments.add(i)
             while i < len(cmd) and cmd[i] != "\n":
                 code[i] = False
                 i += 1
@@ -546,7 +549,7 @@ def _exec_mask(cmd: str):
         elif c == "`":
             stack.append("bt")
         i += 1
-    return code, drop, subst
+    return code, drop, subst, comments
 
 
 def _heredoc_lines(cmd: str):
@@ -602,13 +605,16 @@ def _heredoc_bodies(cmd: str):
     return bodies
 
 
-def _scan_end(cmd: str, code, start: int, ends_at: str) -> int:
+def _scan_end(cmd: str, code, start: int, ends_at: str, comments=()) -> int:
     """Where the span holding `start` ends: an unquoted `;`, newline, backtick, unmatched `)`,
-    a lone `&`, or a pipe beginning with `ends_at` (`|` ends a stage, `||` a pipeline).
+    a lone `&`, a pipe beginning with `ends_at` (`|` ends a stage, `||` a pipeline), or a
+    comment. Inserted after a comment, the viewer is part of it and never runs.
     """
     depth, j = 0, start
     while j < len(cmd):
         c = cmd[j]
+        if j in comments:
+            break
         if code[j]:
             if c in ";\n`":
                 break
@@ -751,7 +757,7 @@ class ShellView:
     def __init__(self, cmd: str):
         self.cmd = cmd
         self.view = cmd.replace("\\\n", "  ")
-        self.code, drop, subst = _exec_mask(cmd)
+        self.code, drop, subst, self.comments = _exec_mask(cmd)
         self.word = [False] * len(cmd)
         i = 0
         while i < len(cmd):
@@ -790,10 +796,10 @@ class ShellView:
         )
 
     def stage_end(self, start: int) -> int:
-        return _scan_end(self.view, self.code, start, ends_at="|")
+        return _scan_end(self.view, self.code, start, "|", self.comments)
 
     def pipeline_end(self, start: int) -> int:
-        return _scan_end(self.view, self.code, start, ends_at="||")
+        return _scan_end(self.view, self.code, start, "||", self.comments)
 
     def stage_start(self, end: int) -> int:
         """Where the stage ending at `end` begins: just after the previous unquoted separator."""
