@@ -517,7 +517,7 @@ def _exec_mask(cmd: str):
         elif c == "\\":
             escape(i, None)
             i += 1
-        elif c == "#" and (i == 0 or cmd[i - 1] in " \t\n;|&("):
+        elif c == "#" and top != "brace" and (i == 0 or cmd[i - 1] in " \t\n;|&("):
             # A comment runs to the end of the line and executes nothing. A producer named
             # there was matched, "routed" into the comment, and excused the real step.
             while i < len(cmd) and cmd[i] != "\n":
@@ -532,6 +532,12 @@ def _exec_mask(cmd: str):
             stack.append("dq")
             code[i] = False
             drop[i] = True
+        elif c == "$" and cmd[i + 1 : i + 2] == "{":
+            # `${x// #/}`: inside a parameter expansion a `#` is not a comment.
+            stack.append("brace")
+            i += 1
+        elif c == "}" and top == "brace":
+            stack.pop()
         elif c == "(":
             stack.append("paren")
         elif c == ")" and top in ("sub", "paren"):
