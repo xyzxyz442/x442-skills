@@ -74,8 +74,9 @@ A sketch of the user layer:
   the user layer, because `/plugin` owns the user `enabledPlugins`.
 - **`memory`** names a tool for each capability, or `none`. It is valid only in the user layer.
 - **`places`** is valid only in the user layer. Each entry acts as a repo layer for every path it
-  lists. A path is the exact folder where a person starts Claude Code. Use a place, not a
-  committed repo layer, when the layer would name a suite that the repo must not name.
+  lists. A path is the exact folder where a person starts Claude Code. A git worktree of a place
+  repo is another folder, so list its path too. Use a place, not a committed repo layer, when the
+  layer would name a suite that the repo must not name.
 
 ## How a value is resolved
 
@@ -145,7 +146,9 @@ bash "$SKILL/scripts/verify-skill-routing.sh"
 
 - **`import`** copies today's user `skillOverrides` into the user layer. It drops every key that
   names a plugin skill, and lists each one. With `--repo`, it copies that repo's local entries into
-  the repo's own layer, or into a place entry with `--place`.
+  the repo's own layer, or into a place entry with `--place`. That includes each `enabledPlugins`
+  entry set to `false`. A `true` entry is listed and dropped, because a layer can only turn a
+  plugin off. When there is nothing to copy, it writes no file.
 - **`sync`** writes the user target, every place, and the current repo when a layer applies to it.
   A second run prints `no change`.
 - **`verify-skill-routing.sh`** is read-only. It fails when a rendered value no longer matches the

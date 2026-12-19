@@ -5,6 +5,8 @@ The owned parts are one key in a JSON settings file, the marked memory block in 
 and the fingerprint record of the last render. Every other byte stays as it is.
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -40,7 +42,8 @@ def _write(path: Path, text: str) -> None:
         raise
 
 
-def _load(settings: Path) -> dict:
+def load_json(settings: Path) -> dict:
+    """The JSON object in `settings`, or {} when there is no file. Errors name the file."""
     if not settings.is_file():
         return {}
     try:
@@ -53,12 +56,22 @@ def _load(settings: Path) -> dict:
 
 
 def read_key(settings: Path, key: str) -> dict:
-    value = _load(settings).get(key, {})
+    value = load_json(settings).get(key, {})
     return value if isinstance(value, dict) else {}
 
 
+def _indent(settings: Path) -> str:
+    """The indent of the first indented line, so a rewrite keeps the file's own style."""
+    if settings.is_file():
+        for line in settings.read_text().splitlines()[1:]:
+            body = line.lstrip(" \t")
+            if body:
+                return line[: len(line) - len(body)] or "  "
+    return "  "
+
+
 def write_key(settings: Path, key: str, value: dict, dry_run: bool) -> bool:
-    data = _load(settings)
+    data = load_json(settings)
     if data.get(key, {}) == value:
         return False
     if value:
@@ -66,7 +79,8 @@ def write_key(settings: Path, key: str, value: dict, dry_run: bool) -> bool:
     else:
         data.pop(key, None)
     if not dry_run:
-        _write(settings, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        text = json.dumps(data, indent=_indent(settings), ensure_ascii=False)
+        _write(settings, text + "\n")
     return True
 
 
@@ -177,8 +191,7 @@ def fingerprint(value: object) -> str:
 
 
 def load_record(home: Path) -> dict[str, str]:
-    path = home / RECORD
-    return json.loads(path.read_text()) if path.is_file() else {}
+    return load_json(home / RECORD)
 
 
 def save_record(home: Path, record: dict[str, str]) -> None:

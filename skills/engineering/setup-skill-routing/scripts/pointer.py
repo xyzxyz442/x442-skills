@@ -4,6 +4,8 @@
 Pure apart from reading each member's SKILL.md. See SKILL.md, section "Packs".
 """
 
+from __future__ import annotations
+
 import json
 import re
 from pathlib import Path
