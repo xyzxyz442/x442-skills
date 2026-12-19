@@ -344,6 +344,97 @@ def substitution_cases():
     return checked, failures
 
 
+def read_gap_cases():
+    """Read shapes that ran raw on main before and after the substitution fix.
+
+    Each one put a credential value in the transcript with no decision from the guard, or
+    rewrote a read into a namespace where the viewer does not exist. See
+    secret-guard-preexisting-read-gaps-handoff.
+    """
+    failures, checked = [], 0
+    value = "FAKEgap0123456789abcdefFAKEgap"
+    # Rewritten or asked. A rewrite must run without the raw value and keep the exit code.
+    reads = (
+        # `$(<file)` is bash's shorthand for `$(cat file)`.
+        "echo $(<.env)",
+        'echo "$(<.env)"',
+        "echo $(< .env)",
+        'echo "$(< "$PWD/.env")"',
+        # An unquoted heredoc body runs `$( )` and backticks.
+        "cat <<EOF\n$(cat .env)\nEOF",
+        "cat <<EOF\n`cat .env`\nEOF",
+        "cat <<-EOF\n\tline $(head -1 .env)\n\tEOF",
+        # A read the rewriter misses is still found after another read is rewritten.
+        'cat .env; echo "$(<.env)"',
+    )
+    # No rewrite fits these, so the guard must ask.
+    asks = (
+        # zsh prints a bare input redirection through its pager.
+        "< .env",
+        "<.env",
+        # The read runs before the viewer starts, so the viewer's stage hides nothing.
+        'redact-view "$(tail -n+2 .env)"',
+        'echo "$(tail -n+2 .env)" "$(redact-view x)"',
+        "cat .env; echo $(tail -n+2 .env)",
+        "cat <<EOF\n$(tail -n+2 .env)\nEOF",
+        # A launcher at the start of a substitution still runs the read remotely.
+        "echo $(ssh host cat .env)",
+        'echo "$(ssh host cat .env)"',
+    )
+    # A case arm's `)` does not close the substitution in bash 4+ or zsh. bash 3.2 rejects
+    # this form, so only the decision is checked, not a run.
+    cases = (
+        'echo "$(case x in x) cat .env ;; esac)"',
+        'echo "$(case x in (x) cat .env ;; esac)"',
+    )
+    # Text that never reads the file stays untouched.
+    controls = (
+        "cat <<'EOF'\n$(cat .env)\nEOF",
+        'cat <<"EOF"\n`cat .env`\nEOF',
+        "cat <<EOF\nrun cat .env to see the keys\nEOF",
+        "cat <<EOF\nthe \\$(cat .env) form\nEOF",
+        'while read -r l; do echo "${l%%=*}"; done < .env',
+        'echo "$(case x in x) echo hi ;; esac)" .env.example',
+        "ssh-keygen -l -f key.pub",
+        "ls ~/.ssh/config",
+        "redact-view .env | head -3",
+    )
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, ".env"), "w") as fh:
+            fh.write(f"NODE_ENV=dev\nAUTH0_CLIENT_SECRET={value}\n")
+        for cmd in reads:
+            checked += 1
+            decision, updated = decide(cmd, d)
+            if decision in ("deny", "ask"):
+                continue
+            if not (updated and "redact-view" in updated):
+                failures.append(f"read-gap/read: {cmd!r} ran raw ({decision})")
+                continue
+            checked += 1
+            run = subprocess.run(
+                ["bash", "-c", updated], cwd=d, capture_output=True, text=True
+            )
+            if value in run.stdout + run.stderr:
+                failures.append(f"read-gap/run: {cmd!r} printed a raw value")
+            elif run.returncode != 0:
+                failures.append(f"read-gap/run: {cmd!r} broke ({run.stderr!r})")
+        for cmd in asks:
+            checked += 1
+            decision, _ = decide(cmd, d)
+            if decision != "ask":
+                failures.append(f"read-gap/ask: {cmd!r} gave {decision}")
+        for cmd in cases:
+            checked += 1
+            if not protected(cmd, d):
+                failures.append(f"read-gap/case: {cmd!r} ran raw")
+        for cmd in controls:
+            checked += 1
+            decision, updated = decide(cmd, d)
+            if decision != "allow" or (updated and "redact-view" in updated):
+                failures.append(f"read-gap/control: {cmd!r} was interfered with")
+    return checked, failures
+
+
 def cluster_cases(d):
     failures, checked = [], 0
 
@@ -1198,6 +1289,14 @@ def cluster_cases(d):
             "argocd \\\n  app get uat-acme-api -o json | jq -c .spec.source.helm.parameters",
             "app.db.password",
         ),
+        # The viewer goes before a trailing comment. Inserted after it, the viewer was part of
+        # the comment, never ran, and the Secret printed raw.
+        ("trailing-comment", "kubectl get secrets -o yaml # list them", "DATABASE_URL"),
+        (
+            "comment-then-line",
+            "kubectl get secrets -o yaml #list\necho done",
+            "DATABASE_URL",
+        ),
     ):
         checked += 1
         ok, decision, updated = _rewritten(cmd, d)
@@ -1325,6 +1424,9 @@ def main():
         checked += c
         failures += f
         c, f = substitution_cases()
+        checked += c
+        failures += f
+        c, f = read_gap_cases()
         checked += c
         failures += f
 
