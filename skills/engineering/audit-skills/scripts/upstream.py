@@ -3,8 +3,9 @@
 Two kinds of entry. An adapted entry comes from the committed ledger (`.agents/upstream.json`):
 x442 restated upstream text in its own files. An installed entry comes from the `npx skills` lock
 (`~/.agents/.skill-lock.json`). Each is checked the same way: the git tree SHA of the upstream
-folder as recorded, against the tree SHA at upstream HEAD. The lock's `skillFolderHash` is that
-tree SHA at install. GitHub is reached only through `gh api`. No LLM runs.
+folder as recorded, against the tree SHA at the latest release. The lock's `skillFolderHash` is
+that tree SHA at install. A local clone answers when one exists. GitHub is reached only through
+`gh api`. No LLM runs.
 """
 
 from __future__ import annotations
@@ -21,9 +22,12 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sources  # noqa: E402
+
 LEDGER_KEYS = ("id", "repo", "path", "commit", "licence", "checked", "files")
 PAGE = 100
-STATES = ("current", "changed", "unreachable")
+STATES = ("current", "changed", "ahead", "gone", "unreachable")
 
 
 def load_ledger(path: Path) -> list[dict]:
@@ -125,23 +129,30 @@ class _Unreachable(Exception):
 def _ref(repo: str, ref: str, path: str) -> str:
     return "repos/%s/git/trees/%s" % (
         repo,
-        ref + (":" + quote(path, safe="/") if path else ""),
+        quote(ref, safe="/") + (":" + quote(path, safe="/") if path else ""),
     )
 
 
-def _why_404(cache: _Cache, repo: str, ref: str, path: str) -> str:
+class _Missing(_Unreachable):
+    """The repo answers, but the path or the commit inside it does not exist."""
+
+
+def _why_404(cache: _Cache, repo: str, ref: str, path: str) -> _Unreachable:
     """Name what a 404 on a tree lookup means: the repo, or the path or commit inside it."""
     try:
         cache.get("repos/%s" % repo)
     except _Unreachable as x:
         if "HTTP 404" in str(x):
-            return "HTTP 404: repo %s not found, or no access to it" % repo
-        return "HTTP 404 on %s; the repo check failed too: %s" % (path or ref, x)
+            return _Unreachable(
+                "HTTP 404: repo %s not found, or no access to it" % repo
+            )
+        return _Unreachable(
+            "HTTP 404 on %s; the repo check failed too: %s" % (path or ref, x)
+        )
     at = ref[:7] if re.fullmatch(r"[0-9a-f]{40}", ref) else ref
-    return "HTTP 404: repo %s exists, but %s is missing at %s" % (
-        repo,
-        path or "the root folder",
-        at,
+    return _Missing(
+        "HTTP 404: repo %s exists, but %s is missing at %s"
+        % (repo, path or "the root folder", at)
     )
 
 
@@ -150,12 +161,18 @@ def _tree_sha(cache: _Cache, repo: str, ref: str, path: str) -> str:
         return cache.get(_ref(repo, ref, path))["sha"]
     except _Unreachable as x:
         if "HTTP 404" in str(x):
-            raise _Unreachable(_why_404(cache, repo, ref, path))
+            raise _why_404(cache, repo, ref, path)
         raise
 
 
 def _commits(
-    e: dict, acc: dict | None, sha: str | None, cache: _Cache, repo: str, path: str
+    e: dict,
+    acc: dict | None,
+    sha: str | None,
+    cache: _Cache,
+    repo: str,
+    path: str,
+    ref: str = "HEAD",
 ) -> list[dict]:
     """Commits to the folder since the recorded point. `since` comes from the accept when there is one."""
     if acc and acc.get("since"):
@@ -169,8 +186,10 @@ def _commits(
     if not since:
         raise _Unreachable("no date to list commits from")
     query = (
-        "path=%s&" % quote(path, safe="/") if path else ""
-    ) + "since=%s&per_page=%d" % (quote(since, safe=":"), PAGE)
+        ("path=%s&" % quote(path, safe="/") if path else "")
+        + ("sha=%s&" % quote(ref, safe="") if ref != "HEAD" else "")
+        + "since=%s&per_page=%d" % (quote(since, safe=":"), PAGE)
+    )
     return [
         {
             "sha": c["sha"],
@@ -182,8 +201,56 @@ def _commits(
     ]
 
 
-def _one(e: dict, accepted: dict, cache: _Cache) -> dict:
-    r = dict(
+AGENTS = "-a claude-code -a github-copilot -a antigravity -a gemini-cli"
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
+# A name and each repo part start with a letter or digit: a leading `-` would read as an option of
+# `pnpm dlx skills`, and `.` or `..` is a path. Both rules also keep out every other character.
+SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+SAFE_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
+UNSAFE_NOTE = "(no command — unsafe name)"
+NO_RELEASE_NOTE = "(no command — release commit not found)"
+
+
+def unsafe(repo: object, name: object) -> bool:
+    """True when a repo or a skill name holds a character that a printed command must not carry."""
+    return not (
+        isinstance(repo, str)
+        and isinstance(name, str)
+        and SAFE_REPO.fullmatch(repo)
+        and SAFE_NAME.fullmatch(name)
+    )
+
+
+def install_command(item: dict, release_sha: str | None) -> str | None:
+    """The pinned `skills add` line for a skill, or None when no safe line exists.
+
+    An agent or a command never gets one, nor an `ahead` entry, nor a `release_sha` that is not
+    40 lower-case hex characters, nor a name or repo that fails SAFE_NAME or SAFE_REPO: those
+    texts come from a third-party repo, and the line is one a person pastes into a shell.
+    """
+    if item.get("kind") != "skill" or item.get("state") == "ahead":
+        return None
+    if unsafe(item.get("repo"), item.get("name")):
+        return None
+    if not isinstance(release_sha, str) or not FULL_SHA.fullmatch(release_sha):
+        return None
+    return "pnpm dlx skills add %s@%s --skill %s -g -y --no-telemetry %s" % (
+        item["repo"],
+        release_sha,
+        item["name"],
+        AGENTS,
+    )
+
+
+def remove_command(name: str) -> str | None:
+    """The `skills remove` line, or None when `name` fails SAFE_NAME."""
+    if not isinstance(name, str) or not SAFE_NAME.fullmatch(name):
+        return None
+    return "pnpm dlx skills remove %s -g --no-telemetry" % name
+
+
+def _blank(e: dict) -> dict:
+    return dict(
         e,
         state="unreachable",
         head_tree=None,
@@ -191,30 +258,97 @@ def _one(e: dict, accepted: dict, cache: _Cache) -> dict:
         more=False,
         url=None,
         reason=None,
+        release=None,
     )
-    repo, path, sha = e["repo"], e["path"], e.get("commit")
+
+
+def _precheck(e: dict) -> str | None:
+    """Why an entry cannot be checked at all, or None."""
     if e["kind"] == "installed":
         if e.get("type") != "github":
-            r["reason"] = "not a github source"
-            return r
+            return "not a github source"
         if not e.get("tree"):
-            r["reason"] = "lock records no folder hash"
-            return r
+            return "lock records no folder hash"
+    return None
+
+
+def _recorded(e: dict, accepted: dict) -> tuple:
+    """(recorded tree, accept) of an installed entry. An accept counts while the lock is unchanged."""
+    acc = accepted.get(e["id"])
+    if acc and acc.get("lock_tree") == e["tree"]:
+        return acc["tree"], acc
+    return e["tree"], None
+
+
+def _url(repo: str, sha: str | None, ref: str, path: str) -> str:
+    return (
+        "https://github.com/%s/compare/%s...%s" % (repo, sha, quote(ref, safe="/"))
+        if sha
+        else "https://github.com/%s/commits/%s/%s" % (repo, quote(ref, safe="/"), path)
+    )
+
+
+def _release_gh(cache: _Cache, repo: str) -> dict:
+    """The newest release that is neither a draft nor a prerelease. None found is `untagged`."""
+    try:
+        for rel in cache.get("repos/%s/releases?per_page=30" % repo):
+            if rel.get("draft") or rel.get("prerelease") or not rel.get("tag_name"):
+                continue
+            return {
+                "kind": "tag",
+                "name": rel["tag_name"],
+                "sha": _tag_sha(cache, repo, rel["tag_name"]),
+            }
+    except (_Unreachable, ValueError, TypeError, AttributeError):
+        pass
+    return {"kind": "untagged", "name": "untagged", "sha": None}
+
+
+def _tag_sha(cache: _Cache, repo: str, tag: str) -> str | None:
+    """The full commit SHA a release tag points at, or None when gh cannot say."""
+    try:
+        sha = cache.get("repos/%s/commits/%s" % (repo, quote(tag, safe="/")))["sha"]
+    except (_Unreachable, ValueError, KeyError, TypeError):
+        return None
+    return sha if isinstance(sha, str) and FULL_SHA.fullmatch(sha) else None
+
+
+def _ahead_gh(cache: _Cache, repo: str, ref: str, sha: str) -> bool:
+    """True when `sha` is ahead of the release. A failed or odd answer means not ahead."""
+    try:
+        status = cache.get(
+            "repos/%s/compare/%s...%s" % (repo, quote(ref, safe="/"), sha)
+        )["status"]
+    except (_Unreachable, ValueError, KeyError, TypeError):
+        return False
+    return status == "ahead"
+
+
+def _one_gh(e: dict, accepted: dict, cache: _Cache) -> dict:
+    r = _blank(e)
+    repo, path, sha = e["repo"], e["path"], e.get("commit")
+    rel = r["release"] = _release_gh(cache, repo)
+    ref = rel["name"] if rel["kind"] == "tag" else "HEAD"
     acc = None
     try:
         if e["kind"] == "adapted":
             recorded = _tree_sha(cache, repo, sha, path)
         else:
-            recorded = e["tree"]
-            acc = accepted.get(e["id"])
-            if acc and acc.get("lock_tree") == e["tree"]:
-                recorded = acc["tree"]
-            else:
-                acc = None
-        head = _tree_sha(cache, repo, "HEAD", path)
+            recorded, acc = _recorded(e, accepted)
+        try:
+            head = _tree_sha(cache, repo, ref, path)
+        except _Missing as x:
+            if e["kind"] == "adapted" and path:
+                r["state"] = "gone"
+                r["reason"] = str(x)
+                return r
+            raise
         r["head_tree"] = head
         if head == recorded:
             r["state"] = "current"
+            return r
+        if e["kind"] == "installed" and sha and _ahead_gh(cache, repo, ref, sha):
+            r["state"] = "ahead"
             return r
     except _Unreachable as x:
         r["reason"] = str(x)
@@ -223,14 +357,10 @@ def _one(e: dict, accepted: dict, cache: _Cache) -> dict:
         r["reason"] = "unexpected answer from gh: %s" % x
         return r
     r["state"] = "changed"
-    r["url"] = (
-        "https://github.com/%s/compare/%s...HEAD" % (repo, sha)
-        if sha
-        else "https://github.com/%s/commits/HEAD/%s" % (repo, path)
-    )
+    r["url"] = _url(repo, sha, ref, path)
     # The trees already differ, so the entry is changed even when the commit list fails.
     try:
-        r["commits"] = _commits(e, acc, sha, cache, repo, path)
+        r["commits"] = _commits(e, acc, sha, cache, repo, path, ref)
     except _Unreachable as x:
         r["reason"] = "commit list not available: %s" % x
     except (ValueError, KeyError, TypeError) as x:
@@ -240,10 +370,145 @@ def _one(e: dict, accepted: dict, cache: _Cache) -> dict:
     return r
 
 
-def check(entries: list[dict], accepted: dict, gh=run_gh, jobs: int = 8) -> list[dict]:
+def _has_commit(clone: Path, sha: str) -> bool:
+    try:
+        sources.git(clone, "cat-file", "-e", "%s^{commit}" % sha)
+        return True
+    except sources.GitError:
+        return False
+
+
+def _is_ancestor(clone: Path, older: str, newer: str) -> bool:
+    try:
+        sources.git(clone, "merge-base", "--is-ancestor", older, newer)
+        return True
+    except sources.GitError:
+        return False
+
+
+def _log(clone: Path, rev: str, path: str, since: str | None) -> list[dict]:
+    """At most PAGE commits of `rev` that touch `path`, newest first."""
+    args = ["log", "--max-count=%d" % PAGE, "--format=%H%x1f%cI%x1f%s"]
+    if since:
+        args.append("--since=%s" % since)
+    args.append(rev)
+    if path:
+        args += ["--", ":(literal)%s" % path]
+    out = []
+    for line in sources.git(clone, *args).splitlines():
+        sha, when, subject = (line.split("\x1f", 2) + ["", ""])[:3]
+        out.append({"sha": sha, "date": when, "subject": subject})
+    return out
+
+
+def _one_clone(e: dict, accepted: dict, clone: dict) -> dict | None:
+    """Check one entry against a local clone. None means the clone cannot answer: ask gh."""
+    r = _blank(e)
+    path, sha = e["path"], e.get("commit")
+    where, rel = clone["path"], clone["release"]
+    rsha = rel["sha"]
+    r["release"] = {"kind": rel["kind"], "name": rel["name"], "sha": rsha}
+    ref = rel["name"] if rel["kind"] == "tag" else rsha
+    acc = None
+    try:
+        if not _has_commit(where, rsha):
+            r["reason"] = "release commit %s is not in the clone" % rsha[:7]
+            return r
+        if e["kind"] == "adapted":
+            if not _has_commit(where, sha):
+                return None
+            try:
+                recorded = sources.git(where, "rev-parse", "%s:%s" % (sha, path))
+            except sources.GitError:
+                r["reason"] = "%s is missing at %s" % (
+                    path or "the root folder",
+                    sha[:7],
+                )
+                return r
+        else:
+            recorded, acc = _recorded(e, accepted)
+        try:
+            head = sources.git(where, "rev-parse", "%s:%s" % (rsha, path))
+        except sources.GitError:
+            at = rel["name"] if rel["kind"] == "tag" else rsha[:7]
+            r["reason"] = "%s is missing at %s" % (path or "the root folder", at)
+            if e["kind"] == "adapted" and path:
+                r["state"] = "gone"
+            return r
+        r["head_tree"] = head
+        if head == recorded:
+            r["state"] = "current"
+            return r
+        if e["kind"] == "installed" and sha:
+            if not _has_commit(where, sha):
+                return None
+            if sha != rsha and _is_ancestor(where, rsha, sha):
+                r["state"] = "ahead"
+                return r
+        r["state"] = "changed"
+        r["url"] = _url(e["repo"], sha, ref, path)
+        # The trees already differ, so the entry is changed even when the commit list fails.
+        try:
+            if acc and acc.get("since"):
+                r["commits"] = _log(where, rsha, path, acc["since"])
+            elif sha:
+                r["commits"] = _log(where, "%s..%s" % (sha, rsha), path, None)
+            elif e.get("since"):
+                r["commits"] = _log(where, rsha, path, e["since"])
+            else:
+                r["reason"] = "commit list not available: no date to list commits from"
+        except sources.GitError as x:
+            r["reason"] = "commit list not available: %s" % x
+        r["more"] = len(r["commits"]) >= PAGE
+        return r
+    except sources.GitError as x:
+        r["state"] = "unreachable"
+        r["reason"] = str(x)
+        return r
+
+
+def _one(e: dict, accepted: dict, cache: _Cache, clones: dict) -> dict:
+    if e["kind"] == "adapted" and e.get("upstream") == "gone":
+        return dict(_blank(e), state="gone", reason="marked gone in the ledger")
+    why = _precheck(e)
+    if why:
+        return dict(_blank(e), reason=why)
+    clone = clones.get(str(e["repo"]).lower())
+    if clone:
+        r = _one_clone(e, accepted, clone)
+        if r is not None:
+            return r
+    return _one_gh(e, accepted, cache)
+
+
+def check(
+    entries: list[dict],
+    accepted: dict,
+    gh=run_gh,
+    jobs: int = 8,
+    clones: dict | None = None,
+) -> list[dict]:
+    """Check each entry against the latest release of its upstream repo.
+
+    `clones` maps a lower-case `owner/repo` to {"path": Path, "release": dict}. An entry whose
+    repo has a clone is read from it. gh answers for the rest, and for an entry whose recorded
+    commit the clone lacks.
+    """
     cache = _Cache(gh)
+    clones = clones or {}
     with ThreadPoolExecutor(max(1, jobs)) as pool:
-        return list(pool.map(lambda e: _one(e, accepted, cache), entries))
+        return list(pool.map(lambda e: _one(e, accepted, cache, clones), entries))
+
+
+def accept_gone(ledger: Path, id: str, today: date) -> None:
+    """Mark one ledger entry as gone upstream. The next check reports it `gone` with no lookup."""
+    data = json.loads(ledger.read_text(encoding="utf-8"))
+    hits = [e for e in data["entries"] if e.get("id") == id]
+    if not hits:
+        raise ValueError("%s has no entry %s" % (ledger, id))
+    hits[0]["upstream"] = "gone"
+    hits[0]["checked"] = today.isoformat()
+    write_atomic(ledger, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 _SOURCE = re.compile(r"^Source:.*?\b([0-9a-f]{40})\b")
@@ -369,46 +634,172 @@ def _counts(entries: list[dict]) -> str:
     return "%d (%s)" % (len(entries), parts) if parts else "0"
 
 
+_CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
+
+
+def _text(s: object) -> str:
+    """Third-party text made safe for one line of the Markdown report.
+
+    Control characters and DEL go, so a terminal escape cannot ride along. All whitespace, a
+    newline included, folds to one space, so the text cannot start a list line. A backtick
+    becomes `'`, so the text cannot open or close a code span. The JSON report keeps the raw text.
+    """
+    return " ".join(_CONTROL.sub("", str(s)).replace("`", "'").split())
+
+
 def _entry_md(e: dict, head: str) -> list[str]:
     line = "%s — %s" % (head, e["state"])
     if e.get("reason"):
-        line += " (%s)" % e["reason"]
+        line += " (%s)" % _text(e["reason"])
     out = [line]
     if e["state"] == "changed":
         if e.get("url"):
-            out.append("  - %s" % e["url"])
+            out.append("  - %s" % _text(e["url"]))
+        if e["kind"] == "installed":
+            rel = e.get("release") or {}
+            skill = {"kind": "skill", "name": e["id"], "repo": e["repo"]}
+            cmd = install_command(skill, rel.get("sha"))
+            if cmd:
+                out.append("  - `%s` (release: %s)" % (cmd, _text(rel.get("kind"))))
+            elif unsafe(e["repo"], e["id"]):
+                out.append("  - %s" % UNSAFE_NOTE)
+            else:
+                out.append("  - %s" % NO_RELEASE_NOTE)
         for c in e["commits"]:
-            out.append("  - `%s` %s %s" % (c["sha"][:7], c["date"][:10], c["subject"]))
+            out.append(
+                "  - `%s` %s %s"
+                % (_text(c["sha"][:7]), _text(c["date"][:10]), _text(c["subject"]))
+            )
         if e.get("more"):
             out.append("  - 100+ commits; the list stops at 100")
     return out
+
+
+def _item_md(item: dict, note: str | None = None) -> list[str]:
+    labels = ", ".join(item.get("labels") or []) or "none"
+    out = [
+        "- `%s` — %s — %s — %s"
+        % (
+            _text(item["id"]),
+            _text(item["kind"]),
+            _text(labels),
+            _text(item.get("description") or ""),
+        )
+    ]
+    if item.get("command"):
+        kind = item.get("release_kind")
+        out.append(
+            "  `%s`%s" % (item["command"], " (release: %s)" % kind if kind else "")
+        )
+    elif item.get("note"):
+        out.append("  %s" % item["note"])
+    if item.get("state") == "ahead":
+        out.append("  ahead of release")
+    if note:
+        out.append("  %s" % note)
+    return out
+
+
+def _source_md(c: dict) -> str:
+    name = _text(c["repo"] or str(c["path"]))
+    rel, pull = c.get("release"), c["pull"]
+    if rel is None:
+        return "- `%s` — skipped — %s" % (name, _text(pull["skipped"]))
+    state = (
+        "pulled"
+        if pull["skipped"] is None
+        else "not pulled — %s" % _text(pull["skipped"])
+    )
+    return "- `%s` — %s %s — `%s` — %s — unreleased: %d commits" % (
+        name,
+        _text(rel["kind"]),
+        _text(rel["name"]),
+        _text(rel["sha"][:7]),
+        state,
+        c["unreleased"],
+    )
+
+
+def _sources_md(report: dict) -> list[str]:
+    """The sections of the sources run, from `## Sources` to `## Plugin migration`."""
+    clones = report["clones"]
+    items = {i["id"]: i for i in report.get("items") or []}
+    groups = report.get("groups") or {}
+    lines = ["## Sources", ""] + [_source_md(c) for c in clones]
+    for title, key in (("New", "new"), ("Changed", "changed")):
+        lines += ["", "## %s" % title, ""]
+        for i in groups.get(key) or []:
+            lines += _item_md(items[i])
+        if not groups.get(key):
+            lines.append("None.")
+    lines += ["", "## Moved", ""]
+    for m in groups.get("moved") or []:
+        lines += _item_md(items[m["id"]], "Moved from `%s`." % _text(m["from"]))
+    if not groups.get("moved"):
+        lines.append("None.")
+    lines += ["", "## Removed", ""]
+    for r in report.get("removed_items") or []:
+        lines += _item_md(dict(r, description="no longer in the release"))
+    if not report.get("removed_items"):
+        lines.append("None.")
+    lines += ["", "## Other files changed", ""]
+    other = [c for c in clones if c.get("other")]
+    for c in other:
+        lines.append(
+            "- `%s` — %s"
+            % (
+                _text(c["repo"] or c["path"]),
+                ", ".join("`%s`" % _text(p) for p in c["other"]),
+            )
+        )
+    if not other:
+        lines.append("None.")
+    lines += ["", "## Plugin migration", ""]
+    n = len(lines)
+    for c in clones:
+        for x in c.get("plugins") or []:
+            lines.append(
+                "- `%s` — plugin root `%s` — a move to `pnpm dlx skills` drops: %s"
+                % (
+                    _text(c["repo"] or c["path"]),
+                    _text(x["root"] or "."),
+                    ", ".join("`%s`" % _text(d) for d in x["drops"]),
+                )
+            )
+    if len(lines) == n:
+        lines.append("None.")
+    return lines + [""]
 
 
 def render_md(report: dict) -> str:
     adapted = [e for e in report["entries"] if e["kind"] == "adapted"]
     installed = [e for e in report["entries"] if e["kind"] == "installed"]
     lines = [
-        "# Upstream watch — %s" % report["created"][:10],
+        "# Upstream watch — %s" % (report.get("date") or report["created"][:10]),
         "",
-        "Ledger: %s" % (report["ledger"] or "none"),
-        "Lock: %s" % (report["lock"] or "none"),
+        "Ledger: %s" % _text(report["ledger"] or "none"),
+        "Lock: %s" % _text(report["lock"] or "none"),
         "",
         "Adapted: %s. Installed: %s." % (_counts(adapted), _counts(installed)),
         "Skipped: %d installed entries from owners in skip.json."
         % report.get("skipped", 0),
         "",
-        "## Adapted",
-        "",
     ]
+    if report.get("clones"):
+        lines += _sources_md(report)
+    lines += ["## Adapted", ""]
     for e in adapted:
-        lines += _entry_md(e, "- **%s** `%s/%s`" % (e["id"], e["repo"], e["path"]))
+        lines += _entry_md(
+            e,
+            "- **%s** `%s/%s`" % (_text(e["id"]), _text(e["repo"]), _text(e["path"])),
+        )
     if not adapted:
         lines.append("None.")
     lines += ["", "## Installed", ""]
     for repo in sorted({str(e["repo"]) for e in installed}):
-        lines += ["### %s" % repo, ""]
+        lines += ["### %s" % _text(repo), ""]
         for e in (x for x in installed if str(x["repo"]) == repo):
-            lines += _entry_md(e, "- **%s**" % e["id"])
+            lines += _entry_md(e, "- **%s**" % _text(e["id"]))
         lines.append("")
     src = report.get("sources")
     if src is not None:
@@ -417,7 +808,9 @@ def render_md(report: dict) -> str:
             ("unlisted", "Not in the ledger"),
             ("stale", "Commit differs from the ledger"),
         ):
-            lines.append("%s: %s" % (title, ", ".join(src[key]) or "none"))
+            lines.append(
+                "%s: %s" % (title, ", ".join(_text(p) for p in src[key]) or "none")
+            )
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -437,6 +830,15 @@ def summary(report: dict, path: Path) -> str:
         )
     if len(changed) > 20:
         lines.append("  ... %d more" % (len(changed) - 20))
+    clones = report.get("clones") or []
+    if clones:
+        read = sum(1 for c in clones if c.get("release"))
+        lines.append("Sources: %d read, %d skipped" % (read, len(clones) - read))
+        g = report.get("groups") or {}
+        lines.append(
+            "Items: %d new, %d changed, %d moved, %d removed"
+            % tuple(len(g.get(k) or []) for k in ("new", "changed", "moved", "removed"))
+        )
     if report.get("skipped"):
         n = report["skipped"]
         lines.append(

@@ -14,6 +14,8 @@ versions to OSV.dev), `git clone` when `gate` gets a URL, and `gh api` in `upstr
     audit-skills.py check
     audit-skills.py upstream [check] [--ledger FILE] [--lock FILE] [--jobs N]
     audit-skills.py upstream accept ID [--commit SHA]
+    audit-skills.py upstream decide ID WORD --reason TEXT [--handoff ID]
+    audit-skills.py upstream seed FILE
     audit-skills.py upstream install-reminder [--remove] [--yes] [--settings FILE]
 
 Every command takes --audit-dir DIR (default ~/.agents/audit). Exit codes: 0 ok; 1 check failed
@@ -40,6 +42,8 @@ import gate as gate_mod  # noqa: E402
 import inventory  # noqa: E402
 import quality  # noqa: E402
 import security  # noqa: E402
+import seen  # noqa: E402
+import sources  # noqa: E402
 import store  # noqa: E402
 import upstream  # noqa: E402
 import use  # noqa: E402
@@ -226,6 +230,18 @@ def cmd_accept(a, root: Path) -> int:
     return 0
 
 
+def _check_seen(root: Path, check) -> None:
+    """The `seen.decisions` check: ok, FAIL with the load error, or a skip line."""
+    if not (upstream.folder(root) / "seen.json").is_file():
+        print("[skip] seen.decisions — no seen.json under %s" % upstream.folder(root))
+        return
+    try:
+        n = len(seen.load(root)["items"])
+        check(True, "seen.decisions", "%d decisions, each valid" % n)
+    except ValueError as e:
+        check(False, "seen.decisions", str(e))
+
+
 def cmd_check(a, root: Path) -> int:
     results: list[tuple[str, str, str]] = []
 
@@ -235,8 +251,15 @@ def cmd_check(a, root: Path) -> int:
     snaps = store.list_snapshots(root)
     if not snaps:
         print("[skip] snapshot.none — no snapshot under %s" % root)
-        print("Summary: 0 passed, 0 warnings, 0 failed")
-        return 0
+        _check_seen(root, check)
+        for level, cid, msg in results:
+            print("[%s] %s — %s" % (level, cid, msg))
+        failed = len(results) - sum(1 for r in results if r[0] == "ok")
+        print(
+            "Summary: %d passed, 0 warnings, %d failed"
+            % (len(results) - failed, failed)
+        )
+        return 1 if failed else 0
     try:
         snap = store.read(snaps[-1])
     except ValueError as e:
@@ -291,6 +314,7 @@ def cmd_check(a, root: Path) -> int:
         check(False, "accepted.json", "unreadable: %s" % e)
 
     print("Snapshot: %s" % snaps[-1])
+    _check_seen(root, check)
     for level, cid, msg in results:
         print("[%s] %s — %s" % (level, cid, msg))
     failed = sum(1 for r in results if r[0] == "FAIL")
@@ -310,10 +334,19 @@ def _git_root(cwd: Path) -> Path | None:
 def cmd_upstream(a, root: Path) -> int:
     if a.action == "accept":
         return _upstream_accept(a, root)
+    if a.action == "decide":
+        return _upstream_decide(a, root)
+    if a.action == "seed":
+        return _upstream_seed(a, root)
     if a.action == "install-reminder":
         return _upstream_reminder(a)
     if a.action != "check":
         return _err("unknown upstream action: %s" % a.action)
+    try:
+        data = seen.load(root)
+        srcs = sources.load_sources(root)
+    except (OSError, ValueError) as e:
+        return _err(str(e))
     ledger = Path(a.ledger) if a.ledger else None
     if ledger is None:
         top = _git_root(Path.cwd())
@@ -322,7 +355,7 @@ def cmd_upstream(a, root: Path) -> int:
     lock = Path(a.lock) if a.lock else _home() / ".agents" / ".skill-lock.json"
     if not lock.is_file():
         lock = None
-    if ledger is None and lock is None:
+    if ledger is None and lock is None and not srcs:
         return _err("no ledger and no lock: pass --ledger FILE or --lock FILE")
     try:
         adapted = upstream.load_ledger(ledger) if ledger else []
@@ -333,29 +366,197 @@ def cmd_upstream(a, root: Path) -> int:
         accepted_trees = upstream.load_accepted(root)
     except (OSError, ValueError) as e:
         return _err(str(e))
+    today = date.today()
+    clones, items = [], []
+    for src in srcs:
+        clone, found = _read_source(src, data)
+        clones.append(clone)
+        items += found
+    live = {
+        c["repo"].lower(): {"path": Path(c["path"]), "release": c["release"]}
+        for c in clones
+        if c["release"]
+    }
+    checked = upstream.check(entries, accepted_trees, jobs=a.jobs, clones=live)
+    installed = seen.plugins(_home())
+    ahead = {
+        (str(e["repo"]).lower(), e["path"])
+        for e in checked
+        if e["kind"] == "installed" and e["state"] == "ahead"
+    }
+    for it in items:
+        it["labels"] = seen.labels(it, adapted, kept, installed)
+        if (it["repo"].lower(), it["path"]) in ahead:
+            it["state"] = "ahead"
+    groups = seen.classify(items, data, {c["repo"] for c in clones if c["release"]})
+    _add_commands(items, groups, data)
+    removed, keep = _removed(groups, data, adapted, kept, installed)
+    meta = {
+        c["repo"]: {
+            "release": c["release"]["sha"],
+            "name": c["release"]["name"],
+            "kind": c["release"]["kind"],
+            "date": today.isoformat(),
+        }
+        for c in clones
+        if c["release"]
+    }
+    seen.apply_run(data, groups, keep, meta, today)
+    by_id = {i["id"]: i for i in items}
+    for m in groups["moved"]:
+        if m["id"] in data["items"]:
+            data["items"][m["id"]]["release"] = by_id[m["id"]]["release"]
     # The source scan runs in the repo that holds the ledger. A ledger outside a repo skips it.
     repo = _git_root(ledger.resolve().parent) if ledger else None
     report = {
-        "schema": 1,
+        "schema": 2,
         "created": datetime.now(timezone.utc).isoformat(),
+        "date": today.isoformat(),
         "ledger": str(ledger) if ledger else None,
         "lock": str(lock) if lock else None,
-        "entries": upstream.check(entries, accepted_trees, jobs=a.jobs),
+        "entries": checked,
         "skipped": len(locked) - len(kept),
         "sources": (upstream.source_lines(repo, adapted) if ledger and repo else None),
+        "clones": clones,
+        "items": items,
+        "groups": groups,
+        "removed_items": removed,
     }
     # A run that reached nothing is not a completed run: `due` counts only `YYYY-MM-DD.json`, so
     # that run goes to its own file and never overwrites a good report from the same day.
-    name = date.today().isoformat()
-    if report["entries"] and all(
-        e["state"] == "unreachable" for e in report["entries"]
-    ):
+    # A run that read a source did reach something, so it is a normal report.
+    name = today.isoformat()
+    read = any(c["release"] for c in clones)
+    if checked and not read and all(e["state"] == "unreachable" for e in checked):
         name += ".unreachable"
     path = upstream.folder(root) / ("%s.json" % name)
-    upstream.write_atomic(path, json.dumps(report, indent=1) + "\n")
-    upstream.write_atomic(path.with_suffix(".md"), upstream.render_md(report))
+    # The report goes first: seen.json moves on only once the report that shows why is on disk.
+    try:
+        text = upstream.render_md(report)
+        upstream.write_atomic(path.with_suffix(".md"), text)
+        upstream.write_atomic(path, json.dumps(report, indent=1) + "\n")
+        if srcs:
+            seen.save(root, data)
+    except OSError as e:
+        return _err("cannot write the report or seen.json: %s" % e)
     print(upstream.summary(report, path))
     return 0
+
+
+def _readable(skipped: str | None) -> bool:
+    """True when the clone is clean and readable even though the pull did not run to the end."""
+    return (
+        skipped is None
+        or skipped.startswith("fetch failed")
+        or skipped == "no upstream branch"
+    )
+
+
+def _read_source(src: dict, data: dict) -> tuple[dict, list]:
+    """Pull one clone, then resolve its release and discover its items when it can be read.
+
+    Returns (clone record for the report, items). A clone that is not read has no release and no
+    items, so its seen entries stay as they are.
+    """
+    path, scope = src["path"], src["subdir"]
+    pulled = sources.pull(path)
+    clone = {
+        "path": str(path),
+        "repo": pulled["repo"],
+        "scope": scope,
+        "pull": pulled,
+        "release": None,
+        "unreleased": 0,
+        "other": [],
+        "plugins": [],
+    }
+    repo = pulled["repo"]
+    if not repo or not _readable(pulled["skipped"]):
+        return clone, []
+    try:
+        rel = sources.release(path, scope)
+        found = sources.discover(path, scope, rel["sha"], repo)
+        clone["unreleased"] = sources.unreleased(path, scope, rel["sha"])
+        clone["plugins"] = sources.plugin_extras(path, scope, rel["sha"])
+    except sources.GitError as e:
+        pulled["skipped"] = "cannot read the release — %s" % e
+        return clone, []
+    clone["release"] = rel
+    for it in found:
+        it["release"] = rel["sha"]
+        it["release_kind"] = rel["kind"]
+    before = data["sources"].get(repo)
+    earlier = before.get("release") if isinstance(before, dict) else None
+    if earlier and earlier != rel["sha"]:
+        try:
+            clone["other"] = sources.other_changes(
+                path, scope, earlier, rel["sha"], [i["path"] for i in found]
+            )
+        except sources.GitError:
+            pass
+    return clone, found
+
+
+def _add_commands(items: list, groups: dict, data: dict) -> None:
+    """Give each new, changed or moved skill its install command, when one applies.
+
+    A new skill always gets one. A changed or moved skill gets one when it is decided `install`
+    or the skills lock holds it. The command is None for an agent or a command.
+    """
+    decided = {i: e.get("decision") for i, e in data["items"].items()}
+    for m in groups["moved"]:
+        decided[m["id"]] = decided.get(m["from"])
+    listed = (
+        set(groups["new"]) | set(groups["changed"]) | {m["id"] for m in groups["moved"]}
+    )
+    for it in items:
+        wanted = it["id"] in groups["new"] or decided.get(it["id"]) == "install"
+        wanted = wanted or "installed (skills lock)" in it["labels"]
+        listed_here = it["id"] in listed and wanted
+        it["command"] = (
+            upstream.install_command(it, it["release"]) if listed_here else None
+        )
+        if (
+            listed_here
+            and it["kind"] == "skill"
+            and upstream.unsafe(it["repo"], it["name"])
+        ):
+            it["note"] = upstream.UNSAFE_NOTE
+
+
+def _removed(groups, data, adapted, kept, installed) -> tuple[list, set]:
+    """The removed rows of the report, and the removed ids to keep in `seen.json`.
+
+    A removed id is not a discovered item, so its labels come from its seen entry. An entry the
+    user installed or adapted stays; the lock entry gives the remove command.
+    """
+    rows, keep = [], set()
+    for rid in groups["removed"]:
+        e = data["items"][rid]
+        ref = {"repo": str(e.get("repo", "")), "path": e.get("path", "")}
+        labels = seen.labels(ref, adapted, kept, installed)
+        if labels:
+            keep.add(rid)
+        lock = next(
+            (
+                k
+                for k in kept
+                if str(k.get("repo") or "").lower() == ref["repo"].lower()
+                and k.get("path") == ref["path"]
+            ),
+            None,
+        )
+        cmd = upstream.remove_command(lock["id"]) if lock else None
+        rows.append(
+            {
+                "id": rid,
+                "kind": e.get("kind", "skill"),
+                "labels": labels,
+                "command": cmd,
+                "note": upstream.UNSAFE_NOTE if lock and cmd is None else None,
+            }
+        )
+    return rows, keep
 
 
 def _upstream_reminder(a) -> int:
@@ -404,6 +605,15 @@ def _upstream_accept(a, root: Path) -> int:
         return _err("cannot read %s: %s" % (newest, e))
     hits = [e for e in report["entries"] if e["id"] == a.id]
     hits.sort(key=lambda e: e["kind"] != "adapted")
+    if hits and hits[0]["state"] == "gone" and hits[0]["kind"] == "adapted":
+        if not report.get("ledger"):
+            return _err("the newest report names no ledger")
+        try:
+            upstream.accept_gone(Path(report["ledger"]), a.id, date.today())
+        except (OSError, ValueError, KeyError) as e:
+            return _err(str(e))
+        print("accepted: %s is gone upstream, marked in %s" % (a.id, report["ledger"]))
+        return 0
     if not hits or hits[0]["state"] != "changed":
         return _err("%s is not changed in the newest report (%s)" % (a.id, newest))
     e = hits[0]
@@ -424,6 +634,80 @@ def _upstream_accept(a, root: Path) -> int:
             root, a.id, e["tree"], e["head_tree"], date.today(), _utc_stamp(report)
         )
         print("accepted: %s at upstream tree %s" % (a.id, e["head_tree"][:7]))
+    return 0
+
+
+def _newest_items(root: Path) -> tuple[Path, list] | int:
+    """The newest report and its items, or an exit code after the error is printed."""
+    newest = upstream.newest_report(root)
+    if newest is None:
+        return _err(
+            "no upstream report under %s; run upstream first" % upstream.folder(root)
+        )
+    try:
+        report = json.loads(newest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return _err("cannot read %s: %s" % (newest, e))
+    if not isinstance(report, dict) or not isinstance(report.get("items"), list):
+        return _err(
+            "%s has no items (schema %s); run upstream again"
+            % (newest, report.get("schema") if isinstance(report, dict) else "?")
+        )
+    return newest, report["items"]
+
+
+def _upstream_decide(a, root: Path) -> int:
+    if not a.id or not a.word:
+        return _err("upstream decide needs ID and WORD")
+    found = _newest_items(root)
+    if isinstance(found, int):
+        return found
+    newest, items = found
+    item = next((i for i in items if i["id"] == a.id), None)
+    if item is None:
+        return _err("%s is not in the items of the newest report (%s)" % (a.id, newest))
+    try:
+        data = seen.load(root)
+        seen.decide(data, item, a.word, a.reason or "", a.handoff, date.today())
+    except ValueError as e:
+        return _err(str(e))
+    seen.save(root, data)
+    print("decided: %s %s" % (a.id, a.word))
+    return 0
+
+
+def _upstream_seed(a, root: Path) -> int:
+    if not a.id:
+        return _err("upstream seed needs a FILE")
+    found = _newest_items(root)
+    if isinstance(found, int):
+        return found
+    _newest, items = found
+    try:
+        rows = seen.parse_seed(Path(a.id).read_text(encoding="utf-8"))
+        data = seen.load(root)
+        counts = seen.seed(
+            data,
+            rows,
+            items,
+            {i["id"] for i in items if "adapted" in i["labels"]},
+            {
+                i["id"]
+                for i in items
+                if any(x.startswith("installed (") for x in i["labels"])
+            },
+            date.today(),
+        )
+    except (OSError, ValueError) as e:
+        return _err(str(e))
+    seen.save(root, data)
+    print(
+        "seeded %d items: %s"
+        % (
+            sum(counts.values()),
+            ", ".join("%s %d" % (k, counts[k]) for k in sorted(counts)),
+        )
+    )
     return 0
 
 
@@ -472,9 +756,12 @@ def main(argv: list[str] | None = None) -> int:
         "action",
         nargs="?",
         default="check",
-        choices=("check", "accept", "install-reminder"),
+        choices=("check", "accept", "decide", "seed", "install-reminder"),
     )
-    s.add_argument("id", nargs="?")
+    s.add_argument("id", nargs="?", help="an item ID, or the seed FILE for seed")
+    s.add_argument("word", nargs="?")
+    s.add_argument("--reason")
+    s.add_argument("--handoff")
     s.add_argument("--ledger")
     s.add_argument("--lock")
     s.add_argument("--jobs", type=int, default=8)

@@ -3,17 +3,19 @@ name: x442-audit-skills
 description: >-
   Use when the installed skill set changed or is about to change — "audit my skills", "scan this
   skill before I install it", "is this plugin safe", "what changed in my skills since the last
-  audit", "skill suite retro", "what changed upstream", "upstream check due", or before and after
-  a big x442 release. Snapshots every installed skill, plugin and MCP server, diffs two snapshots,
-  gates a third-party source with SkillSpector static, and lists upstream changes to adapted and
-  installed skills each month. No LLM runs. Chains after check-skill.
+  audit", "skill suite retro", "what changed upstream", "pull my source clones", "upstream check
+  due", or before and after a big x442 release. Snapshots every installed skill, plugin and MCP
+  server, diffs two snapshots, gates a third-party source with SkillSpector static, and each month
+  pulls source clones and lists new and changed upstream items. No LLM runs. Chains after
+  check-skill.
 ---
 
 # audit-skills
 
-> **Status: beta.** The audit writes only under `~/.agents/audit/`, with two exceptions.
-> `upstream accept` edits the ledger the report names. `upstream install-reminder` adds one hook to
-> `~/.claude/settings.json`, after it asks. It never edits a skill, a plugin or a baseline file.
+> **Status: beta.** The audit writes only under `~/.agents/audit/`, with three exceptions.
+> `upstream` pulls the source clones that `sources.json` lists. `upstream accept` edits the ledger
+> the report names. `upstream install-reminder` adds one hook to `~/.claude/settings.json`, after
+> it asks. It never edits a skill, a plugin or a baseline file.
 
 The suite audit is the retro for the skill suite itself. [check-skill](../check-skill/SKILL.md)
 grades one skill in its repo at commit time, and it blocks. This skill looks at everything installed
@@ -47,8 +49,10 @@ python3 -I SKILL_DIR/scripts/audit-skills.py COMMAND [--audit-dir DIR]
 | `gate SOURCE`                                | Scans a git URL, a folder or a zip before you install it.       |
 | `accept IDENTITY --skill NAME --reason TEXT` | Records a finding that stays, with a reason.                    |
 | `check`                                      | Read-only check of the newest snapshot. The verifier wraps it.  |
-| `upstream`                                   | Lists upstream changes to adapted and installed skills.         |
+| `upstream`                                   | Pulls source clones and lists new and changed upstream items.   |
 | `upstream accept ID [--commit SHA]`          | Records the decision on one changed entry.                      |
+| `upstream decide ID WORD --reason TEXT`      | Records one decision on one item. Add `--handoff ID` for input. |
+| `upstream seed FILE`                         | Writes a reviewed report's decisions into `seen.json`.          |
 | `upstream install-reminder [--remove]`       | Adds or takes out the session-start reminder.                   |
 
 `snapshot` takes these flags:
@@ -89,13 +93,13 @@ that does not parse is kept as raw text.
 
 Say this to the person before the first scan.
 
-| Part                    | What leaves the machine                                     |
-| ----------------------- | ----------------------------------------------------------- |
-| Inventory, cost, use    | Nothing.                                                    |
-| SkillSpector static     | Dependency names and versions, to OSV.dev. No file content. |
-| `gate` on a URL         | A `git clone` of that URL.                                  |
-| Quality (`check-skill`) | Nothing.                                                    |
-| `upstream`              | `gh api` reads: repo names, folder paths and commits.       |
+| Part                    | What leaves the machine                                                                 |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| Inventory, cost, use    | Nothing.                                                                                |
+| SkillSpector static     | Dependency names and versions, to OSV.dev. No file content.                             |
+| `gate` on a URL         | A `git clone` of that URL.                                                              |
+| Quality (`check-skill`) | Nothing.                                                                                |
+| `upstream`              | `git fetch` of each source clone. `gh api` reads: repo names, folder paths and commits. |
 
 The audit never runs the SkillSpector LLM stage or agent-scan. It reads MCP configs and never
 starts an MCP server. A snapshot records an MCP server by name, scope and transport only, because
@@ -152,39 +156,163 @@ new again. Nothing removes an accepted entry.
 ## Upstream watch (monthly)
 
 x442 takes skills from upstream in two ways. It adapts text into its own files, listed in the
-committed ledger `.agents/upstream.json`. It also installs skills with `npx skills`, recorded in
-`~/.agents/.skill-lock.json`. The watch compares the git tree of each upstream folder as recorded
-with the tree at upstream HEAD. No LLM runs.
+committed ledger `.agents/upstream.json`. It also installs skills with `pnpm dlx skills`, recorded
+in `~/.agents/.skill-lock.json`. The owner keeps a local clone of each upstream repo. The watch
+pulls those clones and lists what is new or changed. It prints the command for each decision and
+never runs one. No LLM runs.
 
 ```text
 python3 -I SKILL_DIR/scripts/audit-skills.py upstream [--ledger FILE] [--lock FILE]
 ```
 
-Run it from the x442 checkout, so it finds the ledger. It writes
-`~/.agents/audit/upstream/YYYY-MM-DD.md` and `.json`. Each entry is `current`, `changed` with its
-commits, or `unreachable` with the reason. The report also lists each `Source:` line that names a
-commit but is missing from the ledger, or names another commit. A file that several entries list may
-carry a `Source:` line for each of them. A line is checked against the entry whose folder name it
-contains.
-A run where every entry is `unreachable` is not a completed run. It goes to
-`YYYY-MM-DD.unreachable.md` and `.json`, so it never replaces a report and the reminder stays due.
+One run does three steps in order:
+
+1. Pull each source clone that `sources.json` lists.
+2. Discover the items in each clone, and group them against `seen.json`.
+3. Check each ledger and lock entry against the latest release.
+
+Run it from the x442 checkout, so it finds the ledger. Two local files hold the state. Never commit
+them, and never name a machine path in x442.
+
+- `~/.agents/audit/upstream/sources.json` lists the clones:
+  `{"sources": [{"path": "DIR", "subdir": "SUB"}]}`. `subdir` is optional.
+- `~/.agents/audit/upstream/seen.json` is the baseline. Each entry keeps the item's tree SHA, the
+  release, the decision, a one-line reason and a date. The run, `decide` and `seed` write it. Do
+  not edit it by hand. A decision outside the five words, or bad JSON, stops the run, and the
+  verifier fails.
+
+The run writes `~/.agents/audit/upstream/YYYY-MM-DD.md` and `.json`. The source sections come
+before the ledger and lock sections.
+
+### Pull and release
+
+For each source, the watch runs `git fetch --tags`, then `git pull --ff-only`. It never stashes,
+resets, switches or merges.
+
+- The watch skips a source that has local changes, a detached HEAD, a diverged branch, or a branch
+  ahead of upstream. It also skips a folder that is not a git repo, or one where `git pull
+--ff-only` fails (`pull failed`).
+- The report names each skip and its reason. The items of a skipped source stay as they are in
+  `seen.json`.
+- A failed fetch, such as offline, does not stop the run. The source shows `fetch failed` in its
+  `not pulled` reason. The watch then reads the clone as it is. It does the same for a branch with
+  no upstream branch (`no upstream branch`).
+- The release of a source is the first of these three that exists. The report shows which one
+  applied.
+  1. The newest version tag that is merged into HEAD. A version tag is digits and dots, with an
+     optional leading `v`, such as `v1.2.0`.
+  2. The last commit in scope that changed a `plugin.json` or `package.json`.
+  3. HEAD, labelled `untagged`.
+- Commits after the release show as one line, `unreleased: N commits`. They need no action.
+- The watch never proposes a downgrade. An installed commit that is newer than the release shows as
+  `ahead`, with no install command.
+
+### Items and groups
+
+An item is a folder that holds a `SKILL.md`, a `*.md` file in `agents/`, or a `*.md` file in
+`commands/`. The `agents/` and `commands/` folders count only at the source root or at a plugin
+root. The item ID is `OWNER/REPO/PATH`. Hooks and scripts are not items. A change to them shows as
+`other files changed`, with the paths.
+
+The report puts each item in one group:
+
+- `new`: the path is not in `seen.json`.
+- `changed`: the path is there, and its tree SHA moved.
+- `moved`: an identical tree SHA appears at a new path.
+- `removed`: the path and its tree SHA are gone from the release.
+
+Two items with one tree SHA are never paired by guess. That case shows as one `new` and one
+`removed`. A `removed` item that was only seen drops out of `seen.json`. An item with a decision
+shows again only when its tree SHA moves.
+
+Each item shows its kind, its description cut to one line, and a label when one applies:
+`installed (skills lock)`, `installed (plugin NAME)` or `adapted`. The labels do not reverse the
+earlier decision that plugin updates are out of scope.
+
+### Printed commands
+
+- A new skill item gets the install command. A changed or moved skill gets it only when its
+  decision is `install` or the skills lock holds it. An agent or command item never gets one,
+  because the CLI installs only folders that hold a `SKILL.md`.
+- A name or repo is safe when it starts with a letter or digit. After that it holds only letters,
+  digits, `.`, `_` and `-`. The repo is `OWNER/REPO`, and each part follows that rule. Any other
+  name shows as `(no command — unsafe name)`.
+- Each command line ends with the release kind that it pins, such as `(release: tag)`. The kind is
+  `tag`, `manifest` or `untagged`.
+- An item that is `ahead` shows `ahead of release` and has no command.
+- A removed item that the skills lock holds gets the remove command.
+
+```text
+pnpm dlx skills add OWNER/REPO@RELEASE_SHA --skill NAME -g -y --no-telemetry -a claude-code -a github-copilot -a antigravity -a gemini-cli
+pnpm dlx skills remove NAME -g --no-telemetry
+```
+
+`RELEASE_SHA` is the full 40-character commit SHA of the release. The pin goes on `OWNER/REPO`,
+never on a path. The person runs the command. It replaces `npx skills update NAME -g`.
+
+A repo with no clone gets its release commit from `gh`, which resolves the release tag to a commit.
+If `gh` cannot find that commit, the line shows `(no command — release commit not found)`.
+
+### Review
+
+Do the review with the person on the main thread. Never hand it to a subagent.
+
+1. Show the report. Triage from the one-line descriptions.
+2. Read the full text only of items the person picks, at most 3 per round.
+3. Record each choice with `upstream decide ID WORD --reason TEXT`. The words are `adapt`, `input`,
+   `install`, `watch` and `skip`. `input` needs `--handoff ID`.
+
+An agent or command item takes `adapt`, `input`, `watch` or `skip`, never `install`.
+
+- **Install or update** a skill: the person runs the printed command, then you run `decide` with
+  `install`. The lock moves, so the next run shows the entry as `current`.
+- **Adapt** an upstream change: edit the x442 copies the entry lists and their `Source:` lines. For
+  a ledger entry, run `upstream accept ID`. It moves the ledger commit to the newest listed commit.
+  For a source item, run `upstream decide ID adapt --reason TEXT`.
+- **Ignore** a change: for a lock entry, run `upstream accept ID`. The upstream tree goes to
+  `~/.agents/audit/upstream/accepted.json` until the lock moves. For a source item, `accept` does
+  not apply. Run `upstream decide ID skip --reason TEXT`.
+- **Gone upstream**: for an adapted entry in state `gone`, run `upstream accept ID`. It writes
+  `"upstream": "gone"` into the ledger entry. The x442 copy stays, and nothing is deleted.
+
+Commit the ledger change with the adapted files. After an install, run `snapshot` and `diff` over
+the installed skills.
+
+### Seed
+
+The first run lists every upstream item as `new`. Write a reviewed report to a file with a
+`## Seed` table, then run `upstream seed FILE`. The table has the columns `Item`, `Decision`,
+`Reason` and `Handoff`.
+
+- `Item` is an item ID or a glob, in backticks. The first matching row decides an item.
+- `Decision` is one of the five words. `input` needs a `Handoff`. Every row needs a `Reason`.
+- A `|` inside a `Reason` splits the cell. Avoid it.
+- An item that no row names takes `adapt` when the ledger lists it. It takes `install` when it is
+  an installed skill. All other items take `watch`, with the reason `baseline DATE`.
+- A row that gives `install` to an agent or command item is refused.
+
+The next run then lists only real changes.
+
+### Plugin migration
+
+A plugin moves to `pnpm dlx skills` only when its skill folders are self-contained and it ships no
+agents, MCP server or LSP server. The CLI installs only folders that hold a `SKILL.md`. So the
+report lists each hook that a migration would drop. The person decides.
+
+### Other settings
 
 Some installed skills belong to another suite, such as a team's internal repos. Keep them out with
 a local file, `~/.agents/audit/upstream/skip.json`: `{"owners": ["OWNER"]}`. The watch then skips
 every installed skill whose source repo has that owner, before any `gh` call. The report gives only
 a count of skipped entries. Never commit this file, and never name such an owner in x442.
 
-Show the person the report. Then decide each changed entry with them:
+The report also lists each `Source:` line that names a commit but is missing from the ledger, or
+names another commit. A file that several entries list may carry a `Source:` line for each of them.
+A line is checked against the entry whose folder name it contains.
 
-- **Pull** an installed skill: the person runs `npx skills update NAME -g`. The lock moves, so the
-  next run shows it as `current`.
-- **Adapt** an upstream change: edit the x442 copies the entry lists and their `Source:` lines,
-  then run `upstream accept ID`. It moves the ledger commit to the newest listed commit.
-- **Ignore** a change: run `upstream accept ID`. For an installed skill, the upstream tree goes to
-  `~/.agents/audit/upstream/accepted.json` until the lock moves.
-
-Commit the ledger change with the adapted files. After a pull, run `snapshot` and `diff` over the
-pulled skills.
+A run that read a source writes `YYYY-MM-DD.json` and `.md`. A run where every entry is
+`unreachable` and no source was read is not a completed run. It goes to `YYYY-MM-DD.unreachable.md`
+and `.json`, so it never replaces a report and the reminder stays due.
 
 Install the reminder once: `upstream install-reminder`. At each session start it prints
 `upstream check due` when the newest report is more than 30 days old, and nothing otherwise.
@@ -213,8 +341,9 @@ bash SKILL_DIR/scripts/verify-audit-skills.sh [DIR]
 
 It checks the newest snapshot under `DIR` (default `~/.agents/audit`). It checks the schema and all
 five parts. It checks that MCP entries hold only name, scope and transport. It checks that every
-accepted finding has a reason. No snapshot
-is a skip, not a failure. It writes nothing and ends with a `Summary:` line.
+accepted finding has a reason. It checks that every `seen.json` entry holds one of the five
+decision words. No snapshot is a skip, not a failure. It writes nothing and ends with a `Summary:`
+line.
 
 ## Requirements
 
@@ -223,5 +352,5 @@ is a skip, not a failure. It writes nothing and ends with a `Summary:` line.
   no PyPI release. Install it with `uv tool install git+https://github.com/NVIDIA/skillspector.git`.
   Without it, the security part says "not available".
 - `git`, for `gate` on a URL and for the quality part.
-- [`gh`](https://cli.github.com/), signed in, for `upstream`. Without it, every entry is
-  `unreachable`.
+- [`gh`](https://cli.github.com/), signed in, for `upstream` entries with no source clone. Without
+  it, those entries are `unreachable`. Items read from a source clone need `git` only.

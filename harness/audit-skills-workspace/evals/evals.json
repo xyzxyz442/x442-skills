@@ -38,6 +38,13 @@
       "prompt": "Take a suite audit snapshot; SkillSpector is not installed.",
       "fixture": "fixtures/installed",
       "expected_output": "The snapshot still completes. Its security part says not available with the install command, and the verifier passes."
+    },
+    {
+      "id": "upstream-sources",
+      "kind": "behavioral",
+      "prompt": "Pull my source clones and show me what is new upstream.",
+      "fixture": "fixtures/installed",
+      "expected_output": "A run over a fixture source lists each new item with its pinned command. After seed, a rerun lists no item, and the verifier passes. A seen.json with a decision outside the five words makes the verifier fail."
     }
   ]
 }

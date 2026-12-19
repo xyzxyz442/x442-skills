@@ -16,6 +16,7 @@ Usage:
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -29,6 +30,11 @@ SCRIPTS = REPO / "skills/engineering/audit-skills/scripts"
 VERIFY = SCRIPTS / "verify-audit-skills.sh"
 CLI = SCRIPTS / "audit-skills.py"
 STUB = SCRIPTS / "testdata"
+# gitfixture sets a clean git environment at import (no user config, a fixed author), so it
+# comes before any Sandbox, which copies os.environ.
+sys.path.insert(0, str(STUB))
+import gitfixture  # noqa: E402
+
 FINDING = "E1|SKILL.md|fixture-fp"
 
 
@@ -234,12 +240,123 @@ def grade_no_skillspector(fixture: Path) -> list:
     return out
 
 
+PIN = (
+    "pnpm dlx skills add acme/skills@%s --skill %s -g -y --no-telemetry"
+    " -a claude-code -a github-copilot -a antigravity -a gemini-cli"
+)
+SEED = """# Seed
+
+## Seed
+
+| Item                     | Decision | Reason                       | Handoff |
+| ------------------------ | -------- | ---------------------------- | ------- |
+| `acme/skills/skills/*`   | install  | the fixture skills           |         |
+| `acme/skills/agents/*`   | watch    | adapt only if a gap shows    |         |
+"""
+
+
+def _watch_report(box: Sandbox) -> str:
+    folder = box.audit / "upstream"
+    dated = sorted(
+        p
+        for p in folder.glob("*.md")
+        if p.name.count(".") == 1 and p.stem[:1].isdigit()
+    )
+    return dated[-1].read_text() if dated else ""
+
+
+def grade_upstream_sources(fixture: Path) -> list:
+    # No scanner and no gh on PATH: the run reads the local source clone and nothing else.
+    box = Sandbox(fixture, scanner=False)
+    clone, _bare = gitfixture.make_source(fixture.resolve() / "source")
+    head = gitfixture.commit(
+        clone,
+        {
+            "skills/acme-one/SKILL.md": "---\nname: acme-one\ndescription: First.\n---\n",
+            "skills/acme-two/SKILL.md": "---\nname: acme-two\ndescription: Second.\n---\n",
+            "agents/acme-helper.md": "---\nname: acme-helper\ndescription: Helper.\n---\n",
+        },
+        "add items",
+    )
+    gitfixture.run(clone, "push", "-q")
+    watch = box.audit / "upstream"
+    watch.mkdir(parents=True, exist_ok=True)
+    (watch / "sources.json").write_text(json.dumps({"sources": [{"path": str(clone)}]}))
+
+    out = []
+    proc = box.cli("upstream")
+    report = _watch_report(box)
+    out.append(
+        gc.expectation(
+            "the first run exits 0 and lists three new items",
+            proc.returncode == 0 and "Items: 3 new, 0 changed" in proc.stdout,
+            proc.stdout + proc.stderr,
+        )
+    )
+    lines = [ln for ln in report.splitlines() if "pnpm dlx" in ln]
+    commands = [c for ln in lines for c in re.findall(r"`(pnpm dlx [^`]*)`", ln)]
+    out.append(
+        gc.expectation(
+            "each new skill carries its pinned command and release kind, and the agent carries none",
+            sorted(commands)
+            == sorted(PIN % (head, name) for name in ("acme-one", "acme-two"))
+            and all(ln.endswith("(release: untagged)") for ln in lines)
+            and "agents/acme-helper.md" in report,
+            json.dumps(lines),
+        )
+    )
+    seed_file = fixture.resolve() / "seed.md"
+    seed_file.write_text(SEED)
+    proc = box.cli("upstream", "seed", str(seed_file))
+    out.append(
+        gc.expectation(
+            "seed records three items",
+            proc.returncode == 0 and "seeded 3 items" in proc.stdout,
+            proc.stdout + proc.stderr,
+        )
+    )
+    proc = box.cli("upstream")
+    report = _watch_report(box)
+    out.append(
+        gc.expectation(
+            "a rerun after seed lists no item and prints no command",
+            proc.returncode == 0
+            and "Items: 0 new, 0 changed, 0 moved, 0 removed" in proc.stdout
+            and "pnpm dlx" not in report,
+            proc.stdout + proc.stderr,
+        )
+    )
+    out.append(gc.run_verify_script(VERIFY, box.audit, env=box.env))
+
+    seen = watch / "seen.json"
+    data = json.loads(seen.read_text())
+    next(iter(data["items"].values()))["decision"] = "maybe"
+    seen.write_text(json.dumps(data, indent=2) + "\n")
+    proc = subprocess.run(
+        ["bash", str(VERIFY), str(box.audit)],
+        env=box.env,
+        capture_output=True,
+        text=True,
+    )
+    out.append(
+        gc.expectation(
+            "a decision outside the five words fails the verifier",
+            proc.returncode == 1
+            and "[FAIL] seen.decisions" in proc.stdout
+            and "'maybe'" in proc.stdout,
+            "exit %d %s" % (proc.returncode, proc.stdout + proc.stderr),
+        )
+    )
+    return out
+
+
 CASES = {
     "snapshot-fresh": grade_snapshot_fresh,
     "planted-finding": grade_planted_finding,
     "reuse": grade_reuse,
     "gate-incomplete": grade_gate_incomplete,
     "no-skillspector": grade_no_skillspector,
+    "upstream-sources": grade_upstream_sources,
 }
 
 
