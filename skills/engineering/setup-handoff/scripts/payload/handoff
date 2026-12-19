@@ -1856,9 +1856,9 @@ warn_archive_failed() { # id
 
 cmd_new() {
   local id="" title="" audience="" severity="medium" note="" type="coordination" children="" group="${HANDOFF_GROUP:-}"
-  local environment="" depends="" role="" spec="" sensitivity="normal" force_secret="" ext_ref="" share=""
+  local environment="" depends="" role="" spec="" plan="" plan_set=0 sensitivity="normal" force_secret="" ext_ref="" share=""
   local reviewer="" reviewer_set=0 home="" home_named="" home_src="" home_sec=""
-  local usage="usage: handoff new <id> [--title T] [--type coordination|standalone|orchestrator] [--standalone] [--orchestrator --children a,b,c] [--role steering|spec|reference|brief-archive] [--audience REPO] [--home REPO] [--group G] [--severity S] [--env ENV] [--after ID[,ID]] [--spec REF] [--sensitivity normal|restricted] [--reviewer HANDLE] [--note N]"
+  local usage="usage: handoff new <id> [--title T] [--type coordination|standalone|orchestrator] [--standalone] [--orchestrator --children a,b,c] [--role steering|spec|reference|brief-archive] [--audience REPO] [--home REPO] [--group G] [--severity S] [--env ENV] [--after ID[,ID]] [--spec REF] [--plan PATH] [--sensitivity normal|restricted] [--reviewer HANDLE] [--note N]"
   # An id is a name, never a flag. `$1` used to be taken unconditionally and the slugifier folds
   # `--help` to `help`, so asking for the usage filed a real `help-handoff.md` on the board.
   case "${1:-}" in
@@ -1936,6 +1936,12 @@ cmd_new() {
         ;;
       --spec)
         spec="${2:-}"
+        shift 2
+        ;;
+      --plan)
+        require_value --plan "$#" "${2:-}"
+        plan="$2"
+        plan_set=1
         shift 2
         ;;
       --sensitivity)
@@ -2032,6 +2038,19 @@ cmd_new() {
   fi
   [ -n "$spec" ] && [ "$type" = "orchestrator" ] && die "--spec applies to coordination and standalone docs, not to a bundle index"
   [ -n "$children" ] && [ "$type" != "orchestrator" ] && die "--children only applies to --orchestrator"
+  # `--plan` links a coordination handoff to the plan file that carries its slice. The path is
+  # kept relative to the repository so a brief and a reader on another machine resolve it the same
+  # way: no leading slash, no `..` segment, no colon (a colon would break the unquoted frontmatter
+  # value and would let a URL pass as a path). Like `--spec`, a missing file only warns, since a
+  # handoff is often filed before its plan is committed.
+  if [ "$plan_set" = 1 ]; then
+    [ "$type" = "coordination" ] || die "--plan applies to a coordination doc only"
+    [ -n "$plan" ] || die "--plan needs a non-empty path"
+    case "/$plan/" in
+      //* | */../* | *:* | *$'\n'*) die "--plan must be a relative path inside the repository, with no leading /, no .. segment and no colon (got \"$plan\")" ;;
+    esac
+    [ -e "$DIR/$plan" ] || [ -e "$plan" ] || echo "plan file not found: $plan (may be filed later)" >&2
+  fi
   # --group (or the wired $HANDOFF_GROUP) selects the board section this doc lands in. Overriding the
   # ambient GROUP here reroutes doc_file/arch_file/sec_index/lock_key for the rest of this command; on
   # a flat board (no LAYOUT) it is inert and the doc lands at the flat path exactly as before.
@@ -2066,6 +2085,8 @@ cmd_new() {
   # strip one surrounding quote pair; an embedded double quote becomes a single one, since the
   # frontmatter is unquoted YAML and a nested `"` would end the value early.
   [ -n "$spec" ] && spec="\"$(printf '%s' "$spec" | tr '"' "'")\""
+  # `plan:` is quoted the same way, so a path with a space reads back whole.
+  [ -n "$plan" ] && plan="\"$(printf '%s' "$plan" | tr '"' "'")\""
   local d target
   d="$(today)"
   target="$(doc_file "$id")"
@@ -2206,7 +2227,11 @@ cmd_new() {
   # The write path's scanner (ADR 0005). Everything above rendered into $staged; the board is still
   # untouched, so a refusal here leaves no half-created doc, no index entry, and nothing to clean up.
   local hits=""
-  if hits="$(scan_secrets < "$staged")"; then
+  # `plan:` is written after this scan, so the value is scanned here with the rendered doc.
+  if hits="$({
+    cat "$staged"
+    [ -z "$plan" ] || printf 'plan: %s\n' "$plan"
+  } | scan_secrets)"; then
     if [ -z "$force_secret" ]; then
       rm -f "$staged"
       die_on_secret "the new $id doc" "$hits"
@@ -2227,6 +2252,7 @@ cmd_new() {
   # placeholder left unsubstituted would put the literal string into the frontmatter.
   [ -n "$dlist" ] && set_field "$target" depends_on "[$dlist]"
   [ -n "$spec" ] && set_field "$target" spec "$spec"
+  [ -n "$plan" ] && set_field "$target" plan "$plan"
   [ -n "${ext_ref:-}" ] && set_field "$target" external_ref "$ext_ref"
   [ -n "$home" ] && set_field "$target" home "$home"
   [ -n "$reviewer" ] && set_field "$target" reviewer "$reviewer"
@@ -3039,6 +3065,21 @@ export_one() {               # id doc to outdir branch do_claim force-secret-rea
   local name provider origin root note
   IFS='|' read -r name provider origin root note <<< "$(brief_identity "$f")"
   [ -n "$branch" ] || branch="fix/$id"
+  # A doc that names a plan file adds a check to the preflight, so an executor on a checkout
+  # without the plan stops before it works from memory of what the plan said.
+  local plan_path
+  plan_path="$(meta "$f" plan)"
+  if [ -n "$plan_path" ]; then
+    local plan_q
+    plan_q="$(printf '%s' "$plan_path" | sed "s/'/'\\\\''/g")"
+    note="${note:+$note
+
+}Plan file — \`$plan_path\`. This handoff is one slice of that plan. Run this too:
+
+\`\`\`sh
+[ -f '$plan_q' ] || echo 'STOP — the plan file is missing in this checkout'
+\`\`\`"
+  fi
 
   local dest_dir dest
   dest_dir="${outdir:-$(briefs_dir)}"
@@ -3353,6 +3394,7 @@ cmd_list() {
       rvw_h="$(meta "$f" reviewer)"
       extra="$extra  ⇤ review${rvw_h:+ → $rvw_h}"
     fi
+    [ -n "$(meta "$f" plan)" ] && extra="$extra  · plan"
     # A signed approval (ADR 0031), shown and never enforced. Only a doc that carries the section
     # pays for a check, which runs ssh-keygen and python3. A subshell, so nothing in it can end the
     # listing.
@@ -7112,6 +7154,20 @@ spec_link() { # doc-path -> " · [spec](target)" or ""
   esac
 }
 
+# A `plan:` value resolved for display. A path only: a link when the file exists against the board
+# or the current directory, plain text otherwise, for the same reason as spec_link — a dead link is
+# worse than no link, and a handoff is often filed before its plan is committed.
+plan_link() { # doc-path -> " · [plan](path)" or ""
+  local f="$1" pl
+  pl="$(meta "$f" plan)"
+  [ -n "$pl" ] || return 0
+  if [ -e "$DIR/$pl" ] || [ -e "$pl" ]; then
+    printf ' · [plan](%s)' "$pl"
+  else
+    printf ' · plan %s' "$pl"
+  fi
+}
+
 # ADVISORY backlinks. Documents name each other in prose constantly — one on a live board named 22
 # siblings in body text while declaring no structured relationship at all — so the graph the humans
 # see is invisible to the tool. This surfaces those references without promoting them: a mention is
@@ -7205,13 +7261,14 @@ write_section_index() {
       local bo
       bo="$(meta "$f" blocked_on)"
       [ -n "$bo" ] && is_archived "${bo%% *}" && bo="$bo ✅ resolved"
-      local env_c spec_c
+      local env_c spec_c plan_c
       env_c="$(doc_env "$f")"
       # `spec:` is resolved by the READER, in order: a path (relative to the board), then a URL,
       # then a board id. Nothing is validated at write time — a handoff is routinely filed before
       # its spec is written — so an unresolvable value renders as plain text rather than a dead link.
       spec_c="$(spec_link "$f")"
-      echo "| [$(meta "$f" title)](./$base.md)${spec_c} | \`$(meta "$f" status)\` | $(meta "$f" audience) | $env_c | $(meta "$f" severity) | $(meta "$f" updated) | ${bo:-—} | $lease |"
+      plan_c="$(plan_link "$f")"
+      echo "| [$(meta "$f" title)](./$base.md)${spec_c}${plan_c} | \`$(meta "$f" status)\` | $(meta "$f" audience) | $env_c | $(meta "$f" severity) | $(meta "$f" updated) | ${bo:-—} | $lease |"
     done < <(each_doc | while IFS= read -r one; do [ -n "$one" ] && printf '%s\t%s\n' "$(env_rank "$(doc_env "$one")")" "$one"; done | sort -k1,1n -k2,2 | cut -f2-)
     echo
     # Orchestrators: bundle indexes. Progress is derived from the children on every regeneration,

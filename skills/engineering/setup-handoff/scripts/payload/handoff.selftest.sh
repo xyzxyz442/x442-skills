@@ -4188,6 +4188,9 @@ chk_contains "a typo'd flag AFTER a valid one is refused too" \
 # Signed approvals (ADR 0031), in their own file for the same reason.
 # shellcheck disable=SC1091
 . "$HERE/approval.selftest.sh"
+# Plan link, verification boxes and open calls, in their own file for the same reason.
+# shellcheck disable=SC1091
+. "$HERE/slice.selftest.sh"
 
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]
