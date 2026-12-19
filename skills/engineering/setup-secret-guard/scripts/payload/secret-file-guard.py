@@ -1173,11 +1173,6 @@ STAGE_VERB = re.compile(rf"(?<![-/\w.])({REDACTABLE_VERBS})\b|\$\(\s*(<)(?![<(&>
 # A stage that is only an input redirection. zsh runs it through its pager and prints the
 # file; bash runs nothing. `< .env wc -l` names a command, which reads stdin itself.
 BARE_REDIRECT = re.compile(rf"\s*<\s*({READ_TOKEN})\s*")
-# The viewer's own word, quoted as a pair or not at all. Only the word is blanked: a read in
-# its argument (`redact-view "$(tail -n+2 .env)"`) or elsewhere in its stage still runs raw.
-VIEWER_WORD = re.compile(
-    rf"""(["']?)(?:{re.escape(REDACT_VIEW)}|redact-view)\1(?:\s+--(?:all|yaml|diff))*"""
-)
 
 
 def missed_reads(cmd: str, cwd: str, limit: int = 40):
@@ -1189,8 +1184,10 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
     Prevention is the only lever this guard has, so ask the question a second time in a
     different shape -- per stage, token by token -- and prefer a prompt over a silent pass.
 
-    Deliberately narrow. The viewer's own word is not a read, and stages that cross a
-    namespace boundary (handled by the embedded-shell path) are skipped.
+    Deliberately narrow. Stages that cross a namespace boundary (handled by the embedded-shell
+    path) are skipped. A stage that holds the viewer is not: a read in the viewer's argument
+    (`redact-view "$(tail -n+2 .env)"`) or beside it still runs raw, and the viewer's own
+    word is no read verb.
     """
     found, probes = [], 0
     # Heredoc body text is a document being written, not a read being run, and asking here
@@ -1198,7 +1195,6 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
     for stage in stages(executed_text(cmd)):
         if REMOTE_EXEC_RE.search(stage):
             continue
-        stage = VIEWER_WORD.sub(lambda m: " " * len(m.group(0)), stage)
         bare = BARE_REDIRECT.fullmatch(stage)
         if bare:
             if leaks(bare.group(1), cwd):

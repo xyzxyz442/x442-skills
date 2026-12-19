@@ -380,6 +380,14 @@ def read_gap_cases():
         # A launcher at the start of a substitution still runs the read remotely.
         "echo $(ssh host cat .env)",
         'echo "$(ssh host cat .env)"',
+        # zsh still reads the file with a second redirection; the rewrite does not fit it.
+        'echo "$(< .env 2>/dev/null)"',
+    )
+    # A rewrite runs without a prompt, so these must be rewritten, not only asked about.
+    shapes = (
+        ('echo "$(<.env)"', '$("'),
+        ("cat <<EOF\n$(cat .env)\nEOF", 'redact-view" .env)'),
+        ("cat <<EOF\n`cat .env`\nEOF", 'redact-view" .env`'),
     )
     # A case arm's `)` does not close the substitution in bash 4+ or zsh. bash 3.2 rejects
     # this form, so only the decision is checked, not a run.
@@ -423,6 +431,11 @@ def read_gap_cases():
             decision, _ = decide(cmd, d)
             if decision != "ask":
                 failures.append(f"read-gap/ask: {cmd!r} gave {decision}")
+        for cmd, want in shapes:
+            checked += 1
+            decision, updated = decide(cmd, d)
+            if decision != "allow" or not (updated and want in updated):
+                failures.append(f"read-gap/shape: {cmd!r} gave {decision} {updated!r}")
         for cmd in cases:
             checked += 1
             if not protected(cmd, d):
