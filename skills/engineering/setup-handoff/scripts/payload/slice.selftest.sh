@@ -176,3 +176,42 @@ cp "$SRC/hooks.sh" "$OPB/scripts/hooks.sh"
 chk_contains "list counts the calls on a prefix board" "$(ohp list | grep 'op-a-handoff')" "2 open calls"
 OP_BANNER="$( (cd "$OP" && printf '{}' | HANDOFF_GROUP=libs bash "$OPB/scripts/hooks.sh" --kind sessionstart --tool claude --project-dir "$OP" 2>&1) | awk '{ gsub(/\\n/, "\n"); print }')"
 chk_contains "the banner shows the same count on a prefix board" "$(printf '%s\n' "$OP_BANNER" | grep 'op-a-handoff')" "2 open calls"
+
+printf '\nopen calls ignore the Activity log lines that follow them\n'
+# log_activity appends "- DATE — message" at the end of the file, so a doc whose Open calls section
+# comes after Activity (an older doc, or a hand-appended section) has log lines under that heading.
+OA="$(mkboard)"
+OAB="$OA/.agents/handoff"
+hb "$OA" new oa-a --title "Late section" > /dev/null
+printf '\n## Activity\n\n- 2026-01-01 — made\n\n## Open calls\n\n- Real call? — yes — none\n' >> "$OAB/oa-a-handoff.md"
+hb "$OA" claim oa-a "w" > /dev/null
+hb "$OA" release oa-a --status open > /dev/null
+hb "$OA" claim oa-a "w" > /dev/null
+hb "$OA" checkpoint oa-a "moved on" > /dev/null
+chk "the log lines really sit under the Open calls heading" "yes" "$(
+  awk '/^## Open calls$/ { i = 1; next } i && /^- [0-9][0-9][0-9][0-9]-/ { f = 1 } END { print f ? "yes" : "no" }' "$OAB/oa-a-handoff.md"
+)"
+chk_contains "list counts the one real call" "$(hb "$OA" list | grep 'oa-a-handoff')" "· 1 open call"
+chk "and not as plural" "0" "$(hb "$OA" list | grep 'oa-a-handoff' | grep -c 'open calls')"
+OUT="$(hb "$OA" release oa-a --status done --verified-by "ran it — file.sh:1")"
+chk_contains "done counts only the real call" "$OUT" "closed with 1 unanswered open call(s)"
+chk_contains "and lists it" "$OUT" "Real call?"
+chk "and lists no log line as a call" "0" "$(printf '%s\n' "$OUT" | grep -c '^    - [0-9][0-9][0-9][0-9]-')"
+
+printf '\nverification boxes are read under gawk in a UTF-8 locale\n'
+# gawk counts characters, not bytes, in a UTF-8 locale. A parser that cuts the em dash by byte
+# offset finds no box there, and the box warning never fires.
+if command -v gawk > /dev/null 2>&1; then
+  GB="$(mkboard)"
+  hb "$GB" new gb-a --title "Gawk" > /dev/null
+  insert_into_verify "$GB/.agents/handoff/gb-a-handoff.md" '- unit — pytest tests/test_parser.py'
+  chk "doc_boxes finds a box under gawk and LC_ALL=C.UTF-8" "unit" "$(
+    cd "$GB/.agents" \
+      && export LC_ALL=C.UTF-8 HANDOFF_NO_MAIN=1 \
+      && . ./handoff/handoff \
+      && awk() { gawk "$@"; } \
+        && doc_boxes "$GB/.agents/handoff/gb-a-handoff.md"
+  )"
+else
+  printf '  [SKIP] gawk is not installed — doc_boxes is not checked under a UTF-8 awk\n'
+fi
