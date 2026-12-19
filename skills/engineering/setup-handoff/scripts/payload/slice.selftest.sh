@@ -56,3 +56,44 @@ hb "$PL" export pl-k --to "Alice" > /dev/null 2>&1
 chk "a single quote in the plan path stays shell-safe in the brief" "yes" "$(
   grep -q "^\[ -f 'docs/plans/it'\\\\''s.md' \]" "$PLB/briefs/pl-k-handoff.brief.md" && echo yes || echo no
 )"
+
+printf '\nverification boxes are named in the evidence\n'
+VB="$(mkboard)"
+VBB="$VB/.agents/handoff"
+hb "$VB" new vb-a --title "Boxes" > /dev/null
+insert_into_verify "$VBB/vb-a-handoff.md" '- unit — pytest tests/test_parser.py
+- live — run the CLI on the fixture board
+- perf — n/a — no hot path in this slice
+```text
+- fenced — not a box
+```
+<!--
+- commented — not a box
+-->
+- Tests — prose, not a box'
+hb "$VB" claim vb-a "w" > /dev/null
+OUT="$(hb "$VB" release vb-a --for-review "unittest passed")"
+chk_contains "for-review warns about the boxes the note leaves out" "$OUT" "does not name the box(es) declared in ## Verify: unit, live"
+chk "a box inside another word is not covered" "1" "$(printf '%s' "$OUT" | grep -c 'unit, live')"
+chk "fenced, commented and capitalised lines are not boxes" "0" "$(printf '%s' "$OUT" | grep -c 'fenced\|commented\|Tests')"
+chk "an n/a box is never missing" "0" "$(printf '%s' "$OUT" | grep -c 'perf')"
+chk "the release still happens" "pending" "$(sed -n 's/^review: //p' "$VBB/vb-a-handoff.md")"
+hb "$VB" claim vb-a "r" > /dev/null
+OUT="$(hb "$VB" release vb-a --status done --verified-by "unit — ok")"
+chk_contains "done warns and names the missing box" "$OUT" "--verified-by does not name the box(es) declared in ## Verify: live"
+chk "and still archives" "yes" "$([ -f "$VBB/archive/vb-a-handoff.md" ] && echo yes || echo no)"
+hb "$VB" new vb-b --title "Covered" > /dev/null
+insert_into_verify "$VBB/vb-b-handoff.md" '- unit — pytest
+- live — the CLI'
+hb "$VB" claim vb-b "w" > /dev/null
+OUT="$(hb "$VB" release vb-b --for-review)"
+chk_contains "an empty note names every box" "$OUT" "does not name the box(es) declared in ## Verify: unit, live"
+hb "$VB" claim vb-b "r" > /dev/null
+OUT="$(hb "$VB" release vb-b --status done --verified-by "UNIT — 14 passed; Live — list shows the row")"
+chk_contains "evidence that names every box still closes the doc" "$OUT" "→ done"
+chk "evidence that names every box warns about nothing" "0" "$(printf '%s' "$OUT" | grep -c 'does not name the box')"
+hb "$VB" new vb-c --title "Old shape" > /dev/null
+insert_into_verify "$VBB/vb-c-handoff.md" 'Run the selftest and read the output.'
+OUT="$(hb "$VB" release vb-c --status done --verified-by "ran it — file.sh:1")"
+chk_contains "a doc with no boxes still closes" "$OUT" "→ done"
+chk "a doc with no boxes gets no box warning" "0" "$(printf '%s' "$OUT" | grep -c 'box')"

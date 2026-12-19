@@ -601,6 +601,38 @@ doc_section() { # path heading -> body lines
   '
 }
 
+# The verification boxes a doc declares in "## Verify", one per line: "NAME", or "NAME n/a" when the
+# box is declared not applicable. A box is a line "- NAME — TEXT" with NAME in [a-z][a-z0-9-]* and
+# an em dash as the separator; TEXT that starts with "n/a" marks it not applicable. Lines inside a
+# fenced block or an HTML comment block are text, never boxes. A doc with no such line has none.
+doc_boxes() { # path -> NAME or "NAME n/a" per line
+  doc_section "$1" Verify | awk '
+    /^```/ { fence = !fence; next }
+    fence { next }
+    incomment { if (index($0, "-->")) incomment = 0; next }
+    index($0, "<!--") { if (!index($0, "-->")) incomment = 1; next }
+    match($0, /^- [a-z][a-z0-9-]* /) {
+      name = substr($0, 3, RLENGTH - 3)
+      rest = substr($0, RLENGTH + 1)
+      if (substr(rest, 1, 4) != "— ") next
+      text = substr(rest, 5)
+      print (text ~ /^n\/a/) ? name " n/a" : name
+    }
+  '
+}
+
+# The declared boxes that the evidence text does not name, in declaration order, one per line. A box
+# marked n/a is never missing. A name counts as named only as a whole word, case-insensitively, so
+# "unittest" does not cover "unit".
+missing_boxes() { # path evidence -> NAME per line
+  local name na
+  while read -r name na; do
+    [ -n "$name" ] || continue
+    [ "$na" = "n/a" ] && continue
+    grep -qiwF -- "$name" <<< "$2" || printf '%s\n' "$name"
+  done < <(doc_boxes "$1")
+}
+
 # Extract the spliced Result block from a doc (or a brief), bounded by the same marker pair
 # splice_result writes. Shared by import_result (reading the RETURNED brief's Result) and
 # cmd_release's copied-evidence check (reading the DOC's spliced Result) so both scan exactly the
@@ -6642,6 +6674,22 @@ $(printf '%s\n' "$reasons" | sed 's/^/  - /')"
   if [ "$status" = "done" ] && [ "${copied:-0}" = 1 ]; then
     echo "⚠️  Your --verified-by is identical to the reported evidence already in the doc."
     echo "    'done' means YOU verified against live code. If you re-ran it yourself, say so."
+  fi
+
+  # Level B: a doc that declares verification boxes in "## Verify" expects the evidence to name
+  # each one. A box the evidence leaves out is a warning, never a refusal, and an empty note is
+  # checked the same way — it simply names no box.
+  local missing_box_names=""
+  if [ "$status" = "done" ]; then
+    missing_box_names="$(missing_boxes "$f" "$verified_by" | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')"
+    [ -n "$missing_box_names" ] && {
+      echo "⚠️  --verified-by does not name the box(es) declared in ## Verify: $missing_box_names. Name each box and what it showed."
+    }
+  elif [ "$for_review" = 1 ]; then
+    missing_box_names="$(missing_boxes "$f" "$note" | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')"
+    [ -n "$missing_box_names" ] && {
+      echo "⚠️  the release note does not name the box(es) declared in ## Verify: $missing_box_names. Name each box and what it showed."
+    }
   fi
 
   # Last, after every check that can still refuse this release, so a refused release leaves the
