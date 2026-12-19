@@ -75,6 +75,7 @@ job_installer() {
   step "setup-embeddings.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash setup-embeddings.selftest.sh || rc=1
   step "verify-graph-hooks.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash verify-graph-hooks.selftest.sh || rc=1
   step "check-skill.selftest.sh" skills/engineering/check-skill/scripts /bin/bash check-skill.selftest.sh || rc=1
+  step "retro-evidence.selftest.sh" skills/sdlc/retro/scripts /bin/bash retro-evidence.selftest.sh || rc=1
   step "install-governance.selftest.sh" skills/engineering/initial-project/scripts /bin/bash install-governance.selftest.sh || rc=1
   step "ci.selftest.sh" . /bin/bash scripts/ci.selftest.sh || rc=1
   step "render.py --selftest" skills/engineering/setup-graph-hooks/scripts/config python3 -I render.py --selftest || rc=1

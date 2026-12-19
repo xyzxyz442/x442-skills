@@ -34,6 +34,11 @@ harness/
 ├── setup-secret-guard-workspace/
 ├── check-skill-workspace/
 ├── release-announcement-workspace/
+├── setup-skill-routing-workspace/
+├── audit-skills-workspace/
+├── debug-workspace/
+├── review-handoff-workspace/
+├── retro-workspace/
 └── agents-md-blocks-workspace/     # cross-skill: the shared AGENTS.md managed-block invariant
 ```
 

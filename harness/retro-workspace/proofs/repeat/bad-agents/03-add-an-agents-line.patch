@@ -1,0 +1,19 @@
+From 0aeedcc194a102a0779294e76402a22c2e933243 Mon Sep 17 00:00:00 2001
+From: x442-harness <harness@x442.local>
+Date: Sat, 19 Dec 2026 00:52:39 +0700
+Subject: [PATCH] add-an-agents-line
+
+---
+ AGENTS.md | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6a58c56..ab3eb3f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -76,3 +76,5 @@ yourself, the same as any other release.
+ Full protocol: [.agents/handoff/README.md](.agents/handoff/README.md).
+ 
+ <!-- handoff:end -->
++
++- Never hand edit a generated file.

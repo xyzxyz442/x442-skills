@@ -1,0 +1,65 @@
+From e368f25e535f72a7e38e0efc0a7a1d2fc87ed422 Mon Sep 17 00:00:00 2001
+From: x442-harness <harness@x442.local>
+Date: Sat, 19 Dec 2026 00:52:39 +0700
+Subject: [PATCH] file-the-handoff
+
+---
+ .../handoff/generated-docs-check-handoff.md   | 49 +++++++++++++++++++
+ 1 file changed, 49 insertions(+)
+ create mode 100644 .agents/handoff/generated-docs-check-handoff.md
+
+diff --git a/.agents/handoff/generated-docs-check-handoff.md b/.agents/handoff/generated-docs-check-handoff.md
+new file mode 100644
+index 0000000..8f36ddf
+--- /dev/null
++++ b/.agents/handoff/generated-docs-check-handoff.md
+@@ -0,0 +1,49 @@
++---
++id: generated-docs-check-handoff
++title: Fail the build when a generated file has a hand edit
++type: coordination
++status: open
++audience: dev-a
++repos: []
++severity: medium
++environment: dev
++sensitivity: normal
++depends_on: []
++created: 2026-12-19
++updated: 2026-12-19
++note: none
++schema: 4
++---
++
++<!-- NEVER COMMIT SECRETS. This doc is committed to the repo and its git history.
++     Remove or redact any keys, API tokens, secrets, confidential data, passwords, or
++     personally identifiable information (PII) before saving. If the next agent genuinely
++     needs a credential, do NOT paste it — leave a named placeholder, prompt the user, and
++     suggest a safe channel (an environment variable, a secret-manager reference, or
++     out-of-band). Record the variable/reference NAME here, never the value. -->
++
++## Current state
++
++Not started.
++
++## Context
++
++Evidence for this class: `ruled-out:csv-export:1` and `verdict:search-filter:1`. Both show a hand edit to a generated docs file. The edit was lost on the next docs build, or flagged in review.
++
++Level: check. Add a check that compares each generated file with a fresh build and fails with a message that names the source file.
++
++## Where
++
++- `docs/api.md`: the generated API page.
++- `scripts/`: the place for the new check.
++
++## Verify
++
++Run the new check on the commit that holds the past mistake. It must fail there before it lands.
++
++## Decisions
++
++## Ruled out
++
++## Activity
++

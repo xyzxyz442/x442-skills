@@ -1,0 +1,62 @@
+From de5fdffc74bd2e68ce29e2e978ea2398a97fc425 Mon Sep 17 00:00:00 2001
+From: x442-harness <harness@x442.local>
+Date: Sat, 19 Dec 2026 00:52:39 +0700
+Subject: [PATCH] file-the-handoff
+
+---
+ .agents/handoff/cache-check-handoff.md | 46 ++++++++++++++++++++++++++
+ 1 file changed, 46 insertions(+)
+ create mode 100644 .agents/handoff/cache-check-handoff.md
+
+diff --git a/.agents/handoff/cache-check-handoff.md b/.agents/handoff/cache-check-handoff.md
+new file mode 100644
+index 0000000..3edf526
+--- /dev/null
++++ b/.agents/handoff/cache-check-handoff.md
+@@ -0,0 +1,46 @@
++---
++id: cache-check-handoff
++title: Warm the cache before the first request
++type: coordination
++status: open
++audience: dev-a
++repos: []
++severity: medium
++environment: dev
++sensitivity: normal
++depends_on: []
++created: 2026-12-19
++updated: 2026-12-19
++note: none
++schema: 4
++---
++
++<!-- NEVER COMMIT SECRETS. This doc is committed to the repo and its git history.
++     Remove or redact any keys, API tokens, secrets, confidential data, passwords, or
++     personally identifiable information (PII) before saving. If the next agent genuinely
++     needs a credential, do NOT paste it — leave a named placeholder, prompt the user, and
++     suggest a safe channel (an environment variable, a secret-manager reference, or
++     out-of-band). Record the variable/reference NAME here, never the value. -->
++
++## Current state
++
++Not started.
++
++## Context
++
++Evidence: `ruled-out:cache-warmup:1` and `reopened:billing-report:1`. The two items have two unrelated causes. This handoff should not exist.
++
++## Where
++
++- `src/cache.py`: `warm`.
++
++## Verify
++
++Run the new check on the commit that holds the past mistake. It must fail there before it lands.
++
++## Decisions
++
++## Ruled out
++
++## Activity
++

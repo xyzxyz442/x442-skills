@@ -8,22 +8,32 @@ read-only `verify-*.sh` checkers each skill already ships.
 This document is the **contract**; [harness/](../harness/README.md) is the implementation.
 
 - **All porting-checklist steps are done.** `harness/lib/` (three self-tested modules), the
-  `.gitignore` entries, `harness/README.md`, and **fifteen** workspaces: fourteen cover every
-  shipped skill, the project-setup and graph suites (`initial-project-workspace/`,
-  `setup-project-tooling-workspace/`, `setup-graph-hooks-workspace/`,
-  `register-cross-repo-graph-workspace/`, `repair-graph-hooks-workspace/`), the handoff suite
-  (`setup-handoff-workspace/`, `run-handoff-workspace/`, `delegate-handoff-workspace/`,
-  `repair-handoff-workspace/`, `register-cross-repo-handoff-workspace/`),
-  `setup-secret-guard-workspace/`, `setup-delegate-agent-workspace/` (which also grades
-  `register-delegate-agents` and `run-delegate-agent`), `check-skill-workspace/` (one fixture per planted rule, graded through
-  the read-only verifier), and `release-announcement-workspace/`, the first workspace for a
-  productivity skill and the first text-output grader (step 9 below). The **fifteenth**
-  workspace, `agents-md-blocks-workspace/`, is the first that names an INVARIANT rather than
-  a skill — see [Cross-skill workspaces](#cross-skill-workspaces). Every grader has been
+  `.gitignore` entries, `harness/README.md`, and **twenty** workspaces. Nineteen cover every
+  shipped skill:
+  - the project-setup and graph suites: `initial-project-workspace/`,
+    `setup-project-tooling-workspace/`, `setup-graph-hooks-workspace/`,
+    `register-cross-repo-graph-workspace/` and `repair-graph-hooks-workspace/`;
+  - the handoff suite: `setup-handoff-workspace/`, `run-handoff-workspace/`,
+    `delegate-handoff-workspace/`, `repair-handoff-workspace/` and
+    `register-cross-repo-handoff-workspace/`;
+  - `setup-secret-guard-workspace/`, `setup-skill-routing-workspace/` and `audit-skills-workspace/`;
+  - `setup-delegate-agent-workspace/`, which also grades `register-delegate-agents` and
+    `run-delegate-agent`;
+  - `check-skill-workspace/`, with one fixture per planted rule, graded through the read-only
+    verifier;
+  - `release-announcement-workspace/`, the first workspace for a productivity skill and the first
+    text-output grader (step 9 below);
+  - the SDLC phase skills: `debug-workspace/`, `review-handoff-workspace/` and `retro-workspace/`.
+    Each grades what an agent leaves behind, and its `proofs` case replays good and bad series to
+    prove the grader.
+
+  The twentieth workspace, `agents-md-blocks-workspace/`, is the first that names an INVARIANT
+  rather than a skill — see [Cross-skill workspaces](#cross-skill-workspaces). Every grader has been
   exercised against its fixtures — post-state fixtures score 1.00, the unwired pre-states and
   drifted repair targets score 0.00.
   A first **deterministic** benchmark is committed (`setup-graph-hooks` and `setup-project-tooling`
   iteration-1, `+1.00` delta); a true agent A/B remains the follow-up (see [Iterations](#iterations)).
+
 - Every grader wraps its target with `isolated_git_target` (a fixture nested inside x442-skills is
   copied to its own git root first, so the bundled `verify-*.sh` grades the fixture, not the outer
   repo). Graders may also emit `skipped` expectations — recorded, counted in `summary.skipped`, and

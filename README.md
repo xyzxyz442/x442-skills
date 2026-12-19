@@ -20,8 +20,9 @@ for sharing later.
 > [`register-cross-repo-handoff`](skills/engineering/register-cross-repo-handoff/SKILL.md)) — all
 > five _beta_. `skills/productivity/` holds
 > [`release-announcement`](skills/productivity/release-announcement/SKILL.md) _(beta)_,
-> `skills/sdlc/` holds two phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_ and
-> [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_, and the non-promoted `skills/personal/` holds the **delegate suite**
+> `skills/sdlc/` holds three phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
+> [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_ and
+> [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_, and the non-promoted `skills/personal/` holds the **delegate suite**
 > ([`register-delegate-agents`](skills/personal/register-delegate-agents/SKILL.md),
 > [`setup-delegate-agent`](skills/personal/setup-delegate-agent/SKILL.md),
 > [`run-delegate-agent`](skills/personal/run-delegate-agent/SKILL.md)).
@@ -44,7 +45,7 @@ The design these skills share — and what they wire into the repos they touch:
 
 - [x] **Iteration 0** — bootstrap: AI context files ([AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), [ANTIGRAVITY.md](ANTIGRAVITY.md), [GEMINI.md](GEMINI.md), [.github/copilot-instructions.md](.github/copilot-instructions.md)), license, editor config, dev-loop scripts under `scripts/`.
 - [x] **Iteration 1** — first skills land under `skills/engineering/`: [`initial-project`](skills/engineering/initial-project/SKILL.md), [`setup-project-tooling`](skills/engineering/setup-project-tooling/SKILL.md) _(experimental at the time; now beta)_, and [`setup-graph-hooks`](skills/engineering/setup-graph-hooks/SKILL.md) (both of which `initial-project` offers to run on completion).
-- [ ] **Iteration 2** — the eval harness — fixtures, graders, and A/B benchmarks that score what a skill actually produces — lands in [`harness/`](harness/README.md), specced by [docs/harness-structure.md](docs/harness-structure.md) and built on the per-skill read-only `verify-*.sh` checkers. Shipped so far: the shared `harness/lib/` graders plus **fifteen** workspaces — fourteen grading one skill each (including a behavioral `setup-graph-hooks` fixture that proves the wired hooks actually steer a search), plus `agents-md-blocks-workspace` for the cross-skill `AGENTS.md` managed-block invariant no single-skill workspace can catch, and the first committed benchmark iterations — deterministic `+1.00` A/B runs for [`setup-graph-hooks`](harness/setup-graph-hooks-workspace/iterations/iteration-1) and [`setup-project-tooling`](harness/setup-project-tooling-workspace/iterations/iteration-1) that exercise the grade → aggregate → benchmark pipeline end-to-end. Still open: workspaces for the two newest `personal/` skills (`register-delegate-agents`, `run-delegate-agent`), a true **agent** A/B (LLM-driven, to measure whether a skill helps a model, not just the structural delta) and tiers 1 and 2 of skill lint and validation (tier 0 has shipped as [`check-skill`](skills/engineering/check-skill/SKILL.md): the harness extraction and the agent A/B run remain).
+- [ ] **Iteration 2** — the eval harness — fixtures, graders, and A/B benchmarks that score what a skill actually produces — lands in [`harness/`](harness/README.md), specced by [docs/harness-structure.md](docs/harness-structure.md) and built on the per-skill read-only `verify-*.sh` checkers. Shipped so far: the shared `harness/lib/` graders plus **twenty** workspaces — nineteen grading the shipped skills (including a behavioral `setup-graph-hooks` fixture that proves the wired hooks actually steer a search), plus `agents-md-blocks-workspace` for the cross-skill `AGENTS.md` managed-block invariant no single-skill workspace can catch, and the first committed benchmark iterations — deterministic `+1.00` A/B runs for [`setup-graph-hooks`](harness/setup-graph-hooks-workspace/iterations/iteration-1) and [`setup-project-tooling`](harness/setup-project-tooling-workspace/iterations/iteration-1) that exercise the grade → aggregate → benchmark pipeline end-to-end. Still open: a true **agent** A/B (LLM-driven, to measure whether a skill helps a model, not just the structural delta) and tiers 1 and 2 of skill lint and validation (tier 0 has shipped as [`check-skill`](skills/engineering/check-skill/SKILL.md): the harness extraction and the agent A/B run remain).
 - [ ] **Iteration 3** — TBD. <!-- TODO -->
 
 ## Layout
@@ -84,7 +85,8 @@ The design these skills share — and what they wire into the repos they touch:
     │   └── register-cross-repo-handoff/  # SKILL.md + scripts/ + assets/  (beta)
     ├── sdlc/                       # category README + phase skills
     │   ├── debug/                  # SKILL.md + scripts/  (beta)
-    │   └── review-handoff/         # SKILL.md + references/  (beta)
+    │   ├── review-handoff/         # SKILL.md + references/  (beta)
+    │   └── retro/                  # SKILL.md + scripts/  (beta)
     ├── productivity/               # category README + skills
     │   └── release-announcement/   # SKILL.md only  (beta)
     └── personal/                   # category README + skills  (not promoted — --personal)
@@ -172,8 +174,9 @@ scripts for Antigravity / Gemini / Copilot land in a later iteration.
 
 ## Skills overview
 
-Sixteen skills: twelve under [`engineering`](skills/engineering/), one under
-[`productivity`](skills/productivity/), and three under [`personal`](skills/personal/) (not
+Twenty-one skills: fourteen under [`engineering`](skills/engineering/), three under
+[`sdlc`](skills/sdlc/), one under [`productivity`](skills/productivity/), and three under
+[`personal`](skills/personal/) (not
 promoted — install with `--personal`). The [skills catalog](skills/README.md) has the full detail
 (status, prerequisites, verification harness, conventions).
 
@@ -220,6 +223,7 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 | ------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`debug`](skills/sdlc/debug/SKILL.md)                   | `beta` | Finds a bug's cause and proves the fix: a loop that goes red before any theory, ruled-out theories kept on the handoff board, and a regression test that failed before the fix.             |
 | [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) | `beta` | Reviews a change cold against its handoff as the spec: spec and standards kept apart, a defect reported only with the command that proves it, and the verdict written as a handoff release. |
+| [`retro`](skills/sdlc/retro/SKILL.md)                   | `beta` | Reads the handoff board and git history since the last retro, groups repeated mistakes into classes, and proposes the highest fix for each. The person picks.                               |
 
 ### Productivity
 

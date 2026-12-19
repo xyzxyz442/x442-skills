@@ -264,6 +264,13 @@ listed in a committed file that changes only by review. Being a signer is not a 
 approval counts, and nothing is refused to someone who is not one.
 _Avoid_: approver, authorizer
 
+**Mistake class**:
+One cause behind repeated mistakes, seen in two or more docs or commits.
+_Avoid_: pattern, theme
+
+**Retro record**:
+The standalone board doc that a retro writes, which marks where the next retro starts.
+
 ## Document
 
 **Type**:
