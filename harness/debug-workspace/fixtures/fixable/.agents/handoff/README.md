@@ -350,10 +350,11 @@ and never enforced: no release reads it.
 ```
 
 `--decision` is one of `approve`, `approve-with-changes` or `reject`. `verify-approval` prints one
-line: the result, or the first cause that stopped it.
+line for each id: the result, or the first cause that stopped it.
 
 - `approve` writes an `## Approval` section and signs it with the key git uses for SSH commit
-  signing (`gpg.format ssh`, `user.signingkey`). Your `handle` must be enrolled in `signers`.
+  signing (`gpg.format ssh`, `user.signingkey`), through `gpg.ssh.program` when git names one.
+  Your `handle` must be enrolled in `signers`.
 - `signers` sits at the board root, in `allowed_signers` format: one line per signer, principal =
   tracker handle, `namespaces="handoff-approval"`, hardware key types only. It changes by review.
 - An approval verifies when the signature checks out for the named signer, the `## Context`,

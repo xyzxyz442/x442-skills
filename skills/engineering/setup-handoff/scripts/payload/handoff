@@ -3361,7 +3361,7 @@ cmd_list() {
       ap_dec="$(doc_section "$f" Approval | sed -n 's/^decision: //p' | head -1)"
       ap_by="$(doc_section "$f" Approval | sed -n 's/^signer: //p' | head -1)"
       (approval_check "$f" "$(meta "$f" id)") > /dev/null 2>&1 && ap_state=verified
-      extra="$extra  approval: $ap_dec by $ap_by ($ap_state)"
+      extra="$extra  approval: $(approval_display "$ap_dec" "$ap_by") ($ap_state)"
     fi
     # A cross-board wait (ADR 0018): when blocked_on names a recognised "external — HOST/OWNER/
     # REPO#ID" reference and that board is cloned on this machine (via the developer's own `boards`
@@ -4581,6 +4581,7 @@ print(" ".join(bad))' "$DIR/handoff.json" 2> /dev/null)"
 # physical path; such a board cannot be cloned, so nothing else can share the answer.
 board_identity() { # -> 12 lowercase hex digits; dies on a shallow clone
   local top root rel
+  sha256_available || die "neither shasum nor sha256sum is installed — one is needed to name this board. Nothing was sent."
   top="$(board_git rev-parse --show-toplevel)"
   root="$(repo_root_commit "$DIR")"
   # A SHALLOW clone has no root commit to find: the commit it checked out has no parent locally, so
@@ -4596,7 +4597,7 @@ board_identity() { # -> 12 lowercase hex digits; dies on a shallow clone
     printf '%s:%s' "$root" "$rel"
   else
     printf 'path:%s' "$(cd "$DIR" && pwd -P)"
-  fi | shasum -a 256 | cut -c1-12
+  fi | sha256_hex | cut -c1-12
 }
 
 # One board mirrors into a tracker (ADR 0017). Reads a tracker listing and returns it with every
@@ -5879,6 +5880,30 @@ cmd_checkpoint() { # <id> [current-state text] [--force-secret REASON]
 APPROVAL_NAMESPACE="handoff-approval"
 APPROVAL_SECTIONS="Context Where Verify Decisions"
 
+# SHA-256 of stdin as bare hex. shasum ships with perl, which a minimal Linux image can lack, so
+# coreutils sha256sum is the fallback. Callers check sha256_available first: under a pipeline an
+# empty hash would read as a changed ask, not as a missing tool.
+sha256_available() { command -v shasum > /dev/null 2>&1 || command -v sha256sum > /dev/null 2>&1; }
+sha256_hex() {
+  if command -v shasum > /dev/null 2>&1; then
+    shasum -a 256 | cut -d' ' -f1
+  else
+    sha256sum | cut -d' ' -f1
+  fi
+}
+
+# What `list` and the banner print for an approval. The doc holds these two lines as plain text,
+# so a value that is not a decision or a handle is shown as malformed: printed verbatim, a doc
+# could write `decision: approve by alice (verified)` and spoof the state that follows it.
+approval_display() { # decision signer -> "DECISION by SIGNER"
+  local d="$1" by="$2"
+  case "$d" in approve | approve-with-changes | reject) ;; *) d="(malformed)" ;; esac
+  case "$by" in
+    "" | *[!A-Za-z0-9._@-]*) by="(malformed)" ;;
+  esac
+  printf '%s by %s' "$d" "$by"
+}
+
 # The ask, hashed. Each approved section contributes its heading and its trimmed body, so an edit to
 # Current state, Ruled out, Suggested skills or Activity after approval does not void it, and an
 # edit to what was asked does.
@@ -5888,7 +5913,7 @@ approval_sections_hash() { # doc-path -> 64-char hex
     printf '## %s\n' "$s"
     doc_section "$1" "$s"
     printf '\n'
-  done | shasum -a 256 | cut -d' ' -f1
+  done | sha256_hex
 }
 
 # The six signed lines. An empty note is written `note:` with no trailing space, because editors
@@ -5963,6 +5988,13 @@ cmd_approve() { # <id> --decision approve|approve-with-changes|reject [--note TE
   h="$(validate_reviewer "$h" 2> /dev/null)" || die "your handle '${HANDOFF_HANDLE:-${HC_HANDLE:-}}' is not usable — no whitespace, colons, quotes, commas, brackets or '#'."
   [ -f "$DIR/signers" ] || die "no signers file at $DIR/signers — enrol signers there first (ADR 0031)."
   command -v ssh-keygen > /dev/null 2>&1 || die "ssh-keygen not found — approvals need OpenSSH 8.2 or later."
+  sha256_available || die "neither shasum nor sha256sum is installed — approvals need one to hash the ask."
+  # Sign with the program git signs commits with: gpg.ssh.program names it when the key lives in
+  # an agent such as a password manager. Verification stays with ssh-keygen.
+  local signer_prog
+  signer_prog="$(git config gpg.ssh.program 2> /dev/null)" || signer_prog=""
+  [ -n "$signer_prog" ] || signer_prog=ssh-keygen
+  command -v "$signer_prog" > /dev/null 2>&1 || die "gpg.ssh.program '$signer_prog' not found — nothing was written."
   local key keytmp
   approval_signing_key || die "no signing key — set git gpg.format=ssh and user.signingkey to your SSH key."
   key="$APPROVAL_KEY"
@@ -5993,7 +6025,7 @@ cmd_approve() { # <id> --decision approve|approve-with-changes|reject [--note TE
   approval_message "$id" "$decision" "$h" "$when" "$hash" "$note" > "$msg"
   echo "About to sign: $decision on $id, sections sha256:$hash" >&2
   echo "If your key asks for a touch now, it is for this approval and nothing else." >&2
-  if ! ssh-keygen -Y sign -n "$APPROVAL_NAMESPACE" -f "$key" < "$msg" > "$sig"; then
+  if ! "$signer_prog" -Y sign -n "$APPROVAL_NAMESPACE" -f "$key" < "$msg" > "$sig"; then
     rm -f "$msg" "$sig" "$base"
     [ -n "$keytmp" ] && rm -f "$keytmp"
     die "signing failed — nothing was written."
@@ -6070,14 +6102,33 @@ print("sk %d" % (sig[p] & 1))
 PY
 }
 
-cmd_verify_approval() { # <id> -> one line on stdout; 0 only when the approval is verified
-  local usage="usage: handoff verify-approval <id>"
-  [ $# -eq 1 ] || die "$usage"
-  case "$1" in --*) reject_unknown_flag "$1" ;; esac
-  local raw="$1" id f
-  id="$(resolve_id "$raw")" || die "unusable id: '$raw' (needs at least one letter or digit)"
-  f="$(doc_of "$id")" || no_such "$id"
-  approval_check "$f" "$id"
+cmd_verify_approval() { # <id>... -> one line on stdout each; 0 only when every approval is verified
+  local usage="usage: handoff verify-approval <id> [<id>...]"
+  [ $# -ge 1 ] || die "$usage"
+  local raw id f rc=0
+  for raw in "$@"; do
+    case "$raw" in --*) reject_unknown_flag "$raw" ;; esac
+  done
+  if [ $# -eq 1 ]; then
+    id="$(resolve_id "$1")" || die "unusable id: '$1' (needs at least one letter or digit)"
+    f="$(doc_of "$id")" || no_such "$id"
+    approval_check "$f" "$id"
+    return
+  fi
+  # Several ids: the session banner checks every approval on the board in one process. A bad id
+  # is one unverified line, never the end of the batch.
+  for raw in "$@"; do
+    if ! id="$(resolve_id "$raw")"; then
+      printf '%s: approval unverified — unusable id\n' "$raw"
+      rc=1
+    elif ! f="$(doc_of "$id")"; then
+      printf '%s: approval unverified — no such handoff\n' "$id"
+      rc=1
+    else
+      approval_check "$f" "$id" || rc=1
+    fi
+  done
+  return "$rc"
 }
 
 # True when a principal pattern in the signers file matches the handle, so an unknown signer can be
@@ -6133,7 +6184,7 @@ approval_check() { # doc-path id -> one line on stdout; 0 only when the approval
     unverified "ssh-keygen not found — cannot check the signature"
     return 1
   }
-  local msg sig rc=0 presence
+  local msg sig rc=0 presence verr
   msg="$(mktemp)" || die "mktemp failed"
   sig="$(mktemp)" || die "mktemp failed"
   approval_message "$a_id" "$a_dec" "$a_sig" "$a_time" "$a_hash" "$a_note" > "$msg"
@@ -6141,8 +6192,16 @@ approval_check() { # doc-path id -> one line on stdout; 0 only when the approval
   if ! approval_signer_listed "$DIR/signers" "$a_sig"; then
     unverified "signer '$a_sig' is not in signers"
     rc=1
-  elif ! ssh-keygen -Y verify -f "$DIR/signers" -I "$a_sig" -n "$APPROVAL_NAMESPACE" -s "$sig" < "$msg" > /dev/null 2>&1; then
-    unverified "signature does not verify for signer '$a_sig' in signers"
+  elif ! sha256_available; then
+    unverified "neither shasum nor sha256sum is installed — cannot hash the ask"
+    rc=1
+  elif ! verr="$(ssh-keygen -Y verify -f "$DIR/signers" -I "$a_sig" -n "$APPROVAL_NAMESPACE" -s "$sig" < "$msg" 2>&1 > /dev/null)"; then
+    case "$verr" in
+      *"illegal option"* | *"invalid option"* | *"unknown option"*)
+        unverified "this ssh-keygen has no -Y verify — OpenSSH 8.2 or later is needed"
+        ;;
+      *) unverified "signature does not verify for signer '$a_sig' in signers" ;;
+    esac
     rc=1
   elif [ "$(approval_sections_hash "$f")" != "$a_hash" ]; then
     unverified "changed since approval"
@@ -7540,6 +7599,6 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_locations "$@"
       ;;
-    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id> | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
+    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id>... | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
   esac
 fi
