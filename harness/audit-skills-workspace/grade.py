@@ -16,6 +16,7 @@ Usage:
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -292,14 +293,16 @@ def grade_upstream_sources(fixture: Path) -> list:
             proc.stdout + proc.stderr,
         )
     )
-    commands = [ln.strip().strip("`") for ln in report.splitlines() if "pnpm dlx" in ln]
+    lines = [ln for ln in report.splitlines() if "pnpm dlx" in ln]
+    commands = [c for ln in lines for c in re.findall(r"`(pnpm dlx [^`]*)`", ln)]
     out.append(
         gc.expectation(
-            "each new skill carries its pinned command, and the agent carries none",
+            "each new skill carries its pinned command and release kind, and the agent carries none",
             sorted(commands)
             == sorted(PIN % (head, name) for name in ("acme-one", "acme-two"))
+            and all(ln.endswith("(release: untagged)") for ln in lines)
             and "agents/acme-helper.md" in report,
-            json.dumps(commands),
+            json.dumps(lines),
         )
     )
     seed_file = fixture.resolve() / "seed.md"
