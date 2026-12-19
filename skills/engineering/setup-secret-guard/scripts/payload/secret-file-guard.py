@@ -447,6 +447,25 @@ def _ansi_char(seq: str):
     return ANSI_SIMPLE.get(kind)
 
 
+CASE_RE = re.compile(r"case\s+\S+\s+in(?![\w-])")
+ESAC_RE = re.compile(r"esac(?![\w-])")
+# Words after which the next word is a command, so `case` there is the keyword.
+COMMAND_LEADERS = ("then", "do", "else", "{", "!")
+
+
+def _command_word(cmd: str, i: int) -> bool:
+    """Does the word at `i` sit where the shell expects a command, not an argument?"""
+    j = i - 1
+    while j >= 0 and cmd[j] in " \t":
+        j -= 1
+    if j < 0 or cmd[j] in ";&|(`\n":
+        return True
+    k = j
+    while k >= 0 and not cmd[k].isspace() and cmd[k] not in ";&|(`":
+        k -= 1
+    return cmd[k + 1 : j + 1] in COMMAND_LEADERS
+
+
 def _exec_mask(cmd: str):
     """Per character: True where the shell executes it as code.
 
@@ -542,6 +561,16 @@ def _exec_mask(cmd: str):
             i += 1
         elif c == "}" and top == "brace":
             stack.pop()
+        elif top != "brace" and CASE_RE.match(cmd, i) and _command_word(cmd, i):
+            # A case pattern's `)` closes no substitution: `$(case x in x) cat .env ;; esac)`
+            # runs the read in bash 4+ and zsh. Only the `)` after `esac` closes it.
+            stack.append("case")
+            i += 4
+            continue
+        elif top == "case" and ESAC_RE.match(cmd, i) and _command_word(cmd, i):
+            stack.pop()
+            i += 4
+            continue
         elif c == "(":
             stack.append("paren")
         elif c == ")" and top in ("sub", "paren"):
