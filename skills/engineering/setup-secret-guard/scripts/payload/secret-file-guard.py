@@ -293,14 +293,28 @@ def _resolve(token: str, cwd: str) -> str:
     return t
 
 
-def leaks(token: str, cwd: str) -> bool:
+def leaks(token: str, cwd: str, guess: bool = True) -> bool:
     """Would reading this token's file raw put a credential in the transcript?
 
     Filename patterns catch the well-known names. The content probe catches the
     rest -- an ordinary `appsettings.json` whose `database.password` is set.
+    `guess=False` drops the two guesses for a path that cannot be opened here: a variable,
+    and a config extension. Only a name or a content probe then says yes.
     """
     if SECRET_RE.search(token):
         return True
+    if not guess:
+        path = _resolve(token, cwd)
+        try:
+            return bool(
+                contains_secrets
+                and "$" not in token
+                and "`" not in token
+                and os.path.isfile(path)
+                and contains_secrets(path)
+            )
+        except Exception:
+            return False
     # A path the shell has yet to expand -- a variable, a substitution -- cannot be opened here,
     # and its name may say nothing (`config.uat`). The viewer re-decides at runtime with the
     # real path and prints a clean file byte-identical, so routing it costs nothing. A token
@@ -1169,13 +1183,19 @@ def rewrite_reads(cmd: str, cwd: str = ""):
 
 
 # A verb at the head of a stage, used by the backstop below. `$(<` is the read shorthand.
-STAGE_VERB = re.compile(rf"(?<![-/\w.])({REDACTABLE_VERBS})\b|\$\(\s*(<)(?![<(&>])")
+# `head=$(...)` assigns a variable named `head`; it runs no reader.
+STAGE_VERB = re.compile(
+    rf"(?<![-/\w.])({REDACTABLE_VERBS})\b(?!=)|\$\(\s*(<)(?![<(&>])"
+)
+# An output redirection, with its target joined (`2>err.log`, `>&2`) or in the next word.
+# The target is written, not read: `cat > $W/notes.md <<'EOF'` reads nothing from it.
+OUT_REDIRECT = re.compile(r"\d*(?:&>>?|>>?\|?)(\S*)")
 # A stage that is only an input redirection. zsh runs it through its pager and prints the
 # file; bash runs nothing. `< .env wc -l` names a command, which reads stdin itself.
 BARE_REDIRECT = re.compile(rf"\s*<\s*({READ_TOKEN})\s*")
 
 
-def missed_reads(cmd: str, cwd: str, limit: int = 40):
+def missed_reads(cmd: str, cwd: str, limit: int = 40, guess: bool = True):
     """Credential reads the rewriter did not catch.
 
     The rewriter is one regex over a whole shell line, and the defect this exists for was
@@ -1197,7 +1217,7 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
             continue
         bare = BARE_REDIRECT.fullmatch(stage)
         if bare:
-            if leaks(bare.group(1), cwd):
+            if leaks(bare.group(1), cwd, guess):
                 found.append(bare.group(1))
             continue
         code = _exec_mask(stage)[0]
@@ -1211,7 +1231,7 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
         # does not end them, and `.env` after it is still read.
         depth = 0
         in_bt = stage[:verb_at].replace("\\`", "").count("`") % 2
-        prev = ""
+        prev, target = "", False
         for tm in re.finditer(r"\S+", stage[vm.end() :]):
             tok, at = tm.group(0), vm.end() + tm.start()
             closed = False
@@ -1229,11 +1249,20 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40):
             # Only a VARIABLE after one of this verb's value-taking flags is that flag's value:
             # `-n` is a plain flag for cat, and skipping what followed it hid `cat -n .env`.
             value, prev = _is_flag_value(vm.group(1), prev, tok), tok
-            skip = tok.startswith("-") or (tok.startswith("+") and variable) or value
+            redirect = OUT_REDIRECT.fullmatch(tok)
+            # A bare `>` makes the next word its target; a joined target is this word.
+            written, target = target, bool(redirect and not redirect.group(1))
+            skip = (
+                written
+                or bool(redirect)
+                or tok.startswith("-")
+                or (tok.startswith("+") and variable)
+                or value
+            )
             if not skip and probes < limit:
                 probes += 1
                 tok = split_closers(tok)[0]
-                if tok and leaks(tok, cwd):
+                if tok and leaks(tok, cwd, guess):
                     found.append(tok)
             if closed:
                 break
@@ -1244,9 +1273,12 @@ def backstop(cmd: str, cwd: str, updated=None):
     """Last line of defence: never exit quiet on a read that still looks credential-bearing.
 
     `updated` is the rewritten tool input when other reads in `cmd` were routed: the ask then
-    runs that, so approving the one missed read does not also print the routed ones raw.
+    runs that, so approving the one missed read does not also print the routed ones raw. A
+    path that cannot be opened here asks only when nothing was routed. Beside a routed read
+    it asked on honest loops (`for f in ...; do tail -n+2 $f`) in a replay of real sessions,
+    which ADR 0026 rules out.
     """
-    missed = missed_reads(cmd, cwd)
+    missed = missed_reads(cmd, cwd, guess=updated is None)
     if missed:
         emit(
             "ask",

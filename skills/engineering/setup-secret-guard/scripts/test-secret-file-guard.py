@@ -406,6 +406,21 @@ def read_gap_cases():
         "ssh-keygen -l -f key.pub",
         "ls ~/.ssh/config",
         "redact-view .env | head -3",
+        # A redirection target is written, not read, and `head=` names a variable. Each one
+        # asked before, and a backstop that runs after a rewrite made them ask far more often.
+        "cat > $W/progress.md <<'EOF'\nTask 1 done\nEOF",
+        'cat >> "$W/progress.md" <<EOF\nTask 2 done\nEOF',
+        "head -c 600 /dev/urandom > $SP/x.png",
+        "head -1 README.md 2>$S/err.log >$S/out.log",
+        "head=$(git rev-parse --short HEAD)",
+    )
+    # Beside a read that is rewritten, those shapes must not turn the rewrite into an ask.
+    beside = (
+        "cat .env; cat >> $W/progress.md <<'EOF'\nTask 1 done\nEOF",
+        "cat .env; head=$(git rev-parse --short HEAD)",
+        # After a rewrite, only a credential-named or credential-holding file asks. A path the
+        # guard cannot resolve asked here on 29 honest commands in a replay of real sessions.
+        "cat .env; for f in $(git ls-files); do tail -n+2 $f; done",
     )
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, ".env"), "w") as fh:
@@ -445,6 +460,11 @@ def read_gap_cases():
             decision, updated = decide(cmd, d)
             if decision != "allow" or (updated and "redact-view" in updated):
                 failures.append(f"read-gap/control: {cmd!r} was interfered with")
+        for cmd in beside:
+            checked += 1
+            ok, decision, _ = _rewritten(cmd, d)
+            if not ok:
+                failures.append(f"read-gap/beside: {cmd!r} gave {decision}")
     return checked, failures
 
 
