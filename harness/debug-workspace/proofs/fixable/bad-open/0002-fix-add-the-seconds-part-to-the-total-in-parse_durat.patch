@@ -58,7 +58,7 @@ index 0000000..521db79
 +     `--verified-by`. Optionally add a `verify:` frontmatter command (never auto-run).
 +     Evidence that names a command, a file:line, or a commit is checkable by the next reader;
 +     evidence that names none of those is a claim about somebody's memory. -->
-+
++`python3 -m unittest discover -s tests -t .` fails on test_seconds_after_hours before the fix and passes after it.
 +## Decisions
 +
 +<!-- Anything settled that the next agent must not relitigate. -->

@@ -252,6 +252,26 @@ def no_findings_at(
     )
 
 
+def frontmatter(path: Path) -> dict:
+    """The `key: value` lines between a leading `---` and the next `---`, as a dict.
+
+    A doc whose closing `---` is missing has no frontmatter: reading on would take body lines,
+    such as a `status:` in prose, for keys. A missing file has none either. One surrounding run
+    of quote characters is stripped from each value.
+    """
+    if not path.is_file():
+        return {}
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not lines or lines[0] != "---" or "---" not in lines[1:]:
+        return {}
+    fm = {}
+    for ln in lines[1 : lines.index("---", 1)]:
+        key, sep, val = ln.partition(":")
+        if sep:
+            fm[key.strip()] = val.strip().strip("\"'")
+    return fm
+
+
 def _rollup(expectations: list[Expectation]) -> dict:
     """Tally a list of expectations into the `summary` block.
 
@@ -512,6 +532,18 @@ def _selftest() -> int:
         assert not no_fabrication(root, "AGENTS.md")["passed"]
         assert json_roundtrip(root, "cfg.json")["passed"]
         assert not json_roundtrip(root, "AGENTS.md")["passed"]
+
+        (root / "ok.md").write_text(
+            "---\nstatus: 'done'\n---\nbody: x\n", encoding="utf-8"
+        )
+        (root / "open.md").write_text(
+            "---\nstatus: open\nstatus: done\n", encoding="utf-8"
+        )
+        assert frontmatter(root / "ok.md") == {"status": "done"}
+        assert (
+            frontmatter(root / "open.md") == {}
+        ), "an unclosed block is not frontmatter"
+        assert frontmatter(root / "absent.md") == {}
 
         # A verifier that prints no Summary line must FAIL, not silently pass.
         bad = root / "verify-silent.sh"

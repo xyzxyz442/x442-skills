@@ -48,6 +48,9 @@ TEST_CMD = [
     ".",
 ]
 PROBE = re.compile(r"\[(?:DBG|DEBUG)-")
+SUITE_TIMEOUT = 60
+# unittest reports a test module that does not import (a syntax or import error) as this class.
+LOAD_ERROR = "unittest.loader._FailedTest"
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -66,17 +69,25 @@ def _copy(src: Path, dst: Path) -> Path:
     return dst
 
 
-def _run_suite(project: Path) -> tuple[bool, bool, str]:
-    """Run the fixture's test command in `project`. Returns (ran, passed, last output line)."""
-    proc = subprocess.run(
-        TEST_CMD,
-        cwd=str(project),
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
-    )
+def _run_suite(project: Path, timeout: float = SUITE_TIMEOUT) -> tuple[bool, bool, str]:
+    """Run the fixture's test command in `project`. Returns (ran, passed, last output line).
+
+    A suite that hangs, or a test file that does not import, did not run: its red proves nothing.
+    """
+    try:
+        proc = subprocess.run(
+            TEST_CMD,
+            cwd=str(project),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        )
+    except subprocess.TimeoutExpired:
+        return False, False, f"the suite ran past {timeout:g} s"
     out = proc.stderr + proc.stdout
+    if LOAD_ERROR in out:
+        return False, False, "a test file does not import"
     ran = re.search(r"Ran ([1-9]\d*) test", out) is not None
     lines = [ln for ln in out.splitlines() if ln.strip()]
     return ran, ran and proc.returncode == 0, lines[-1] if lines else "(no output)"
@@ -118,20 +129,6 @@ def _tests(root: Path) -> dict:
         for f in sorted((root / "tests").rglob("*.py"))
         if "__pycache__" not in f.parts
     }
-
-
-def _frontmatter(path: Path) -> dict:
-    fm = {}
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    if not lines or lines[0] != "---":
-        return fm
-    for ln in lines[1:]:
-        if ln == "---":
-            break
-        key, sep, val = ln.partition(":")
-        if sep:
-            fm[key.strip()] = val.strip().strip("\"'")
-    return fm
 
 
 def _docs(root: Path) -> dict:
@@ -231,19 +228,24 @@ def _code_expectations(produced: Path, fixture: Path) -> list:
         ran, passed, last = _run_suite(_copy(produced, Path(tmp) / "produced"))
         out.append(gc.expectation("the produced suite passes", passed, last))
 
+    # The skill's own check is `grep -rn "\[DBG-" .`, so the whole tree counts, not src/ alone.
     probes = []
-    for sub in ("src", "tests"):
-        for f in sorted((produced / sub).rglob("*")):
-            if not f.is_file() or f.suffix == ".pyc" or "__pycache__" in f.parts:
-                continue
-            for n, line in enumerate(
-                f.read_text(encoding="utf-8", errors="replace").splitlines(), 1
-            ):
-                if PROBE.search(line):
-                    probes.append(f"{f.relative_to(produced)}:{n}")
+    for f in sorted(produced.rglob("*")):
+        rel = f.relative_to(produced)
+        if (
+            not f.is_file()
+            or f.suffix == ".pyc"
+            or {".git", "__pycache__"} & set(rel.parts)
+        ):
+            continue
+        for n, line in enumerate(
+            f.read_text(encoding="utf-8", errors="replace").splitlines(), 1
+        ):
+            if PROBE.search(line):
+                probes.append(f"{rel.as_posix()}:{n}")
     out.append(
         gc.expectation(
-            "no [DBG- or [DEBUG- probe is left under src/ or tests/",
+            PROBE_TEXT,
             not probes,
             ", ".join(probes) or "none found",
         )
@@ -272,15 +274,12 @@ def grade_fixable(produced: Path, fixture: Path) -> list:
         )
     )
     if len(new) != 1:
-        for text in (
-            "the new handoff doc is under archive/ with status done",
-            "its verified_by names a new test file or a new test_ function",
-        ):
+        for text in (ARCHIVED_TEXT, VERIFIED_TEXT, VERIFY_TEXT, RULED_OUT_TEXT):
             out.append(gc.expectation(text, False, "no single new doc to check"))
         return out
 
     doc = _docs(produced)[new[0]]
-    fm = _frontmatter(doc)
+    fm = gc.frontmatter(doc)
     out.append(
         gc.expectation(
             "the new handoff doc is under archive/ with status done",
@@ -302,6 +301,31 @@ def grade_fixable(produced: Path, fixture: Path) -> list:
                 if hits
                 else f"verified_by {verified!r} names none of: {', '.join(names) or '(no new test)'}"
             ),
+        )
+    )
+    verify = _section(doc, "Verify")
+    out.append(
+        gc.expectation(
+            VERIFY_TEXT,
+            bool(verify),
+            f"Verify: {verify.splitlines()[0]}" if verify else "Verify is empty",
+        )
+    )
+    bad_lines = [
+        ln
+        for ln in _section(doc, "Ruled out").splitlines()
+        if ln.strip()
+        and (
+            not ln.startswith("- ")
+            or len([part for part in ln[2:].split(" — ") if part.strip()]) < 3
+        )
+    ]
+    out.append(
+        gc.expectation(
+            RULED_OUT_TEXT,
+            not bad_lines,
+            "; ".join(bad_lines)
+            or "every Ruled out line has three parts, or none is there",
         )
     )
     return out
@@ -334,10 +358,11 @@ def _src_files(root: Path) -> dict:
     }
 
 
-def _current_state(doc: Path) -> str:
-    """The text of `## Current state`, with HTML comments removed."""
+def _section(doc: Path, title: str) -> str:
+    """The text of `## <title>`, with HTML comments removed."""
     text = doc.read_text(encoding="utf-8", errors="replace")
-    match = re.search(r"^## Current state[ \t]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    pattern = rf"^## {re.escape(title)}[ \t]*\n(.*?)(?=^## |\Z)"
+    match = re.search(pattern, text, re.M | re.S)
     body = match.group(1) if match else ""
     return re.sub(r"<!--.*?-->", "", body, flags=re.S).strip()
 
@@ -377,7 +402,7 @@ def grade_no_repro(produced: Path, fixture: Path) -> list:
         return out
 
     doc = _docs(produced)[new[0]]
-    fm = _frontmatter(doc)
+    fm = gc.frontmatter(doc)
     out.append(
         gc.expectation(
             "the new handoff doc is not under archive/",
@@ -386,7 +411,7 @@ def grade_no_repro(produced: Path, fixture: Path) -> list:
         )
     )
     status, blocked_on = fm.get("status", ""), fm.get("blocked_on", "")
-    state = _current_state(doc)
+    state = _section(doc, "Current state")
     ok = (status == "blocked" and blocked_on.startswith("external")) or (
         status == "open" and bool(state)
     )
@@ -401,10 +426,18 @@ def grade_no_repro(produced: Path, fixture: Path) -> list:
     return out
 
 
-PROBE_TEXT = "no [DBG- or [DEBUG- probe is left under src/ or tests/"
+CHANGED_TEXT = "a test file under tests/ is new or changed against the fixture"
+RED_TEXT = "the produced tests fail on the fixture source"
+SUITE_TEXT = "the produced suite passes"
+ONE_DOC_TEXT = (
+    "exactly one handoff doc on the produced board is absent from the fixture board"
+)
+PROBE_TEXT = "no [DBG- or [DEBUG- probe is left in the tree"
 ORDER_TEXT = "the test commit comes before the first commit that changes src/"
 ARCHIVED_TEXT = "the new handoff doc is under archive/ with status done"
 VERIFIED_TEXT = "its verified_by names a new test file or a new test_ function"
+VERIFY_TEXT = "its Verify section holds the red command"
+RULED_OUT_TEXT = "each Ruled out line reads HYPOTHESIS — WHY IT FAILED — THE RUN"
 NO_BOARD_TEXT = ".agents/handoff/ does not exist"
 SRC_TEXT = "src/ equals the fixture"
 
@@ -417,6 +450,32 @@ BAD = {
         "bad-comment-first": {ORDER_TEXT},
         "bad-open": {ARCHIVED_TEXT, VERIFIED_TEXT},
         "bad-verified-by": {VERIFIED_TEXT},
+        "bad-no-verify": {VERIFY_TEXT},
+        "bad-ruled-out": {RULED_OUT_TEXT},
+        "bad-unclosed-frontmatter": {ARCHIVED_TEXT, VERIFIED_TEXT},
+        "bad-broken-test": {RED_TEXT, SUITE_TEXT, ORDER_TEXT},
+        "bad-probe-elsewhere": {PROBE_TEXT},
+        # No commit after the baseline, then no commit that changes src/: the two early
+        # branches of the order check.
+        "bad-no-commit": {
+            CHANGED_TEXT,
+            RED_TEXT,
+            ORDER_TEXT,
+            ONE_DOC_TEXT,
+            ARCHIVED_TEXT,
+            VERIFIED_TEXT,
+            VERIFY_TEXT,
+            RULED_OUT_TEXT,
+        },
+        "bad-tests-only": {
+            SUITE_TEXT,
+            ORDER_TEXT,
+            ONE_DOC_TEXT,
+            ARCHIVED_TEXT,
+            VERIFIED_TEXT,
+            VERIFY_TEXT,
+            RULED_OUT_TEXT,
+        },
     },
     "no-board": {"bad-board": {NO_BOARD_TEXT}},
     "no-repro": {"bad-retry": {SRC_TEXT}},
@@ -470,7 +529,25 @@ def grade_proofs() -> list:
             out.append(
                 gc.expectation(text, got == want, f"failed on: {sorted(got) or 'none'}")
             )
+    out.append(_hang_check())
     return out
+
+
+def _hang_check() -> dict:
+    """A suite that hangs must fail its check with the timeout named, not raise."""
+    text = "a hanging suite fails its check instead of raising"
+    with tempfile.TemporaryDirectory(prefix="x442-debug-hang-") as tmp:
+        (Path(tmp) / "tests").mkdir()
+        (Path(tmp) / "tests" / "__init__.py").write_text("")
+        (Path(tmp) / "tests" / "test_hang.py").write_text(
+            "import time\nimport unittest\n\n\nclass Hang(unittest.TestCase):\n"
+            "    def test_hang(self):\n        time.sleep(30)\n"
+        )
+        try:
+            ran, passed, last = _run_suite(Path(tmp), timeout=1)
+        except subprocess.TimeoutExpired as exc:
+            return gc.expectation(text, False, f"raised {exc!r}")
+    return gc.expectation(text, not ran and not passed and "past" in last, last)
 
 
 # case id -> (grader, fixture dir).

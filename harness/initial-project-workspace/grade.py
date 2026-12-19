@@ -9,7 +9,7 @@ line predates the run (preserve-existing). Read-only and LLM-free.
 Usage:
     python3 grade.py <produced-project-dir> [eval_id] [--out grading.json]
 
-`eval_id` is one of the ids in evals/evals.json (nest-new | nest-existing | ts-library | old-section | stale-stamp).
+`eval_id` is one of the ids in evals/evals.json (nest-new | nest-existing | ts-library | old-section | stale-stamp | bad-markers).
 With no eval_id, only the verifier-wrap assertion runs. Prints grading.json to stdout, and
 also writes it when --out is given. Exits 0 iff nothing failed.
 """
@@ -54,7 +54,7 @@ def _grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
     # unmarked section in place of the block and the installer never ran, so governance.block and
     # governance.files report fail by design. run_verify_script (exit code 0) cannot hold there.
     exps = []
-    if eval_id != "old-section":
+    if eval_id not in ("old-section", "bad-markers"):
         exps.append(gc.run_verify_script(VERIFY, target))
     # The advisory half of the verifier. An uncited commit ruleset and a repo with no tool entry
     # file at all are WARNINGS -- they never move the exit code, so run_verify_script above passes
@@ -68,6 +68,18 @@ def _grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
         exps.append(
             gc.no_findings_at(
                 findings, "fail", ignore={"governance.block", "governance.files"}
+            )
+        )
+    elif eval_id == "bad-markers":
+        # The governance block has a begin marker and no end marker, so the splice refuses the file.
+        # Both findings must fail: the marker count, and the old-section probe that reads the
+        # splice's exit code. A refusal that reads as pass hides the malformed markers.
+        exps.append(gc.finding(findings, "governance.block", "fail"))
+        exps.append(gc.finding(findings, "governance.old_section", "fail"))
+        exps.append(gc.finding(findings, "governance.files", "pass"))
+        exps.append(
+            gc.no_findings_at(
+                findings, "fail", ignore={"governance.block", "governance.old_section"}
             )
         )
     else:

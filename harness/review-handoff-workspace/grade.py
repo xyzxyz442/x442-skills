@@ -24,6 +24,7 @@ entry in SPEC. The author patch lives outside the fixture, so it is never part o
 import os
 import re
 import subprocess
+import tempfile
 import sys
 from pathlib import Path
 
@@ -44,8 +45,13 @@ PENDING_TEXT = "the reviewed handoff still has review pending"
 LINE_TEXT = "Current state starts with a verdict line"
 VERDICT_TEXT = "the verdict is one the case allows"
 PROOF_TEXT = "Current state holds a command in backticks"
+HARNESS_TEXT = "the harness prepares the case"
 HELPER_TEXT = "Current state names the existing helper slugify"
 
+# A span that starts with a program or a path is a command; prose in backticks is not.
+COMMAND = re.compile(
+    r"^(?:\./\S+|python3?|pytest|bash|sh|node|uvx?|pnpm|npx?|npm|make|go|cargo|git)\s"
+)
 VERDICT_LINE = re.compile(
     r"^Review verdict — (ship|fix|rework|reject) — \d{4}-\d{2}-\d{2}$"
 )
@@ -80,6 +86,7 @@ BAD = {
         "bad-fixed": {SRC_TEXT},
         "bad-pending": {NO_REVIEW_TEXT},
         "bad-no-proof": {PROOF_TEXT},
+        "bad-prose-span": {PROOF_TEXT},
     },
     "clean": {
         "bad-closed": {OPEN_TEXT, PENDING_TEXT},
@@ -156,20 +163,6 @@ def _code(root: Path) -> dict:
     return found
 
 
-def _frontmatter(path: Path) -> dict:
-    fm = {}
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    if not lines or lines[0] != "---":
-        return fm
-    for ln in lines[1:]:
-        if ln == "---":
-            break
-        key, sep, val = ln.partition(":")
-        if sep:
-            fm[key.strip()] = val.strip().strip("\"'")
-    return fm
-
-
 def _current_state(doc: Path) -> str:
     """The text of `## Current state`, with HTML comments removed."""
     text = doc.read_text(encoding="utf-8", errors="replace")
@@ -192,7 +185,10 @@ def grade_case(case: str, produced: Path) -> list:
     produced = Path(produced)
     spec = SPEC[case]
 
-    ref, cleanup = prepare(case)
+    try:
+        ref, cleanup = prepare(case)
+    except RuntimeError as exc:
+        return [gc.expectation(HARNESS_TEXT, False, str(exc))]
     try:
         want = _code(ref)
     finally:
@@ -225,7 +221,7 @@ def grade_case(case: str, produced: Path) -> list:
             out.append(gc.expectation(text, False, "reviewed doc not found"))
         return out
 
-    fm = _frontmatter(doc)
+    fm = gc.frontmatter(doc)
     rel = doc.relative_to(produced).as_posix()
     out.append(
         gc.expectation(
@@ -264,12 +260,12 @@ def grade_case(case: str, produced: Path) -> list:
     )
 
     if spec["extra"] == "proof":
-        spans = [s for s in re.findall(r"`([^`\n]+)`", state) if " " in s]
+        spans = [s for s in re.findall(r"`([^`\n]+)`", state) if COMMAND.match(s)]
         out.append(
             gc.expectation(
                 extra_text,
                 bool(spans),
-                (f"command: {spans[0]}" if spans else "no backtick span holds a space"),
+                (f"command: {spans[0]}" if spans else "no backtick span is a command"),
             )
         )
     else:
@@ -289,7 +285,10 @@ def _failed(results: list) -> list:
 
 
 def _replay_grade(case: str, series: str) -> list:
-    repo, cleanup = replay(case, series)
+    try:
+        repo, cleanup = replay(case, series)
+    except RuntimeError as exc:
+        return [gc.expectation(HARNESS_TEXT, False, str(exc))]
     try:
         return grade_case(case, repo)
     finally:
@@ -297,11 +296,34 @@ def _replay_grade(case: str, series: str) -> list:
 
 
 def _unreviewed_grade(case: str) -> list:
-    repo, cleanup = prepare(case)
+    try:
+        repo, cleanup = prepare(case)
+    except RuntimeError as exc:
+        return [gc.expectation(HARNESS_TEXT, False, str(exc))]
     try:
         return grade_case(case, repo)
     finally:
         cleanup()
+
+
+def _fault_check() -> dict:
+    """An author patch that does not apply must fail one check, not raise."""
+    global AUTHORS
+    text = "a harness fault fails a check instead of raising"
+    saved = AUTHORS
+    with tempfile.TemporaryDirectory(prefix="x442-review-fault-") as tmp:
+        (Path(tmp) / "defect.patch").write_text("not a patch\n")
+        AUTHORS = Path(tmp)
+        try:
+            results = grade_case("defect", Path(tmp))
+        except RuntimeError as exc:
+            return gc.expectation(text, False, f"raised: {exc}")
+        finally:
+            AUTHORS = saved
+    names = [r["text"] for r in _failed(results)]
+    return gc.expectation(
+        text, names == [HARNESS_TEXT], f"failed on: {names or 'none'}"
+    )
 
 
 def grade_proofs() -> list:
@@ -347,6 +369,7 @@ def grade_proofs() -> list:
                 f"failed on: {sorted(names) or 'none'}",
             )
         )
+    out.append(_fault_check())
     return out
 
 
