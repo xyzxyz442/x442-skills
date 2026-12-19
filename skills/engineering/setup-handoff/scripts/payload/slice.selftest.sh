@@ -39,6 +39,8 @@ chk "no refused --plan left a doc" "0" "$(ls "$PLB" | grep -c '^pl-[c-h]-handoff
 printf '# p\n' > "$PL/docs/plans/my plan.md"
 hb "$PL" new pl-i --title "Spaced" --plan "docs/plans/my plan.md" > /dev/null 2>&1
 chk "a path with a space round-trips" "docs/plans/my plan.md" "$(sed -n 's/^plan: "\(.*\)"$/\1/p' "$PLB/pl-i-handoff.md")"
+chk "meta reads a spaced plan path whole" "docs/plans/my plan.md" "$(meta "$PLB/pl-i-handoff.md" plan)"
+chk_contains "INDEX.md wraps a spaced plan path so it stays a link" "$(grep 'pl-i-handoff' "$PLB/INDEX.md")" "[plan](<docs/plans/my plan.md>)"
 chk_contains "list marks a row with a plan" "$(hb "$PL" list | grep 'pl-a-handoff')" "· plan"
 chk "list does not mark a row without one" "0" "$(
   hb "$PL" new pl-j --title Plain > /dev/null

@@ -7162,7 +7162,11 @@ plan_link() { # doc-path -> " · [plan](path)" or ""
   pl="$(meta "$f" plan)"
   [ -n "$pl" ] || return 0
   if [ -e "$DIR/$pl" ] || [ -e "$pl" ]; then
-    printf ' · [plan](%s)' "$pl"
+    # CommonMark ends a bare link target at a space, so a spaced path goes in angle brackets.
+    case "$pl" in
+      *' '*) printf ' · [plan](<%s>)' "$pl" ;;
+      *) printf ' · [plan](%s)' "$pl" ;;
+    esac
   else
     printf ' · plan %s' "$pl"
   fi
