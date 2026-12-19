@@ -630,6 +630,20 @@ def _heredoc_lines(cmd: str):
         pos += len(line) + 1
 
 
+def _marker_stage(line: str, marker) -> str:
+    """The text of the stage that a heredoc's `<<` sits in, up to the `<<`.
+
+    Only that stage reads the body. In `python3 t.py && git commit -F - <<'EOF'` the runner
+    runs first and reads nothing, so the commit message is not a script.
+    """
+    head = line[: marker.start()]
+    code = _exec_mask(head)[0]
+    k = len(head)
+    while k > 0 and not (code[k - 1] and head[k - 1] in ";&|"):
+        k -= 1
+    return head[k:]
+
+
 class HeredocBody(NamedTuple):
     """A heredoc body by character offset, and how the shell treats it."""
 
@@ -648,7 +662,7 @@ def _heredoc_bodies(cmd: str):
     bodies, opened = [], None
     for line, pos, kind, marker in _heredoc_lines(cmd):
         if kind == "cmd" and marker:
-            head = line[: marker.start()]
+            head = _marker_stage(line, marker)
             fed = bool(HEREDOC_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head))
             expands = not re.search(r"[\"']", marker.group(0))
             opened = (pos + len(line) + 1, fed, expands)
@@ -1183,7 +1197,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
             out.append(line)
             continue
         if marker:
-            head = line[: marker.start()]
+            head = _marker_stage(line, marker)
             fed = bool(HEREDOC_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head))
         out.append(rewrite_line(line))
     return "\n".join(out), touched, embedded

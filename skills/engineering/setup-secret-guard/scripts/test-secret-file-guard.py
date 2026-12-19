@@ -384,6 +384,8 @@ def read_gap_cases():
         'echo "$(ssh host cat .env)"',
         # zsh still reads the file with a second redirection; the rewrite does not fit it.
         'echo "$(< .env 2>/dev/null)"',
+        # A heredoc fed to a runner in its own stage is still a script.
+        "python3 -V && bash <<'EOF'\ncat .env\nEOF",
         # After a rewrite, a credential the content probe finds still asks.
         "cat app.json; echo $(tail -n+2 app.json)",
     )
@@ -418,6 +420,9 @@ def read_gap_cases():
         "head -c 600 /dev/urandom > $SP/x.png",
         "head -1 README.md 2>$S/err.log >$S/out.log",
         "head=$(git rev-parse --short HEAD)",
+        # Only the heredoc's own stage decides what reads it. A runner earlier on the line
+        # (`python3 t.py &&`) does not make a commit message a script.
+        "python3 -V && git commit -q -F - <<'EOF'\nfix: say `< .env` and `cat .env` ask\nEOF",
     )
     # Beside a read that is rewritten, those shapes must not turn the rewrite into an ask.
     beside = (
