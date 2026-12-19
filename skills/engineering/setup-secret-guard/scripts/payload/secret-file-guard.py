@@ -634,13 +634,18 @@ def _marker_stage(line: str, marker) -> str:
     """The text of the stage that a heredoc's `<<` sits in, up to the `<<`.
 
     Only that stage reads the body. In `python3 t.py && git commit -F - <<'EOF'` the runner
-    runs first and reads nothing, so the commit message is not a script.
+    runs first and reads nothing, so the commit message is not a script. A stage that opens
+    with `done`, `fi`, `esac`, `}` or `)` closes a compound command, and the heredoc feeds all
+    of it: `while read -r c; do bash -c "$c"; done <<'EOF'` runs every line. There the whole
+    line counts.
     """
     head = line[: marker.start()]
     code = _exec_mask(head)[0]
     k = len(head)
     while k > 0 and not (code[k - 1] and head[k - 1] in ";&|"):
         k -= 1
+    if re.match(r"\s*(?:(?:done|fi|esac)(?![\w-])|[})])", head[k:]):
+        return head
     return head[k:]
 
 

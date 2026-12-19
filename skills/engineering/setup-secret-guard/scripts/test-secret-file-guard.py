@@ -386,6 +386,8 @@ def read_gap_cases():
         'echo "$(< .env 2>/dev/null)"',
         # A heredoc fed to a runner in its own stage is still a script.
         "python3 -V && bash <<'EOF'\ncat .env\nEOF",
+        # A heredoc after `done` feeds the whole loop, and the loop runs each line.
+        "while read -r c; do bash -c \"$c\"; done <<'EOF'\ncat .env\nEOF",
         # After a rewrite, a credential the content probe finds still asks.
         "cat app.json; echo $(tail -n+2 app.json)",
     )
