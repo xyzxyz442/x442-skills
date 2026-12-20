@@ -21,7 +21,7 @@ directory, or when the session-start hook injects an "Open handoffs" board.
 
 **Claim before you work. Release when you stop.** Everything below serves that rule.
 
-All commands run the installed script — `.agents/handoff/handoff` (shown as `handoff` below).
+All commands run the installed script, the CLI — `.agents/handoff/handoff` (shown as `handoff` below).
 
 ## 1. Read the board first
 
@@ -77,8 +77,8 @@ handoff claim <id> "what you're doing"
 ## Restricted work stays in this session
 
 A handoff whose frontmatter carries `sensitivity: restricted` is not a permission boundary —
-everyone with board access can still read it — but it is a hard instruction to the tooling: never
-export it, never hand it to a delegated or external agent. If the session-start board or a `claim`
+everyone with board access can still read it — but it is a hard instruction to the CLI and the
+dispatcher: never export it, never hand it to a delegated or external agent. If the session-start board or a `claim`
 banner shows `[🔴 RESTRICTED — never export or delegate; do it in this session]`, do the work
 yourself, right here. `handoff export` refuses it outright with no override, and a dispatcher wired
 through `run-delegate-agent` refuses to run a brief carrying it. Whether _other_ work is fit to
@@ -98,10 +98,10 @@ When you find work you will not finish here, or that another repo/session must p
 handoff new <id> --title "…" --severity low|medium|high [--audience <repo>]
 ```
 
-The doc file is always **`<id>-handoff.md`** and the id is the filename stem — the tool auto-appends
+The doc file is always **`<id>-handoff.md`** and the id is the filename stem — the CLI auto-appends
 `-handoff` (idempotent), and `claim`/`release` accept either the short or the full id.
 
-**Ids are always lowercase kebab-case** and the tool enforces it: whatever you pass is lowercased,
+**Ids are always lowercase kebab-case** and the CLI enforces it: whatever you pass is lowercased,
 every run of non-alphanumeric characters collapses to a single `-`, and dashes are trimmed off the
 ends. `new "RBAC Gap"`, `new RBAC_Gap`, and `new rbac-gap` all land the same `rbac-gap-handoff.md`;
 `claim RBAC-GAP` resolves to it; an id with nothing alphanumeric in it is rejected. Pick the slug
@@ -110,7 +110,7 @@ is already there (`new deploy-gap` → `deploy-gap-handoff.md`, not `handoff-dep
 
 **Frontmatter values never contain `:`.** The doc writes them as unquoted YAML, so a colon inside a
 value (`title: Handoff: auth`) breaks the frontmatter for every parser that reads it — markdown
-preview included. Use an em dash instead (`--title "Handoff — auth suite"`). The tool enforces this:
+preview included. Use an em dash instead (`--title "Handoff — auth suite"`). The CLI enforces this:
 any `:` in a `--title`, `--note`, `--audience`, `--severity`, or in the H1 that `import` derives a
 title from, is folded to `—`. The one blocker convention that reads as a colon — `--blocked-on
 "external: vendor ticket"` — is still the spelling to type, but it is stored as
@@ -238,7 +238,7 @@ As you write:
 ## The fields that carry the graph, the stage, and the evidence
 
 Four things real boards record constantly and the template used to have nowhere to put. Getting
-them into fields rather than prose is what makes them queryable — and a relationship the tool
+them into fields rather than prose is what makes them queryable — and a relationship the CLI
 cannot see is one nobody is warned about.
 
 **`depends_on` vs `blocked_on`.** `depends_on` holds **board ids only** and means _this cannot
@@ -557,7 +557,7 @@ handoff release <id> --status done --verified-by "<how you verified LIVE code>"
 - **The gate is about evidence, not identity** (ADR 0015). Nothing stops you closing work you
   yourself asked to have reviewed: a board has no roles, and the same person in tomorrow's session
   is a different session id, so a rule keyed on that would fire on honest work and miss the rest.
-  What the tool does check is whether your `--verified-by` is word-for-word the account already in
+  What the CLI does check is whether your `--verified-by` is word-for-word the account already in
   the doc — the delegate's reported Result, or, for on-board work, your own `## Current state`. It
   warns; for delegated work it refuses. Re-run the check and write what **you** observed.
 - Don't hold a lease you are not working. The stop hook nags if you end a session still holding
@@ -607,7 +607,7 @@ YAML. Readers strip one surrounding quote pair, so the command still runs verbat
 
 - Editing a doc or its code without claiming → the hook denies it; claim first.
 - Closing `done` on trust ("the doc said it was fixed") → the exact failure trackers rot into; the
-  tool refuses without `--verified-by`.
+  CLI refuses without `--verified-by`.
 - Hand-editing `INDEX.md` or `TRACKER-DRIFT.md` → both are regenerated; your edit is lost and
   misleading.
 - Closing a handoff `done` because its issue was closed in the tracker → that is drift, not
@@ -622,7 +622,7 @@ YAML. Readers strip one surrounding quote pair, so the command still runs verbat
 - Pasting a secret/key/password/PII into a doc → it lands in git history; redact it and request the
   value via a safe channel (env var / secret-manager ref) instead.
 - Sitting on a lease after you stop → blocks others; release `open`/`blocked`/`done`.
-- Putting a handoff id in `blocked_on` → it belongs in `depends_on`, where the tool can see it.
+- Putting a handoff id in `blocked_on` → it belongs in `depends_on`, where the CLI can see it.
 - Appending a `Resolution (date)` heading → that is what `## Current state` is for; rewrite it.
 - Abandoning an approach without a `## Ruled out` line → the next session tries it again.
 - Closing delegated work by quoting the delegate's own report back as `--verified-by` → refused,

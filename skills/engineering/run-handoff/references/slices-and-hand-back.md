@@ -39,7 +39,7 @@ Link a plan when you file the slice. The path is repo-relative and the file may 
 handoff new ID --title "…" --plan docs/plans/slice.md
 ```
 
-The tool refuses a leading `/`, a `..` segment, a `:` and an empty path. It refuses `--plan` on an
+The CLI refuses a leading `/`, a `..` segment, a `:` and an empty path. It refuses `--plan` on an
 orchestrator or a standalone doc. It warns `plan file not found: PATH (may be filed later)` when
 the file is absent, and it goes on. `INDEX.md` links the plan as `[plan](PATH)` when the file
 exists. It writes `[plan](<PATH>)` when the path holds a space. It shows plain text `· plan PATH`
@@ -79,8 +79,8 @@ The release evidence names each box. The good form is one clause per box:
 handoff release ID --status done --verified-by "unit — pytest 14 passed; live — list shows 2 open calls; perf — n/a"
 ```
 
-- At `--status done`, the tool reads `--verified-by`.
-- At `--for-review`, the tool reads the release note. The reviewer then runs the boxes again and
+- At `--status done`, the CLI reads `--verified-by`.
+- At `--for-review`, the CLI reads the release note. The reviewer then runs the boxes again and
   names each one in its own `--verified-by` at `done`.
 - A name counts when it appears as a whole word, in any case. The word `unittest` does not name
   `unit`. The word `unit-tests` does.
@@ -105,15 +105,15 @@ did not stop for it. Write each one as a list line in `## Open calls`:
 - Only `- ` list lines count. Prose, code fences and HTML comments in the section do not count. A
   line that starts with a date, such as `- 2026-12-19`, is an Activity log line, not a call.
 - `## Open calls` is not an approved section. A new call or an answer voids no approval.
-- The CLI or an agent only records the answer the person gave. It never supplies an answer. It
-  claims the doc first, as for any edit.
+- An agent only records the answer the person gave. It never supplies an answer. It claims the
+  doc first, as for any edit.
 
 Hand a slice with an unanswered call back with `--for-review`. The doc stays on the board, marked
 `AWAITING REVIEW`, so the calls stay in front of the person.
 
 - `handoff list` shows `· 1 open call` or `· N open calls` on a row with unanswered calls. The
   session banner shows the same count. A doc with every call answered shows no count.
-- `--status done` with an unanswered call still archives the doc. The tool prints a warning that
+- `--status done` with an unanswered call still archives the doc. The CLI prints a warning that
   lists each call, and it adds the Activity line `closed with N unanswered open call(s)`.
 - The way back after such a `done` is two releases. Run `handoff release ID --status open`. That
   reopens the doc. Then run `handoff release ID --for-review --reviewer HANDLE`.
