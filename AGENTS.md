@@ -196,7 +196,8 @@ To add a new skill:
 **CI runs on `main` only, after a merge.** Do not push a branch to make CI run. Before you merge a
 branch into `main`, run both `pnpm run ci` (every job on the host; on macOS that is bash 3.2) and
 `pnpm run ci:linux` (the ubuntu jobs in containers through [act](https://nektosact.com); bash 5.x),
-and merge only when both pass. `ci:linux` needs the Docker daemon. Every workflow job calls
+and merge only when both pass. `ci:linux` needs the Docker daemon. It runs one at a time per
+clone: a run from a second worktree waits for the first to end. Every workflow job calls
 [`scripts/ci.sh`](scripts/ci.sh), so the local and the GitHub runs execute the same steps. A red
 `main` is fixed with a new commit, not a revert.
 
