@@ -116,6 +116,51 @@ job_harness() {
   step "run-evals.py" . uv run --no-project --python 3.12 harness/lib/run-evals.py
 }
 
+# act names a job container from the workflow and job names only, and force-removes a container
+# with that name before it starts its own. Two worktrees that run the same job on one Docker daemon
+# therefore kill each other's container, and the first run ends with a bare exit 137. All worktrees
+# of a clone share the git common dir, so one lock there makes a second run wait for the first.
+LINUX_LOCK=""
+
+linux_lock_alive() { # pid -> true when that process is still a ci.sh run
+  local cmd
+  cmd="$(ps -p "$1" -o command= 2> /dev/null || true)"
+  case "$cmd" in *ci.sh*) return 0 ;; *) return 1 ;; esac
+}
+
+take_linux_lock() { # lock-dir
+  local lock="$1" holder said=""
+  until mkdir "$lock" 2> /dev/null; do
+    holder="$(cat "$lock/pid" 2> /dev/null || true)"
+    # A run killed with SIGKILL skips its exit trap and leaves its lock behind. Take it over by
+    # renaming a new pid file onto the old one; when two runs race for it, the last rename wins.
+    if [ -n "$holder" ] && ! linux_lock_alive "$holder"; then
+      echo "$$" > "$lock/pid.$$" && mv -f "$lock/pid.$$" "$lock/pid"
+      sleep 1
+      if [ "$(cat "$lock/pid" 2> /dev/null)" = "$$" ]; then
+        echo "--- took over the ci:linux lock of process $holder, which is no longer running"
+        break
+      fi
+      continue
+    fi
+    if [ -z "$said" ]; then
+      echo "--- another ci:linux run (process ${holder:-starting}) holds $lock — waiting for it to end"
+      said=1
+    fi
+    sleep 5
+  done
+  echo "$$" > "$lock/pid"
+  LINUX_LOCK="$lock"
+  trap drop_linux_lock EXIT
+}
+
+drop_linux_lock() {
+  [ -n "$LINUX_LOCK" ] || return 0
+  rm -f "$LINUX_LOCK/pid"
+  rmdir "$LINUX_LOCK" 2> /dev/null
+  LINUX_LOCK=""
+}
+
 # act runs each workflow's ubuntu jobs in a container, from this working tree. The macOS matrix
 # legs have no container image, so they are filtered out; `scripts/ci.sh all` on a Mac covers them.
 run_linux() {
@@ -142,6 +187,7 @@ run_linux() {
     "$ROOT"/*) ;;
     *) opts="$opts -v $common:$common:ro" ;;
   esac
+  take_linux_lock "$common/ci-linux.lock"
   # One job at a time: the CLI suite and the harness graders together can exhaust a small Docker VM.
   act workflow_dispatch --matrix os:ubuntu-latest --concurrent-jobs 1 \
     -P ubuntu-latest=catthehacker/ubuntu:act-latest --container-options "$opts" "$@"

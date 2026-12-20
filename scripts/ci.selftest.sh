@@ -50,5 +50,72 @@ run_fixtures "$(git -C "$HERE" rev-parse HEAD)"
 chk "a base in the clone does not fail the job" 0 "$RC"
 chk "a base in the clone is not reported as missing" no "$(has "$OUT" "is not in this clone")"
 
+# --linux takes one lock for all worktrees of a clone. act names a job container from the workflow
+# and job names only, and force-removes a container with that name before it starts. Without the
+# lock, a second worktree's run kills the first run's container (exit 137). The cases copy ci.sh into
+# a scratch repository with a second worktree, and put stubs for act and docker first on PATH. The
+# act stub logs when it starts and ends, so the log shows whether two runs overlapped.
+T="$(mktemp -d)"
+mkdir -p "$T/bin" "$T/main/scripts"
+cat > "$T/bin/act" << 'STUB'
+#!/usr/bin/env bash
+for last in "$@"; do :; done
+echo "$last start" >> "$ACT_LOG"
+sleep "${ACT_SLEEP:-2}"
+echo "$last end" >> "$ACT_LOG"
+STUB
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/docker"
+chmod +x "$T/bin/act" "$T/bin/docker"
+cp "$HERE/ci.sh" "$T/main/scripts/ci.sh"
+git -C "$T/main" init -q
+git -C "$T/main" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false \
+  commit -q --allow-empty -m init
+git -C "$T/main" worktree add -q --detach "$T/wt" 2> /dev/null
+mkdir -p "$T/wt/scripts"
+cp "$HERE/ci.sh" "$T/wt/scripts/ci.sh"
+LOCK="$T/main/.git/ci-linux.lock"
+export ACT_LOG="$T/act.log"
+
+linux() { # checkout run-id -> runs ci.sh --linux with the stubs, output in $T/run-id.out
+  PATH="$T/bin:$PATH" bash "$T/$1/scripts/ci.sh" --linux "$2" > "$T/$2.out" 2>&1
+}
+
+linux main A &
+a=$!
+sleep 1
+linux wt B &
+b=$!
+wait "$a"
+rc_a=$?
+wait "$b"
+rc_b=$?
+chk "two worktrees' --linux runs both finish" "0 0" "$rc_a $rc_b"
+chk "the second --linux run waits until the first one ends" "A start,A end,B start,B end" \
+  "$(tr '\n' ',' < "$ACT_LOG" | sed 's/,$//')"
+chk "the waiting run says why it waits" yes "$(has "$(cat "$T/B.out")" "another ci:linux run")"
+chk "the lock is gone after both runs" no "$([ -e "$LOCK" ] && echo yes || echo no)"
+
+# A lock whose holder is no longer running: a run killed with SIGKILL skips its exit trap.
+sleep 0 &
+dead=$!
+wait "$dead"
+mkdir -p "$LOCK"
+echo "$dead" > "$LOCK/pid"
+: > "$ACT_LOG"
+ACT_SLEEP=0 linux wt C &
+c=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  kill -0 "$c" 2> /dev/null || break
+  sleep 1
+done
+if kill -0 "$c" 2> /dev/null; then
+  kill "$c" 2> /dev/null
+  chk "a run takes over a lock whose holder is gone" "finished" "still waiting after 10s"
+else
+  chk "a run takes over a lock whose holder is gone" "C start,C end" \
+    "$(tr '\n' ',' < "$ACT_LOG" | sed 's/,$//')"
+  chk "the takeover is reported" yes "$(has "$(cat "$T/C.out")" "took over")"
+fi
+
 echo "ci.selftest: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
