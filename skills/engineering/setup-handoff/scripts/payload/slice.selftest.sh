@@ -218,20 +218,213 @@ chk_contains "done counts only the real call" "$OUT" "closed with 1 unanswered o
 chk_contains "and lists it" "$OUT" "Real call?"
 chk "and lists no log line as a call" "0" "$(printf '%s\n' "$OUT" | grep -c '^    - [0-9][0-9][0-9][0-9]-')"
 
+printf '\nbox and open-call parsing edge cases (ADR 0041)\n'
+# The readers skip fenced blocks and comment blocks. These cases pin the shapes around them.
+# Each doc is a bare file, since doc_boxes and open_calls take a path and need no board.
+EC="$(mktemp -d)"
+ec_join() { tr '\n' ',' | sed 's/,$//'; } # lines -> a comma list
+crlf() { awk '{ printf "%s\r\n", $0 }'; } # stdin -> the same lines with CRLF endings
+
+# 1. An unclosed comment hides the rest of ITS section and nothing after the next heading.
+cat > "$EC/unclosed.md" << 'DOCEOF'
+## Where
+
+<!-- never closed
+
+## Verify
+
+- unit — pytest
+
+## Open calls
+
+- Still counted? — yes — none
+DOCEOF
+chk "an unclosed comment before a heading does not hide the boxes" "unit" "$(doc_boxes "$EC/unclosed.md" | ec_join)"
+chk "an unclosed comment before a heading does not hide the calls" "- Still counted? — yes — none" "$(open_calls "$EC/unclosed.md" | ec_join)"
+cat > "$EC/unclosed-in.md" << 'DOCEOF'
+## Verify
+
+- unit — pytest
+<!-- never closed
+- hidden — not a box
+
+## Open calls
+
+<!-- never closed
+- hidden? — a — b
+
+## Decisions
+
+- not a call? — a — b
+
+## Open calls
+
+- again? — a — b
+DOCEOF
+chk "an unclosed comment hides the rest of its own Verify section" "unit" "$(doc_boxes "$EC/unclosed-in.md" | ec_join)"
+chk "an unclosed comment in Open calls ends at the next heading" "- again? — a — b" "$(open_calls "$EC/unclosed-in.md" | ec_join)"
+
+# 2. A ~~~ fence and a fence indented up to three spaces are fences.
+cat > "$EC/fences.md" << 'DOCEOF'
+## Verify
+
+- unit — pytest
+~~~text
+- tilde — not a box
+~~~
+   ```text
+- indented — not a box
+   ```
+- live — the CLI
+
+## Open calls
+
+~~~text
+- tilde? — a — b
+~~~
+  ```text
+- indented? — a — b
+  ```
+- real? — a — b
+DOCEOF
+chk "a ~~~ fence and an indented fence hide boxes" "unit,live" "$(doc_boxes "$EC/fences.md" | ec_join)"
+chk "a ~~~ fence and an indented fence hide calls" "- real? — a — b" "$(open_calls "$EC/fences.md" | ec_join)"
+cat > "$EC/fence-kinds.md" << 'DOCEOF'
+## Verify
+
+```text
+~~~
+- inner — still inside the backtick fence
+~~~
+```
+- after — a box
+DOCEOF
+chk "a ~~~ line does not close a backtick fence" "after" "$(doc_boxes "$EC/fence-kinds.md" | ec_join)"
+
+# 3. A fence line inside a comment is text and does not flip the fence state.
+cat > "$EC/fence-in-comment.md" << 'DOCEOF'
+## Verify
+
+<!--
+```text
+-->
+- unit — pytest
+- live — the CLI
+
+## Decisions
+
+- decided — not a box
+
+## Open calls
+
+<!--
+```text
+-->
+- real? — a — b
+- second? — a — b — answered — c
+- third? — a — b
+DOCEOF
+chk "a fence line inside a comment keeps the later boxes" "unit,live" "$(doc_boxes "$EC/fence-in-comment.md" | ec_join)"
+chk "a fence line inside a comment keeps the later calls" "- real? — a — b,- third? — a — b" "$(open_calls "$EC/fence-in-comment.md" | ec_join)"
+
+# 4. A heading with trailing space or a CR still matches. The CR case broke doc_section for every section.
+cat > "$EC/headings.md" << 'DOCEOF'
+## Where
+
+src/a.sh:1
+
+## Verify
+
+- unit — pytest
+
+## Open calls
+
+- Heading? — a — b
+
+## Suggested skills
+
+- not a call? — a — b
+DOCEOF
+crlf < "$EC/headings.md" > "$EC/headings-crlf.md"
+sed 's/^\(## .*\)$/\1  /' "$EC/headings.md" > "$EC/headings-space.md"
+chk "doc_section reads a heading that ends in a CR" "src/a.sh:1" "$(doc_section "$EC/headings-crlf.md" Where | tr -d '\r\n')"
+chk "doc_section reads a heading that ends in spaces" "src/a.sh:1" "$(doc_section "$EC/headings-space.md" Where | tr -d '\r\n')"
+chk "doc_boxes reads a CRLF doc" "unit" "$(doc_boxes "$EC/headings-crlf.md" | ec_join)"
+chk "doc_boxes reads headings with trailing spaces" "unit" "$(doc_boxes "$EC/headings-space.md" | ec_join)"
+chk "open_calls reads a CRLF doc and stops at the next heading" "1" "$(open_calls "$EC/headings-crlf.md" | awk 'END { print NR }')"
+chk "open_calls reads headings with trailing spaces and stops at the next one" "1" "$(open_calls "$EC/headings-space.md" | awk 'END { print NR }')"
+
+# 5. M-5. A standalone doc holds no slice: list shows no call count and retiring it warns of none.
+SA="$(mkboard)"
+SAB="$SA/.agents/handoff"
+hb "$SA" new sa-a --standalone --title "Reference" > /dev/null
+printf '\n## Open calls\n\n- Keep it? — yes — none\n' >> "$SAB/sa-a-handoff.md"
+chk "list shows the standalone row" "1" "$(hb "$SA" list | grep -c 'sa-a-handoff')"
+chk "list shows no open-call count on a standalone row" "0" "$(hb "$SA" list | grep 'sa-a-handoff' | grep -c 'open call')"
+OUT="$(hb "$SA" release sa-a --status done)"
+chk_contains "a standalone doc retires" "$OUT" "Retired standalone"
+chk "and retiring it warns of no open call" "0" "$(printf '%s' "$OUT" | grep -c 'open call')"
+
+# 7. T2-c. What the warning says about the boxes.
+VE="$(mkboard)"
+VEB="$VE/.agents/handoff"
+hb "$VE" new ve-a --title "Named" > /dev/null
+insert_into_verify "$VEB/ve-a-handoff.md" '- unit — pytest
+- live — the CLI'
+hb "$VE" claim ve-a "w" > /dev/null
+OUT="$(hb "$VE" release ve-a --for-review "unit passed; live ran the CLI")"
+chk_contains "a for-review note that names every box releases" "$OUT" "awaiting review"
+chk "and warns about no box" "0" "$(printf '%s' "$OUT" | grep -c 'does not name the box')"
+# Whole word means grep -w: a hyphen ends a word. "unit-tests" names the box "unit", "unittest" does not.
+cat > "$EC/words.md" << 'DOCEOF'
+## Verify
+
+- unit — pytest
+- live — the CLI
+DOCEOF
+chk "evidence that says unit-tests names the box unit" "live" "$(missing_boxes "$EC/words.md" "unit-tests passed" | ec_join)"
+chk "evidence that says unittest does not name the box unit" "unit,live" "$(missing_boxes "$EC/words.md" "unittest passed" | ec_join)"
+cat > "$EC/dupes.md" << 'DOCEOF'
+## Verify
+
+- unit — pytest
+- live — the CLI
+- unit — pytest again
+DOCEOF
+chk "a box declared twice is listed once when missing" "unit,live" "$(missing_boxes "$EC/dupes.md" "nothing" | ec_join)"
+
 printf '\nverification boxes are read under gawk in a UTF-8 locale\n'
 # gawk counts characters, not bytes, in a UTF-8 locale. A parser that cuts the em dash by byte
-# offset finds no box there, and the box warning never fires.
+# offset finds no box there, and the box warning never fires. A host with no UTF-8 locale makes
+# gawk count bytes, and this check would then pass without proving anything. So the check picks a
+# locale in which gawk really counts the em dash as one character, and skips out loud when none exists.
 if command -v gawk > /dev/null 2>&1; then
-  GB="$(mkboard)"
-  hb "$GB" new gb-a --title "Gawk" > /dev/null
-  insert_into_verify "$GB/.agents/handoff/gb-a-handoff.md" '- unit — pytest tests/test_parser.py'
-  chk "doc_boxes finds a box under gawk and LC_ALL=C.UTF-8" "unit" "$(
-    cd "$GB/.agents" \
-      && export LC_ALL=C.UTF-8 HANDOFF_NO_MAIN=1 \
-      && . ./handoff/handoff \
-      && awk() { gawk "$@"; } \
-        && doc_boxes "$GB/.agents/handoff/gb-a-handoff.md"
-  )"
+  GLOC=""
+  for GL in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+    if [ "$(LC_ALL="$GL" gawk 'BEGIN { print length("—") }' 2> /dev/null)" = 1 ]; then
+      GLOC="$GL"
+      break
+    fi
+  done
+  if [ -z "$GLOC" ]; then
+    printf '  [SKIP] gawk counts bytes here (no UTF-8 locale among C.UTF-8 and en_US.UTF-8) — doc_boxes is not checked under a UTF-8 awk\n'
+  else
+    GB="$(mkboard)"
+    hb "$GB" new gb-a --title "Gawk" > /dev/null
+    insert_into_verify "$GB/.agents/handoff/gb-a-handoff.md" '- unit — pytest tests/test_parser.py'
+    chk "doc_boxes finds a box under gawk and LC_ALL=$GLOC" "unit" "$(
+      cd "$GB/.agents" \
+        && export LC_ALL="$GLOC" HANDOFF_NO_MAIN=1 \
+        && . ./handoff/handoff \
+        && awk() { gawk "$@"; } \
+          && doc_boxes "$GB/.agents/handoff/gb-a-handoff.md"
+    )"
+    chk "open_calls counts a call under gawk and LC_ALL=$GLOC" "1" "$(
+      export LC_ALL="$GLOC"
+      awk() { gawk "$@"; }
+      open_calls "$EC/headings.md" | awk 'END { print NR }'
+    )"
+  fi
 else
   printf '  [SKIP] gawk is not installed — doc_boxes is not checked under a UTF-8 awk\n'
 fi
