@@ -292,18 +292,27 @@ LOCKS="$(sec_dir)/.locks"
 # open-calls-awk:begin
 open_calls() { # path -> one unanswered call line per line
   # Level B. A call is any list line under "## Open calls"; it is answered when it holds the exact
-  # marker " — answered — ". Fenced blocks and <!-- --> comment blocks are text, never calls, and a
-  # doc may carry the heading more than once. The em dash is matched with index() on the whole line,
-  # never by byte offset, so BSD awk, mawk and gawk (UTF-8) count the same lines. A list line that
-  # starts with a date ("- YYYY-MM-DD ") is an Activity log line, not a call: log_activity appends to
-  # the end of the file, so a doc whose Open calls section follows Activity has log lines under it.
+  # marker " — answered — ". Fenced blocks (``` or ~~~, indented up to three spaces) and <!-- -->
+  # comment blocks are text, never calls, and a doc may carry the heading more than once. A fence
+  # line inside a comment is text too, and a comment that never closes ends at the next "## "
+  # heading. A heading may end in spaces or a CR. The em dash is matched with index() on the whole
+  # line, never by byte offset, so BSD awk, mawk and gawk (UTF-8) count the same lines. A list line
+  # that starts with a date ("- YYYY-MM-DD ") is an Activity log line, not a call: log_activity
+  # appends to the end of the file, so a doc whose Open calls section follows Activity has log
+  # lines under it.
   # handoff and hooks.sh each carry a byte-identical copy of this block, and the selftest compares them.
   awk '
-    /^```/ { fence = !fence; next }
-    fence { next }
+    incomment && /^## / { incomment = 0 }
     incomment { if (index($0, "-->")) incomment = 0; next }
+    match($0, /^ ? ? ?(```|~~~)/) {
+      c = substr($0, RLENGTH, 1)
+      if (fence == "") fence = c; else if (fence == c) fence = ""
+      next
+    }
+    fence != "" { next }
     index($0, "<!--") { if (!index($0, "-->")) incomment = 1; next }
-    $0 == "## Open calls" { inside = 1; next }
+    { h = $0; sub(/[ \t\r]+$/, "", h) }
+    h == "## Open calls" { inside = 1; next }
     /^## / { inside = 0; next }
     inside && /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] / { next }
     inside && /^- / && !index($0, " — answered — ") { print }

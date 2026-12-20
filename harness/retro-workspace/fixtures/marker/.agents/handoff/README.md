@@ -289,9 +289,14 @@ no `..` segment and no colon. A reader on another machine then resolves it the s
 value is refused, and so is a bundle or a standalone doc. A path that names no file only warns,
 because a handoff is often filed before its plan is committed. The value goes through the
 write-path secret scan before any message can print it. A credential-shaped value is refused, naming
-the rule and never the value, unless `--force-secret "reason"` records the exception. `INDEX.md`
-links the plan when the file exists and shows plain text when it is absent. A path that holds a
-space is wrapped in angle brackets so it stays a link. `list` marks the row with `· plan`, and
+the rule and never the value, unless `--force-secret "reason"` records the exception. `new --spec`
+goes through the same scan. Both flags also refuse `|`, `<`, `>`, `)`, a carriage return, a tab and
+a line break. Each one breaks an `INDEX.md` table row or link. A `|` in a `--title` is dropped from
+the `INDEX.md` cell only. A board inside the repository resolves the plan and spec paths against
+the repository root, never the current directory. `INDEX.md` then links the file with a path from
+its own folder, and shows plain text when the file is absent. A dedicated or cross-repo board has
+no single repository root, so it always shows plain text. A path that holds a space is wrapped in
+angle brackets so it stays a link. `list` marks the row with `· plan`, and
 `export` names the plan in the brief and tells the executor to stop if the file is missing. `plan:`
 is **optional and not a schema change** (ADR 0041): an older CLI keeps the field, and `migrate`
 never adds it.
