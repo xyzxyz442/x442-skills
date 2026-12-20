@@ -295,11 +295,12 @@ open_calls() { # path -> one unanswered call line per line
   # marker " — answered — ". Fenced blocks (``` or ~~~, indented up to three spaces) and <!-- -->
   # comment blocks are text, never calls, and a doc may carry the heading more than once. A fence
   # line inside a comment is text too, and a comment that never closes ends at the next "## "
-  # heading. A heading may end in spaces or a CR. The em dash is matched with index() on the whole
-  # line, never by byte offset, so BSD awk, mawk and gawk (UTF-8) count the same lines. A list line
-  # that starts with a date ("- YYYY-MM-DD ") is an Activity log line, not a call: log_activity
-  # appends to the end of the file, so a doc whose Open calls section follows Activity has log
-  # lines under it.
+  # heading. A comment that opens and closes on one line is cut out of the line, and the rest of
+  # the line is read. A heading may end in spaces or a CR. The em dash is matched with index() on
+  # the whole line, never by byte offset, so BSD awk, mawk and gawk (UTF-8) count the same lines.
+  # A list line that starts with a date ("- YYYY-MM-DD ") is an Activity log line, not a call:
+  # log_activity appends to the end of the file, so a doc whose Open calls section follows Activity
+  # has log lines under it.
   # handoff and hooks.sh each carry a byte-identical copy of this block, and the selftest compares them.
   awk '
     incomment && /^## / { incomment = 0 }
@@ -310,7 +311,17 @@ open_calls() { # path -> one unanswered call line per line
       next
     }
     fence != "" { next }
-    index($0, "<!--") { if (!index($0, "-->")) incomment = 1; next }
+    {
+      cut = 0
+      while ((s = index($0, "<!--")) > 0) {
+        t = substr($0, s + 2)
+        e = index(t, "-->")
+        if (!e) { incomment = 1; $0 = ""; break }
+        $0 = substr($0, 1, s - 1) substr(t, e + 3)
+        cut = 1
+      }
+      if (cut) sub(/[ \t]+$/, "")
+    }
     { h = $0; sub(/[ \t\r]+$/, "", h) }
     h == "## Open calls" { inside = 1; next }
     /^## / { inside = 0; next }
@@ -843,6 +854,8 @@ case "$KIND" in
     # board's dispatcher, does not know its board: so it runs through bash with the board named.
     # When no rung resolves, the board's own `handoff` (the dispatcher, or the CLI on an old board)
     # is the last candidate.
+    # The heading may end in spaces, a tab or a CR, as the CLI reads it (doc_section trims the same).
+    AP_HEADING=$'^## Approval[ \t\r]*$'
     AP_CLI=""
     if command -v handoff_cli_resolve > /dev/null 2>&1; then
       AP_CLI="$(handoff_cli_resolve "$DIR" 2> /dev/null | cut -d' ' -f2-)"
@@ -855,7 +868,7 @@ case "$KIND" in
     AP_RESULTS=""
     if [ -n "$AP_CLI" ]; then
       while IFS= read -r f; do
-        [ -n "$f" ] && grep -q '^## Approval$' "$f" 2> /dev/null || continue
+        [ -n "$f" ] && grep -q "$AP_HEADING" "$f" 2> /dev/null || continue
         ap_id="$(basename "$f" .md)"
         [ "$LAYOUT" = "prefix" ] && [ -n "$GROUP" ] && ap_id="${ap_id#"$GROUP"--}"
         AP_IDS="$AP_IDS $ap_id"
@@ -927,9 +940,9 @@ case "$KIND" in
           line="$line [⇤ AWAITING REVIEW — reproduce the evidence and close it, do not redo the work]"
         fi
       fi
-      if grep -q '^## Approval$' "$f" 2> /dev/null; then
-        ap_dec="$(sed -n '/^## Approval$/,/^## /s/^decision: //p' "$f" | head -1)"
-        ap_by="$(sed -n '/^## Approval$/,/^## /s/^signer: //p' "$f" | head -1)"
+      if grep -q "$AP_HEADING" "$f" 2> /dev/null; then
+        ap_dec="$(sed -n "/$AP_HEADING/,/^## /s/^decision: //p" "$f" | head -1)"
+        ap_by="$(sed -n "/$AP_HEADING/,/^## /s/^signer: //p" "$f" | head -1)"
         ap_state=unverified
         # The CLI takes the unprefixed id; a prefix-layout stem carries the section in front of it.
         ap_id="$id"
