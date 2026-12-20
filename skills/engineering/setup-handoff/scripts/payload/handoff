@@ -1566,14 +1566,25 @@ fold_colons() {
     -e 's/ —$//' -e 's/^— //'
 }
 
-# A title is prose that lands in unquoted frontmatter, so two more shapes break it than a colon does.
-# A line break splits the `title:` line, and fold_colons never sees it because it works line by line.
+# A title is prose that lands in unquoted frontmatter, so more shapes break it than a colon does.
+# A line break splits the `title:` line. fold_colons never sees it, because it works line by line.
 # A leading `|` or `>` turns the value into a YAML block scalar that swallows the keys below it.
-# The title is reshaped, not refused, as fold_colons does: a CR, LF or tab becomes one space, then
-# the leading `|` and `>` signs and the spaces after them go, then the colons are folded. The one
-# helper serves `new`, `import --title` and the H1-derived title of `import`.
+# Any other leading YAML indicator breaks a YAML reader too. These are `[ ] { }`, `&`, `*`, `!`,
+# `%`, `@`, a backtick, a quote, `#` and `,`. A `-` or `?` followed by a space, or alone, does too.
+# A `-` or `?` joined to a word is a valid plain start, so it stays.
+# The title is reshaped, not refused, as fold_colons does. Four steps:
+#   1. A CR, LF or tab becomes one space.
+#   2. Leading indicators and the spaces after them go, until the first character is safe.
+#   3. The colons are folded.
+#   4. Step 2 runs again, because folding can expose a new first character.
+# An empty result falls back to the id in the caller. The one helper serves `new`, `import --title`
+# and the H1-derived title of `import`.
 fold_title() {
-  fold_colons "$(printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/^[[:space:]|>]*//')"
+  local t lead dash
+  lead="s/^[][{}&*!%@\`'\"#,|>[:space:]]\{1,\}//"
+  dash='s/^[-?][[:space:]]\{1,\}//'
+  t="$(printf '%s' "$1" | tr '\r\n\t' '   ' | sed -e ':a' -e "$lead" -e "$dash" -e 's/^[-?]$//' -e 'ta')"
+  fold_colons "$t" | sed -e ':a' -e "$lead" -e "$dash" -e 's/^[-?]$//' -e 'ta'
 }
 
 # Resolve a user-supplied id to the id an EXISTING doc actually uses. Prefers the canonical slug,
@@ -6272,14 +6283,16 @@ cmd_approve() { # <id> --decision approve|approve-with-changes|reject [--note TE
   # One approval per doc: drop any earlier section, then place this one directly above Activity
   # (or at the end when the doc has no Activity yet; log_activity below then adds it after).
   t="$(mktemp)" || die "mktemp failed"
-  # A heading inside a fenced block is text, so headings are only matched outside fences.
+  # A heading inside a fenced block is text, so headings are only matched outside fences. A heading
+  # may end in spaces or a CR, so it is compared trimmed, as doc_section does.
   awk -v bf="$block" '
     function put() { while ((getline line < bf) > 0) print line; close(bf); done = 1 }
+    { t = $0; sub(/[ \t\r]+$/, "", t) }
     /^```/ { fence = !fence }
-    !fence && /^## Approval$/ { skip = 1; next }
+    !fence && t == "## Approval" { skip = 1; next }
     skip && !fence && /^## / { skip = 0 }
     skip { next }
-    !fence && !done && /^## Activity$/ { put() }
+    !fence && !done && t == "## Activity" { put() }
     { print }
     END { if (!done) { print ""; put() } }
   ' "$base" > "$t"
