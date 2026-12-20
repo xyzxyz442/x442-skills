@@ -56,6 +56,74 @@ case "$PLOUT" in
   *"$PLTOK"*) chk "a forced plan value is not printed either" "absent" "present" ;;
   *) chk "a forced plan value is not printed either" "absent" "absent" ;;
 esac
+
+# A path-shaped field lands in an INDEX.md table cell and in a markdown link, so a character that
+# ends the cell or the link target is refused at creation. A colon is not in this set: --plan
+# refuses it for its own reason, and a --spec URL needs it.
+printf '\npath fields refuse characters that break a table row\n'
+PLC="$(mkboard)"
+PLCB="$PLC/.agents/handoff"
+PLN=0
+for PLCH in '|' '<' '>' ')' $'\r' $'\t'; do
+  PLN=$((PLN + 1))
+  PLOUT="$(hb "$PLC" new pc-p$PLN --title X --plan "docs/a${PLCH}b.md" 2>&1)" || true
+  chk_contains "--plan refuses character set member $PLN" "$PLOUT" "--plan must not contain"
+  chk "and files no doc for --plan member $PLN" "no" "$([ -f "$PLCB/pc-p$PLN-handoff.md" ] && echo yes || echo no)"
+  PLOUT="$(hb "$PLC" new pc-s$PLN --title X --spec "docs/a${PLCH}b.md" 2>&1)" || true
+  chk_contains "--spec refuses character set member $PLN" "$PLOUT" "--spec must not contain"
+  chk "and files no doc for --spec member $PLN" "no" "$([ -f "$PLCB/pc-s$PLN-handoff.md" ] && echo yes || echo no)"
+done
+chk_contains "the --plan refusal names the pipe" "$(hb "$PLC" new pc-n1 --title X --plan 'a|b.md' 2>&1)" "a pipe"
+chk_contains "the --spec refusal names the pipe" "$(hb "$PLC" new pc-n2 --title X --spec 'a|b.md' 2>&1)" "a pipe"
+chk_contains "a --spec URL with a pipe is refused" "$(hb "$PLC" new pc-n3 --title X --spec 'https://example.com/a|b' 2>&1)" "--spec must not contain"
+chk_contains "a --spec URL with a closing parenthesis is refused" "$(hb "$PLC" new pc-n4 --title X --spec 'https://example.com/a)b' 2>&1)" "--spec must not contain"
+chk_contains "a colon is still refused in --plan" "$(hb "$PLC" new pc-n5 --title X --plan 'a:b.md' 2>&1)" "--plan must be a relative path"
+hb "$PLC" new pc-u --title "Linked spec" --spec 'https://example.com/spec?id=1&v=2' > /dev/null 2>&1
+chk "a --spec URL with a colon is accepted" "https://example.com/spec?id=1&v=2" "$(meta "$PLCB/pc-u-handoff.md" spec)"
+chk_contains "INDEX.md links the spec URL" "$(grep 'pc-u-handoff' "$PLCB/INDEX.md")" "[spec](https://example.com/spec?id=1&v=2)"
+# A credential-shaped --spec is refused before any message can print it, as --plan is.
+PLOUT="$(hb "$PLC" new pc-c --title X --spec "docs/specs/$PLTOK.md" 2>&1)" || true
+chk_contains "a credential-shaped --spec names the matched rule" "$PLOUT" "aws-access-key-id"
+chk "and no doc is written for it" "no" "$([ -f "$PLCB/pc-c-handoff.md" ] && echo yes || echo no)"
+case "$PLOUT" in
+  *"$PLTOK"*) chk "the --spec refusal output never prints the value" "absent" "present" ;;
+  *) chk "the --spec refusal output never prints the value" "absent" "absent" ;;
+esac
+# The same value with a table-breaking character is refused, and the shape message must not echo it.
+PLOUT="$(hb "$PLC" new pc-d --title X --spec "docs/specs/$PLTOK|x.md" 2>&1)" || true
+case "$PLOUT" in
+  *"$PLTOK"*) chk "a credential-shaped --spec with a pipe is never printed" "absent" "present" ;;
+  *) chk "a credential-shaped --spec with a pipe is never printed" "absent" "absent" ;;
+esac
+PLOUT="$(hb "$PLC" new pc-e --title X --plan "docs/plans/$PLTOK|x.md" 2>&1)" || true
+case "$PLOUT" in
+  *"$PLTOK"*) chk "a credential-shaped --plan with a pipe is never printed" "absent" "present" ;;
+  *) chk "a credential-shaped --plan with a pipe is never printed" "absent" "absent" ;;
+esac
+PLOUT="$(hb "$PLC" new pc-f --title X --spec "docs/specs/$PLTOK.md" --force-secret "test value" 2>&1)"
+chk "--force-secret lets a credential-shaped --spec through" "yes" "$([ -f "$PLCB/pc-f-handoff.md" ] && echo yes || echo no)"
+case "$PLOUT" in
+  *"$PLTOK"*) chk "a forced --spec value is not printed either" "absent" "present" ;;
+  *) chk "a forced --spec value is not printed either" "absent" "absent" ;;
+esac
+chk_contains "a forced --spec is recorded on the Activity log" "$(cat "$PLCB/pc-f-handoff.md")" "secret-scan OVERRIDDEN at creation"
+# A title keeps its pipe in the doc but loses it in every INDEX.md cell, as the bundle table already
+# does, so the row keeps its column count. A title is prose, so it is reshaped, not refused.
+plcols() { # id -> the pipe count of the INDEX.md table row that links the doc
+  grep -F "(./$1-handoff.md)" "$PLCB/INDEX.md" | grep '^|' | sed -n 1p | tr -cd '|' | wc -c | tr -d ' '
+}
+hb "$PLC" new pc-t --title "Build | Test" > /dev/null 2>&1
+chk "a title with a pipe is accepted and kept in the doc" "Build | Test" "$(meta "$PLCB/pc-t-handoff.md" title)"
+PLHDR="$(grep '^| Handoff | Status | Acts next' "$PLCB/INDEX.md" | tr -cd '|' | wc -c | tr -d ' ')"
+chk "an Open row with a pipe in its title keeps the column count" "$PLHDR" "$(plcols pc-t)"
+hb "$PLC" new pc-o --orchestrator --children pc-t --title "Bundle | Two" > /dev/null 2>&1
+chk "a bundle row with a pipe in its title keeps the column count" "4" "$(plcols pc-o)"
+hb "$PLC" new pc-r --standalone --title "Ref | Doc" > /dev/null 2>&1
+chk "a standalone row with a pipe in its title keeps the column count" "4" "$(plcols pc-r)"
+printf '# H\n' > "$PLC/imp.md"
+hb "$PLC" import "$PLC/imp.md" --id pc-i --title "Imp | Doc" > /dev/null 2>&1
+chk "an imported row with a pipe in its title keeps the column count" "4" "$(plcols pc-i)"
+
 printf '# p\n' > "$PL/docs/plans/my plan.md"
 hb "$PL" new pl-i --title "Spaced" --plan "docs/plans/my plan.md" > /dev/null 2>&1
 chk "a path with a space round-trips" "docs/plans/my plan.md" "$(sed -n 's/^plan: "\(.*\)"$/\1/p' "$PLB/pl-i-handoff.md")"

@@ -1627,6 +1627,40 @@ die_on_secret() { # where hits
        If this is a false positive, re-run with: --force-secret \"<why this is safe>\""
 }
 
+# A path-shaped value (--plan, --spec) lands in an INDEX.md table cell and in a markdown link. A
+# pipe ends the cell. `<`, `>` and `)` end or reshape the link target. A carriage return, a tab or
+# a line break splits the row or the frontmatter line. A colon is NOT in this set: --plan refuses
+# it for its own reason, and a --spec URL needs it. Prints the class of the first match and
+# returns 0 when the value holds one.
+path_field_bad_char() { # value -> the character class on stdout; 0 = a refused character found
+  case "$1" in
+    *'|'*) echo "a pipe" ;;
+    *'<'*) echo "a less-than sign" ;;
+    *'>'*) echo "a greater-than sign" ;;
+    *')'*) echo "a closing parenthesis" ;;
+    *$'\r'*) echo "a carriage return" ;;
+    *$'\t'*) echo "a tab" ;;
+    *$'\n'*) echo "a line break" ;;
+    *) return 1 ;;
+  esac
+}
+
+# The one gate for --plan and --spec. The credential scan runs FIRST, so no message below can print
+# a credential-shaped value. A forced value (--force-secret) is withheld from every message too; the
+# doc scan in `new` records the override. Sets PATH_FIELD_SHOWN to the text that is safe to print.
+check_path_field() { # flag value force-secret-reason
+  local flag="$1" value="$2" force="$3" hits="" cls=""
+  PATH_FIELD_SHOWN="$value"
+  if hits="$(printf '%s\n' "$value" | scan_secrets)"; then
+    [ -n "$force" ] || die_on_secret "the $flag value" "$hits"
+    PATH_FIELD_SHOWN="(value withheld)"
+  fi
+  if cls="$(path_field_bad_char "$value")"; then
+    die "$flag must not contain $cls — it would break the INDEX.md table row or the link (got \"$PATH_FIELD_SHOWN\")"
+  fi
+  return 0
+}
+
 # --- machine references (ADR 0020) --------------------------------------------------------
 # A path under $HOME or $WORKSPACE_ROOT, a local port, a *.local hostname: each resolves on the
 # machine that wrote it and means nothing — or means something else — anywhere it is read from. A
@@ -2092,6 +2126,9 @@ cmd_new() {
   fi
   [ -n "$spec" ] && [ "$type" = "orchestrator" ] && die "--spec applies to coordination and standalone docs, not to a bundle index"
   [ -n "$children" ] && [ "$type" != "orchestrator" ] && die "--children only applies to --orchestrator"
+  # `--spec` gets the same gate as `--plan` (credential scan first, then the table-breaking
+  # characters). Nothing else about its shape is checked: it may be a URL, which carries a colon.
+  [ -z "$spec" ] || check_path_field --spec "$spec" "$force_secret"
   # `--plan` links a coordination handoff to the plan file that carries its slice. The path is
   # kept relative to the repository so a brief and a reader on another machine resolve it the same
   # way: no leading slash, no `..` segment, no colon (a colon would break the unquoted frontmatter
@@ -2103,14 +2140,11 @@ cmd_new() {
     # Scanned FIRST, before any message below can print the value. The doc scan further down also
     # sees `plan:`, but it runs after the warning and the shape refusals, which both echo the path.
     # A value that matched and was forced through is never echoed either; the doc scan records the
-    # override on the Activity log.
-    local plan_shown="$plan" plan_hits=""
-    if plan_hits="$(printf '%s\n' "$plan" | scan_secrets)"; then
-      [ -n "$force_secret" ] || die_on_secret "the --plan value" "$plan_hits"
-      plan_shown="(value withheld)"
-    fi
+    # override on the Activity log. The same gate refuses a character that breaks a table row.
+    check_path_field --plan "$plan" "$force_secret"
+    local plan_shown="$PATH_FIELD_SHOWN"
     case "/$plan/" in
-      //* | */../* | *:* | *$'\n'*) die "--plan must be a relative path inside the repository, with no leading /, no .. segment and no colon (got \"$plan_shown\")" ;;
+      //* | */../* | *:*) die "--plan must be a relative path inside the repository, with no leading /, no .. segment and no colon (got \"$plan_shown\")" ;;
     esac
     [ -e "$DIR/$plan" ] || [ -e "$plan" ] || echo "plan file not found: $plan_shown (may be filed later)" >&2
   fi
@@ -2290,9 +2324,11 @@ cmd_new() {
   # The write path's scanner (ADR 0005). Everything above rendered into $staged; the board is still
   # untouched, so a refusal here leaves no half-created doc, no index entry, and nothing to clean up.
   local hits=""
-  # `plan:` is written after this scan, so the value is scanned here with the rendered doc.
+  # `spec:` and `plan:` are written after this scan, so the values are scanned here with the
+  # rendered doc.
   if hits="$({
     cat "$staged"
+    [ -z "$spec" ] || printf 'spec: %s\n' "$spec"
     [ -z "$plan" ] || printf 'plan: %s\n' "$plan"
   } | scan_secrets)"; then
     if [ -z "$force_secret" ]; then
@@ -7371,7 +7407,7 @@ write_section_index() {
       # its spec is written — so an unresolvable value renders as plain text rather than a dead link.
       spec_c="$(spec_link "$f")"
       plan_c="$(plan_link "$f")"
-      echo "| [$(meta "$f" title)](./$base.md)${spec_c}${plan_c} | \`$(meta "$f" status)\` | $(meta "$f" audience) | $env_c | $(meta "$f" severity) | $(meta "$f" updated) | ${bo:-—} | $lease |"
+      echo "| [$(strip_pipes "$(meta "$f" title)")](./$base.md)${spec_c}${plan_c} | \`$(meta "$f" status)\` | $(meta "$f" audience) | $env_c | $(meta "$f" severity) | $(meta "$f" updated) | ${bo:-—} | $lease |"
     done < <(each_doc | while IFS= read -r one; do [ -n "$one" ] && printf '%s\t%s\n' "$(env_rank "$(doc_env "$one")")" "$one"; done | sort -k1,1n -k2,2 | cut -f2-)
     echo
     # Orchestrators: bundle indexes. Progress is derived from the children on every regeneration,
@@ -7395,7 +7431,7 @@ write_section_index() {
       pdone="${prog%%|*}"
       ptotal="$(printf '%s' "$prog" | cut -d'|' -f2)"
       pout="${prog#*|*|}"
-      echo "| [$(meta "$f" title)](./$base.md) | $pdone/$ptotal done | ${pout:-— all children done} |"
+      echo "| [$(strip_pipes "$(meta "$f" title)")](./$base.md) | $pdone/$ptotal done | ${pout:-— all children done} |"
     done < <(each_doc)
     [ "$has_orch" = 1 ] && echo
     # Standalone / reference docs: self-contained, gate-exempt, no lease. Listed apart so they
@@ -7414,7 +7450,7 @@ write_section_index() {
         echo "| Handoff | Status | Updated |"
         echo "| --- | --- | --- |"
       fi
-      echo "| [$(meta "$f" title)](./$base.md) | \`$(meta "$f" status)\` | $(meta "$f" updated) |"
+      echo "| [$(strip_pipes "$(meta "$f" title)")](./$base.md) | \`$(meta "$f" status)\` | $(meta "$f" updated) |"
     done < <(each_doc)
     [ "$has_standalone" = 1 ] && echo
     # Advisory, and placed after the claimable tables on purpose: it is context, not work.
@@ -7427,7 +7463,7 @@ write_section_index() {
       [ -n "$f" ] || continue
       local base
       base="$(basename "$f" .md)"
-      echo "| [$(meta "$f" title)](./archive/$base.md) | \`$(meta "$f" status)\` | $(meta "$f" verified_at) |"
+      echo "| [$(strip_pipes "$(meta "$f" title)")](./archive/$base.md) | \`$(meta "$f" status)\` | $(meta "$f" verified_at) |"
     done < <(each_archive)
   } > "$out"
 }
@@ -7476,7 +7512,7 @@ rollup_index() {
         local lease="—"
         [ "$kind" = "held" ] && lease="🔒 $owner"
         [ "$kind" = "expired" ] && lease="⚠️ stale ($owner)"
-        echo "| [$(meta "$f" title)]($(rel_link "$f")) | \`$(meta "$f" status)\` | $(meta "$f" audience) | $(meta "$f" severity) | $(meta "$f" updated) | $lease |"
+        echo "| [$(strip_pipes "$(meta "$f" title)")]($(rel_link "$f")) | \`$(meta "$f" status)\` | $(meta "$f" audience) | $(meta "$f" severity) | $(meta "$f" updated) | $lease |"
       done < <(each_doc "$g")
       echo
     done < <(groups_for_rollup)
