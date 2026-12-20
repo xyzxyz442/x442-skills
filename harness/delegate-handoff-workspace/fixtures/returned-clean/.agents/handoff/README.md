@@ -291,8 +291,9 @@ because a handoff is often filed before its plan is committed. The value goes th
 write-path secret scan before any message can print it. A credential-shaped value is refused, naming
 the rule and never the value, unless `--force-secret "reason"` records the exception. `new --spec`
 goes through the same scan. Both flags also refuse `|`, `<`, `>`, `)`, a carriage return, a tab and
-a line break. Each one breaks an `INDEX.md` table row or link. A `|` in a `--title` is dropped from
-the `INDEX.md` cell only. A board inside the repository resolves the plan and spec paths against
+a line break. Each one breaks an `INDEX.md` table row or link. A spec URL that holds `)` cannot go
+in `spec:`. Put it in the doc body instead. A `|` in a `--title` is dropped from the `INDEX.md`
+cell only. A board inside the repository resolves the plan and spec paths against
 the repository root, never the current directory. `INDEX.md` then links the file with a path from
 its own folder, and shows plain text when the file is absent. A dedicated or cross-repo board has
 no single repository root, so it always shows plain text. A path that holds a space is wrapped in

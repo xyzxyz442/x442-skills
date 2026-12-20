@@ -40,9 +40,10 @@ handoff new ID --title "…" --plan docs/plans/slice.md
 ```
 
 The CLI refuses a leading `/`, a `..` segment, a `:` and an empty path. It also refuses `|`, `<`,
-`>`, `)`, a carriage return, a tab and a line break, in `--plan` and in `--spec`. It refuses
-`--plan` on an orchestrator or a standalone doc. It warns `plan file not found: PATH (may be filed
-later)` when the file is absent, and it goes on.
+`>`, `)`, a carriage return, a tab and a line break, in `--plan` and in `--spec`. A spec URL that
+holds `)` cannot go in `spec:`. Put it in the doc body instead. It refuses `--plan` on an
+orchestrator or a standalone doc. It warns `plan file not found: PATH (may be filed later)` when
+the file is absent, and it goes on.
 
 On a board inside the repository, `INDEX.md` links the plan with the path from its own folder to
 the file, such as `[plan](../../docs/plans/slice.md)`. It writes `[plan](<PATH>)` when the path

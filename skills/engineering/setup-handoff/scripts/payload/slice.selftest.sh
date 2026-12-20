@@ -592,3 +592,162 @@ if command -v gawk > /dev/null 2>&1; then
 else
   printf '  [SKIP] gawk is not installed — doc_boxes is not checked under a UTF-8 awk\n'
 fi
+
+printf '\nevery free-text INDEX.md cell is escaped, not only the title\n'
+# A hand edit puts a pipe in a frontmatter value. The doc keeps it. Every INDEX.md table drops it,
+# so the row keeps its column count. `environment` is slugified on read, so it never held one.
+IX="$(mkboard)"
+IXB="$IX/.agents/handoff"
+ix_pipes() { # file id -> the pipe count of the first table row that links the doc
+  grep -F "$1" "$2" | grep '^|' | sed -n 1p | tr -cd '|' | wc -c | tr -d ' '
+}
+hb "$IX" new ix-a --title "Cells" > /dev/null
+for IXK in audience severity blocked_on environment updated; do
+  set_field "$IXB/ix-a-handoff.md" "$IXK" "x|y"
+done
+hb "$IX" index > /dev/null
+IXHDR="$(grep '^| Handoff | Status | Acts next' "$IXB/INDEX.md" | tr -cd '|' | wc -c | tr -d ' ')"
+chk "the doc keeps the pipe in its audience" "x|y" "$(meta "$IXB/ix-a-handoff.md" audience)"
+chk "an Open row with a pipe in each free-text cell keeps the column count" "$IXHDR" "$(ix_pipes ix-a-handoff.md "$IXB/INDEX.md")"
+hb "$IX" new ix-s --standalone --title "Ref" > /dev/null
+set_field "$IXB/ix-s-handoff.md" status "x|y"
+set_field "$IXB/ix-s-handoff.md" updated "x|y"
+hb "$IX" index > /dev/null
+chk "a standalone row with a pipe in its status and date keeps the column count" "4" "$(ix_pipes ix-s-handoff.md "$IXB/INDEX.md")"
+hb "$IX" new ix-d --title "Done" > /dev/null
+hb "$IX" claim ix-d "w" > /dev/null
+hb "$IX" release ix-d --status done --verified-by "ran it — file.sh:1" > /dev/null
+set_field "$IXB/archive/ix-d-handoff.md" status "x|y"
+set_field "$IXB/archive/ix-d-handoff.md" verified_at "x|y"
+hb "$IX" index > /dev/null
+chk "an Archive row with a pipe in its status and date keeps the column count" "4" "$(ix_pipes ix-d-handoff.md "$IXB/INDEX.md")"
+# The roll-up of a grouped board has its own table.
+IR="$(mkboard)"
+IRB="$IR/.agents/handoff"
+printf '{\n  "topology": "single-repo",\n  "ttlHours": 4,\n  "groupLayout": "prefix",\n  "groups": ["libs"]\n}\n' > "$IRB/handoff.json"
+HANDOFF_GROUP=libs hb "$IR" new ix-r --title "Rolled" > /dev/null
+for IXK in audience severity updated; do
+  set_field "$IRB/libs--ix-r-handoff.md" "$IXK" "x|y"
+done
+hb "$IR" index > /dev/null
+IRHDR="$(grep '^| Handoff | Status | Acts next' "$IRB/INDEX.md" | tr -cd '|' | wc -c | tr -d ' ')"
+chk "a roll-up row with a pipe in each free-text cell keeps the column count" "$IRHDR" "$(ix_pipes ix-r-handoff "$IRB/INDEX.md")"
+
+printf '\na hand-edited plan or spec renders as plain text, and import checks them\n'
+PX="$(mkboard)"
+PXB="$PX/.agents/handoff"
+hb "$PX" new px-a --title "Edited" > /dev/null
+set_field "$PXB/px-a-handoff.md" plan "a|b.md"
+set_field "$PXB/px-a-handoff.md" spec "https://example.com/a)b"
+hb "$PX" index > /dev/null
+PXROW="$(grep -F 'px-a-handoff.md' "$PXB/INDEX.md" | grep '^|' | sed -n 1p)"
+PXHDR="$(grep '^| Handoff | Status | Acts next' "$PXB/INDEX.md" | tr -cd '|' | wc -c | tr -d ' ')"
+chk "a hand-edited plan with a pipe keeps the column count" "$PXHDR" "$(printf '%s' "$PXROW" | tr -cd '|' | wc -c | tr -d ' ')"
+chk_contains "and renders as plain text with the pipe dropped" "$PXROW" " · plan ab.md"
+chk "and never as a link" "0" "$(printf '%s' "$PXROW" | grep -c '\[plan\]')"
+chk_contains "a hand-edited spec URL with a closing parenthesis renders as plain text" "$PXROW" " · spec https://example.com/a)b"
+chk "and never as a link" "0" "$(printf '%s' "$PXROW" | grep -c '\[spec\]')"
+chk "the doc keeps its plan value" "a|b.md" "$(meta "$PXB/px-a-handoff.md" plan)"
+printf -- '---\nid: px-i\ntitle: Imported\ntype: coordination\nstatus: open\nplan: a|b.md\n---\n\n# Imported\n' > "$PX/imp-plan.md"
+PXOUT="$(hb "$PX" import "$PX/imp-plan.md" --id px-i --type coordination 2>&1)" || true
+chk_contains "import refuses a plan with a pipe" "$PXOUT" "--plan must not contain a pipe"
+chk "and files no doc for it" "no" "$([ -f "$PXB/px-i-handoff.md" ] && echo yes || echo no)"
+printf -- '---\nid: px-j\ntitle: Imported\ntype: coordination\nstatus: open\nspec: "https://example.com/a)b"\n---\n\n# Imported\n' > "$PX/imp-spec.md"
+PXOUT="$(hb "$PX" import "$PX/imp-spec.md" --id px-j --type coordination 2>&1)" || true
+chk_contains "import refuses a spec with a closing parenthesis" "$PXOUT" "--spec must not contain a closing parenthesis"
+chk "and files no doc for it" "no" "$([ -f "$PXB/px-j-handoff.md" ] && echo yes || echo no)"
+printf -- '---\nid: px-k\ntitle: Imported\ntype: coordination\nstatus: open\nplan: docs/ok.md\nspec: https://example.com/ok\n---\n\n# Imported\n' > "$PX/imp-ok.md"
+hb "$PX" import "$PX/imp-ok.md" --id px-k --type coordination > /dev/null 2>&1
+chk "import still accepts a clean plan" "docs/ok.md" "$(meta "$PXB/px-k-handoff.md" plan)"
+chk "and a clean spec" "https://example.com/ok" "$(meta "$PXB/px-k-handoff.md" spec)"
+
+printf '\na title is reshaped so the frontmatter stays one plain line\n'
+TT="$(mkboard)"
+TTB="$TT/.agents/handoff"
+tt_ok() { # doc -> ok when every frontmatter line is a "key:" line
+  awk 'NR == 1 { next } $0 == "---" { exit } $0 !~ /^[a-z_]+:/ { bad = 1 } END { print bad ? "bad" : "ok" }' "$1"
+}
+hb "$TT" new tt-a --title "| piped" > /dev/null 2>&1
+chk "a leading pipe is dropped from the title" "piped" "$(meta "$TTB/tt-a-handoff.md" title)"
+chk "and the frontmatter parses" "ok" "$(tt_ok "$TTB/tt-a-handoff.md")"
+hb "$TT" new tt-b --title "$(printf 'line one\nline two')" > /dev/null 2>&1
+chk "a line break in the title becomes one space" "line one line two" "$(meta "$TTB/tt-b-handoff.md" title)"
+chk "and the frontmatter parses after a line break" "ok" "$(tt_ok "$TTB/tt-b-handoff.md")"
+hb "$TT" new tt-c --title "> |  folded" > /dev/null 2>&1
+chk "leading greater-than and pipe signs are dropped with the spaces after them" "folded" "$(meta "$TTB/tt-c-handoff.md" title)"
+chk "and one title line holds no break" "1" "$(grep -c '^title:' "$TTB/tt-c-handoff.md")"
+hb "$TT" new tt-d --title "$(printf 'tab\there\rcr')" > /dev/null 2>&1
+chk "a tab and a carriage return become spaces" "tab here cr" "$(meta "$TTB/tt-d-handoff.md" title)"
+hb "$TT" new tt-e --title "keep | inside > text" > /dev/null 2>&1
+chk "a pipe or a greater-than sign inside the title stays" "keep | inside > text" "$(meta "$TTB/tt-e-handoff.md" title)"
+printf '# Plain\n' > "$TT/imp-t.md"
+hb "$TT" import "$TT/imp-t.md" --id tt-f --title "|
+imported" > /dev/null 2>&1
+chk "import --title is reshaped the same way" "imported" "$(meta "$TTB/tt-f-handoff.md" title)"
+chk "and the imported frontmatter parses" "ok" "$(tt_ok "$TTB/tt-f-handoff.md")"
+printf '# > From the heading\n\nBody\n' > "$TT/imp-h.md"
+hb "$TT" import "$TT/imp-h.md" --id tt-g > /dev/null 2>&1
+chk "an H1-derived title is reshaped the same way" "From the heading" "$(meta "$TTB/tt-g-handoff.md" title)"
+printf -- '---\nid: tt-h\n---\n\n# | Heading\n' > "$TT/imp-fm.md"
+hb "$TT" import "$TT/imp-fm.md" --id tt-h > /dev/null 2>&1
+chk "an H1 title on a doc with frontmatter is reshaped" "Heading" "$(meta "$TTB/tt-h-handoff.md" title)"
+chk "and that frontmatter parses" "ok" "$(tt_ok "$TTB/tt-h-handoff.md")"
+
+printf '\na one-line comment on a box or call line does not hide the line\n'
+# Only a "<!--" with no "-->" later on its own line opens a comment block.
+OLC="$(mktemp -d)"
+cat > "$OLC/c.md" << 'DOCEOF'
+## Verify
+
+- unit — pytest <!-- the main check -->
+- live — n/a <!-- not run here -->
+- gone — x <!-- one --> <!-- two -->
+- hidden — x <!-- opens a block
+- inside — not a box
+-->
+- last — the CLI
+
+## Open calls
+
+- One? — a — b <!-- note -->
+- Two? — a — b — answered — c <!-- note -->
+- Three? — a <!-- x --> — b
+- Six? — a <!-- — answered — -->
+- Four? — a <!-- opens a block
+- hidden? — a — b
+-->
+- Five? — a — b
+DOCEOF
+chk "a box with a one-line comment is found" "unit,live n/a,gone,last" "$(doc_boxes "$OLC/c.md" | ec_join)"
+chk "a call with a one-line comment is found, and an answered one is not" \
+  "- One? — a — b,- Three? — a  — b,- Six? — a,- Five? — a — b" "$(open_calls "$OLC/c.md" | ec_join)"
+chk "the copy in hooks.sh reads the same calls" \
+  "- One? — a — b,- Three? — a  — b,- Six? — a,- Five? — a — b" \
+  "$(
+    eval "$(sed -n '/# open-calls-awk:begin/,/# open-calls-awk:end/p' "$SRC/hooks.sh")"
+    open_calls "$OLC/c.md" | ec_join
+  )"
+printf '## Verify <!-- note -->\n\n- unit — pytest\n' > "$OLC/h.md"
+chk "a heading with a one-line comment still opens its section" "unit" "$(doc_boxes "$OLC/h.md" | ec_join)"
+
+printf '\nlist and the banner find an approval whose heading has trailing space or a CR\n'
+IA="$(mkboard)"
+IAB="$IA/.agents/handoff"
+for IAN in clean space cr; do
+  hb "$IA" new "ia-$IAN" --title "Heading $IAN" > /dev/null
+  case "$IAN" in
+    clean) IAH='## Approval' ;;
+    space) IAH='## Approval  ' ;;
+    cr) IAH="$(printf '## Approval\r')" ;;
+  esac
+  printf '\n%s\n\ndecision: approve\nsigner: alice\n' "$IAH" >> "$IAB/ia-$IAN-handoff.md"
+done
+chk_contains "list marks a clean approval heading" "$(hb "$IA" list | grep '^ia-clean-handoff ')" "approval: approve by alice"
+chk_contains "list marks an approval heading with trailing spaces" "$(hb "$IA" list | grep '^ia-space-handoff ')" "approval: approve by alice"
+chk_contains "list marks an approval heading with a CR" "$(hb "$IA" list | grep '^ia-cr-handoff ')" "approval: approve by alice"
+cp "$SRC/hooks.sh" "$IAB/scripts/hooks.sh"
+IA_BANNER="$(cd "$IA" && printf '{}' | bash "$IAB/scripts/hooks.sh" \
+  --kind sessionstart --tool claude --project-dir "$IA" 2>&1 | awk '{ gsub(/\\n/, "\n"); print }')"
+chk_contains "the banner marks a clean approval heading" "$(printf '%s\n' "$IA_BANNER" | grep 'ia-clean-handoff')" "APPROVAL: approve by alice"
+chk_contains "the banner marks an approval heading with trailing spaces" "$(printf '%s\n' "$IA_BANNER" | grep 'ia-space-handoff')" "APPROVAL: approve by alice"
+chk_contains "the banner marks an approval heading with a CR" "$(printf '%s\n' "$IA_BANNER" | grep 'ia-cr-handoff')" "APPROVAL: approve by alice"
