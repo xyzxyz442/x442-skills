@@ -128,7 +128,7 @@ commit messages, and handoff docs; when a term is missing or wrong, fix the glos
 than inventing a local synonym. It is a glossary and nothing else — no schema listings, no
 implementation detail. Decisions live in [docs/adr/](docs/adr/).
 
-<!-- governance:begin initial-project 2 -->
+<!-- governance:begin initial-project 3 -->
 
 ## Working rules
 
@@ -157,14 +157,12 @@ Full text: `.agents/governance/writing-rules.md`.
 
 ### Principles — read on demand
 
-Each file sits under `.agents/governance/principles/`.
+Read the file under `.agents/governance/principles/` when its trigger applies:
 
-| Principle                          | Read when                                          | File                                  |
-| ---------------------------------- | -------------------------------------------------- | ------------------------------------- |
-| `laziness-protocol`                | You refactor, size a diff, or want to add a layer. | `laziness-protocol.md`                |
-| `subtract-before-you-add`          | You plan an addition, a refactor, or a rewrite.    | `subtract-before-you-add.md`          |
-| `test-behavior-not-implementation` | You write, change, or keep a test.                 | `test-behavior-not-implementation.md` |
-| `prove-it-works`                   | You are about to say that a task is done.          | `prove-it-works.md`                   |
+- `laziness-protocol.md` — you refactor, size a diff, or want to add a layer.
+- `subtract-before-you-add.md` — you plan an addition, a refactor, or a rewrite.
+- `test-behavior-not-implementation.md` — you write, change, or keep a test.
+- `prove-it-works.md` — you are about to say that a task is done.
 
 Name a principle only if you read its file in this session, and say which decision it changed.
 
@@ -207,19 +205,12 @@ To edit an existing skill: change `SKILL.md` in place; don't fork into a `v2/` d
 ## Knowledge Graph (code navigation)
 
 This repo has a self-updating code knowledge graph. **Before** you grep, find, glob, or read
-multiple source files to answer a code question, query the graph — it is far cheaper and more
-precise. Reach for it when you:
-
-- answer architecture, cross-module, or "how does X work" questions
-- are about to grep / find / glob the codebase
-- need to trace a call chain or get oriented in an unfamiliar module
-- are about to refactor something with unclear blast radius
-
-Route by **intent** — pick the lane for what you are trying to do, not for what just failed:
+several source files to answer a code question, query the graph. The session-start cheatsheet
+lists the lanes and the live search tier. Route by **intent**:
 
 | Intent                                 | Lane                                                               |
 | -------------------------------------- | ------------------------------------------------------------------ |
-| find code by meaning ("what does X")   | `semantic_search_nodes_tool(query=X)` — see search modes below     |
+| find code by meaning ("what does X")   | `semantic_search_nodes_tool(query=X)`                              |
 | who calls / imports a known symbol     | `query_graph_tool(pattern=callers_of\|importers, target=X)`        |
 | pre-refactor blast radius              | `get_impact_radius_tool(changed_files=[...])`                      |
 | code review / PR impact                | `get_review_context_tool(changed_files=[...])`                     |
@@ -228,48 +219,16 @@ Route by **intent** — pick the lane for what you are trying to do, not for wha
 | shortest path A→B                      | `graphify path '<A>' '<B>' --graph graphify-out/graph.json`        |
 | exact string, config value, log text   | `grep` (append `--graph-tried` to bypass the graph gate)           |
 
-These are lanes, **not a chain**. Graphify is not a CRG fallback — reach for it when the question
-is exploratory, up front. And when a meaning-based search does not answer, the next stop is
-`grep`, not graphify: what semantic search cannot find is usually what is not in the AST graph at
-all — string literals, config values, comments, generated files, migrations. That is grep's
-territory by construction.
-
-### Search tiers — prefer vector, keyword is the floor
-
-`semantic_search_nodes_tool` answers in one of three tiers. Prefer the richest one available, and
-**state which tier a search used** when it backs an answer. Preference order is
-**custom → local → keyword** (`./setup-embeddings.sh` sets it up in that order):
-
-1. **custom** — vectors from an external / OpenAI-compatible provider. Richest.
-   These are read ONLY when pinned, or the tool silently drops to keyword:
-   `semantic_search_nodes_tool(query=X, provider="openai", model="<model>")`.
-2. **local** — vectors from CRG's built-in model. Read by default, no pin: `semantic_search_nodes_tool(query=X)`.
-3. **keyword** — no vectors: name match over symbols. Still the right tool, not a failure; a
-   shallow result is not a reason to grep.
-
-Which tier is live is announced at session start (`search tier: …` in the cheatsheet) and marked
-on every grep pre-answer (`[search tier: keyword]`, since the grep gate always name-matches). A
-keyword-_tier_ result is a quality difference, not an availability one — do not reach for grep
-because a result looked shallow.
-
-### Search modes — say which one answered
-
-Tier is what this repo _can_ do; **`search_mode` is what a given query actually did.**
-`semantic_search_nodes_tool` returns it per call as `semantic`, `fts`, or `keyword`, and there is
-no minimum-score threshold — the tool returns its top _k_ whether or not anything actually
-matched. A weak result is therefore indistinguishable from a good one unless you look.
-
-**State the `search_mode` when a search backs an answer.** Then read it:
-
-- `search_mode` matches the live tier → the vectors answered; trust it as far as the results go.
-- Live tier is vector but `search_mode` came back `fts` or `keyword` → the vectors did **not**
-  answer this query (unpinned custom vectors, or a provider mismatch). Pin the model and retry,
-  and if it still degrades, `grep` is legitimate — this is the one case where a disappointing
-  search _is_ a reason to grep.
-- Live tier is already `keyword` → nothing degraded; see the tier note above.
-
-If no graph exists yet, ask to run: `code-review-graph build`.
-The graph refreshes automatically (the primary tool's end-of-turn hook + a git post-commit
-refresh that runs regardless of tool); you do not need to rebuild it manually after edits.
+- The lanes are **not a chain**. Use graphify for an exploratory question, up front. When a
+  meaning-based search does not answer, go to `grep`: string literals, config values, comments
+  and generated files are not in the AST graph.
+- The search tier is what the repo can do: custom, local, or keyword. Custom vectors are read only
+  when pinned: `semantic_search_nodes_tool(query=X, provider="openai", model="<model>")`. A
+  keyword-tier result is still valid, and a shallow result is not a reason to grep.
+- **State the `search_mode` when a search backs an answer.** The tool has no score threshold, so a
+  weak result looks like a good one. If the live tier is vector but `search_mode` is `fts` or
+  `keyword`, the vectors did not answer. Pin the model and retry; if it still degrades, `grep`.
+- If no graph exists yet, ask to run `code-review-graph build`. Hooks refresh the graph after each
+  turn and each commit, so do not rebuild it by hand.
 
 <!-- graph-hooks:end -->
