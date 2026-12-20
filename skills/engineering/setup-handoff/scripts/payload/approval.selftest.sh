@@ -114,6 +114,34 @@ hb "$AP" approve ap-fence --decision reject > /dev/null
 chk "a fenced heading in another section survives approve" "1" "$(ap_count "$APF" '^KEEP THIS LINE$')"
 chk "and approve keeps exactly one real section beside it" "2" "$(ap_count "$APF" '^## Approval$')"
 
+# A heading may end in spaces or a CR (a doc saved with CRLF line endings), and `list` and the
+# banner already accept that. Re-approving must replace that section, not keep it and add a second.
+# An ed25519 key stops at the key type, so "not a hardware key" shows the ask hash still matched.
+for APN in space cr; do
+  hb "$AP" new "ap-h$APN" --title "Heading $APN" > /dev/null
+  hb "$AP" claim "ap-h$APN" "drafting" > /dev/null
+  hb "$AP" approve "ap-h$APN" --decision approve > /dev/null
+  APX="$(ap_doc "ap-h$APN")"
+  case "$APN" in
+    space) APHD='## Approval  ' ;;
+    cr) APHD="$(printf '## Approval\r')" ;;
+  esac
+  awk -v h="$APHD" '$0 == "## Approval" { print h; next } { print }' "$APX" > "$APK/x" && cat "$APK/x" > "$APX"
+  hb "$AP" approve "ap-h$APN" --decision reject --note "second look" > /dev/null
+  chk "re-approving a heading with a $APN keeps one approval section" "1" "$(ap_count "$APX" '^## Approval[[:space:]]*$')"
+  chk "and the new decision is the one that stays" "1" "$(ap_count "$APX" '^decision: reject$')"
+  chk "and the old decision is gone" "0" "$(ap_count "$APX" '^decision: approve$')"
+  chk_contains "and the new approval still verifies as far as the key type" \
+    "$(hb "$AP" verify-approval "ap-h$APN")" "approval unverified — not a hardware key"
+done
+hb "$AP" new ap-hact --title "Activity heading" > /dev/null
+hb "$AP" claim ap-hact "drafting" > /dev/null
+APX="$(ap_doc ap-hact)"
+printf '\n## Activity  \n\n- 2026-01-01 — seeded\n' >> "$APX"
+hb "$AP" approve ap-hact --decision approve > /dev/null
+chk "an Activity heading with a trailing space still gets the section above it" "yes" \
+  "$(awk '{ t = $0; sub(/[ \t\r]+$/, "", t) } t == "## Approval" { a = NR } t == "## Activity" { b = NR } END { print (a && b && a < b) ? "yes" : "no" }' "$APX")"
+
 printf '\nverify-approval — signer, ask and key checks (ADR 0031)\n'
 # An ed25519 test key passes every check up to the key type, so a clean approval made with one
 # stops at "not a hardware key". Each earlier check is reached by breaking exactly one thing.

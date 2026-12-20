@@ -693,6 +693,47 @@ hb "$TT" import "$TT/imp-fm.md" --id tt-h > /dev/null 2>&1
 chk "an H1 title on a doc with frontmatter is reshaped" "Heading" "$(meta "$TTB/tt-h-handoff.md" title)"
 chk "and that frontmatter parses" "ok" "$(tt_ok "$TTB/tt-h-handoff.md")"
 
+# A title that starts with any other YAML indicator breaks a YAML reader too, so it is reshaped the
+# same way. A dash or a question mark with no space after it is a valid plain scalar start, so it stays.
+tt_ind() { # id title expected -> the written title is the expected one, and the frontmatter parses
+  hb "$TT" new "$1" --title "$2" > /dev/null 2>&1
+  chk "a title that starts with '$2' is reshaped to '$3'" "$3" "$(meta "$TTB/$1-handoff.md" title)"
+  chk "and the frontmatter parses" "ok" "$(tt_ok "$TTB/$1-handoff.md")"
+}
+tt_ind tt-i01 '[draft] Fix' 'draft] Fix'
+tt_ind tt-i02 '{x} y' 'x} y'
+tt_ind tt-i03 ']x' 'x'
+tt_ind tt-i04 '}x' 'x'
+tt_ind tt-i05 '&anchor x' 'anchor x'
+tt_ind tt-i06 '*star x' 'star x'
+tt_ind tt-i07 '!tag x' 'tag x'
+tt_ind tt-i08 '%dir x' 'dir x'
+tt_ind tt-i09 '@user x' 'user x'
+tt_ind tt-i10 '`code` x' 'code` x'
+tt_ind tt-i11 "'single' x" "single' x"
+tt_ind tt-i12 '"double" x' 'double" x'
+tt_ind tt-i13 '# hash x' 'hash x'
+tt_ind tt-i14 ',comma x' 'comma x'
+tt_ind tt-i15 '- dash x' 'dash x'
+tt_ind tt-i16 '? ask x' 'ask x'
+tt_ind tt-i17 '- - [ x' 'x'
+tt_ind tt-i18 ': [x' 'x'
+tt_ind tt-i19 '[: x' 'x'
+tt_ind tt-i20 '-foo' '-foo'
+tt_ind tt-i21 '?foo' '?foo'
+tt_ind tt-i22 'keep [ { & * ! x' 'keep [ { & * ! x'
+hb "$TT" new tt-i23 --title '-' > /dev/null 2>&1
+chk "a title that is only a dash falls back to the id" "tt-i23-handoff" "$(meta "$TTB/tt-i23-handoff.md" title)"
+hb "$TT" new tt-i24 --title '[ ] { }' > /dev/null 2>&1
+chk "a title of only indicators falls back to the id" "tt-i24-handoff" "$(meta "$TTB/tt-i24-handoff.md" title)"
+printf '# Plain\n' > "$TT/imp-i.md"
+hb "$TT" import "$TT/imp-i.md" --id tt-i25 --title '[draft] Imported' > /dev/null 2>&1
+chk "import --title drops a leading indicator and keeps the rest" "draft] Imported" "$(meta "$TTB/tt-i25-handoff.md" title)"
+chk "and the imported frontmatter parses" "ok" "$(tt_ok "$TTB/tt-i25-handoff.md")"
+printf '# *Starred heading\n\nBody\n' > "$TT/imp-i2.md"
+hb "$TT" import "$TT/imp-i2.md" --id tt-i26 > /dev/null 2>&1
+chk "an H1-derived title drops a leading indicator" "Starred heading" "$(meta "$TTB/tt-i26-handoff.md" title)"
+
 printf '\na one-line comment on a box or call line does not hide the line\n'
 # Only a "<!--" with no "-->" later on its own line opens a comment block.
 OLC="$(mktemp -d)"
