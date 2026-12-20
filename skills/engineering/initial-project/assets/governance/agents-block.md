@@ -1,4 +1,4 @@
-<!-- governance:begin initial-project 2 -->
+<!-- governance:begin initial-project 3 -->
 
 ## Working rules
 
@@ -27,14 +27,12 @@ Full text: `.agents/governance/writing-rules.md`.
 
 ### Principles — read on demand
 
-Each file sits under `.agents/governance/principles/`.
+Read the file under `.agents/governance/principles/` when its trigger applies:
 
-| Principle                          | Read when                                          | File                                  |
-| ---------------------------------- | -------------------------------------------------- | ------------------------------------- |
-| `laziness-protocol`                | You refactor, size a diff, or want to add a layer. | `laziness-protocol.md`                |
-| `subtract-before-you-add`          | You plan an addition, a refactor, or a rewrite.    | `subtract-before-you-add.md`          |
-| `test-behavior-not-implementation` | You write, change, or keep a test.                 | `test-behavior-not-implementation.md` |
-| `prove-it-works`                   | You are about to say that a task is done.          | `prove-it-works.md`                   |
+- `laziness-protocol.md` — you refactor, size a diff, or want to add a layer.
+- `subtract-before-you-add.md` — you plan an addition, a refactor, or a rewrite.
+- `test-behavior-not-implementation.md` — you write, change, or keep a test.
+- `prove-it-works.md` — you are about to say that a task is done.
 
 Name a principle only if you read its file in this session, and say which decision it changed.
 
