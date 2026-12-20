@@ -2112,7 +2112,15 @@ cmd_new() {
     case "/$plan/" in
       //* | */../* | *:* | *$'\n'*) die "--plan must be a relative path inside the repository, with no leading /, no .. segment and no colon (got \"$plan_shown\")" ;;
     esac
-    [ -e "$DIR/$plan" ] || [ -e "$plan" ] || echo "plan file not found: $plan_shown (may be filed later)" >&2
+    # A plan is a file, and a path is read against the repository root when the board has one, so the
+    # warning agrees with the index link and the export preflight. A dedicated board has no root:
+    # the path is read from the current directory, which is the repository the doc is filed from.
+    load_doc_root
+    if [ -n "$DOC_ROOT" ]; then
+      [ -f "$DOC_ROOT/$plan" ] || echo "plan file not found: $plan_shown (may be filed later)" >&2
+    else
+      [ -f "$plan" ] || echo "plan file not found: $plan_shown (may be filed later)" >&2
+    fi
   fi
   # --group (or the wired $HANDOFF_GROUP) selects the board section this doc lands in. Overriding the
   # ambient GROUP here reroutes doc_file/arch_file/sec_index/lock_key for the rest of this command; on
@@ -7231,41 +7239,105 @@ cmd_reap() { # show (and with --force, clear) expired leases
 # $DIR/INDEX.md and the output is byte-identical to before groups existed. Doc links stay `./$base.md`
 # because a sub-index always sits in the same directory as its docs (the group subdir for subfolder,
 # $DIR for prefix/flat), and archive links `./archive/$base.md` for the same reason.
+# The repository a doc's `plan:` and `spec:` paths belong to. The values are written relative to
+# that repository's root, and only a board that sits INSIDE the repository can find the root without
+# help. A dedicated board is its own repository, so it has no root to name: it would need the
+# per-machine location cache, and a link built from that cache differs between machines in a file
+# that is committed. A cross-repo board holds docs for many repositories, so no one root applies.
+# Both cases leave DOC_ROOT empty, and the links below fall back to plain text.
+DOC_ROOT=""
+DOC_ROOT_LOADED=""
+load_doc_root() {
+  [ -z "$DOC_ROOT_LOADED" ] || return 0
+  DOC_ROOT_LOADED=1
+  [ "$TOPOLOGY" != "cross-repo" ] || return 0
+  local top here
+  top="$(board_git rev-parse --show-toplevel)" || return 0
+  [ -n "$top" ] || return 0
+  # `pwd -P` on both sides, for the reason given in handoff_leases_shared (config.sh).
+  top="$(cd "$top" && pwd -P)" || return 0
+  here="$(cd "$DIR" && pwd -P)" || return 0
+  [ "$top" != "$here" ] || return 0
+  DOC_ROOT="$top"
+}
+
+# A frontmatter path that is safe to join onto the repository root: relative, with no `..` segment.
+doc_path_ok() { # path
+  case "/$1/" in
+    //* | */../*) return 1 ;;
+  esac
+  [ -n "$1" ]
+}
+
+# The path of $2 as seen from folder $1. Both are absolute and physical. Pure bash, so a run costs
+# no process and the result never depends on the current directory.
+path_from() { # from-dir target-path
+  local from="${1%/}" to="$2" up="" dots=".."
+  while :; do
+    case "$to/" in "$from"/*) break ;; esac
+    from="${from%/*}"
+    up="$dots/$up"
+  done
+  printf '%s%s' "$up" "${to#"$from"/}"
+}
+
+# Print a markdown link target for a repo path, from the folder of the index being written.
+# CommonMark ends a bare link target at a space, so a spaced path goes in angle brackets.
+index_link() { # label repo-relative-path
+  local rel
+  rel="$(path_from "$(cd "$(sec_dir)" && pwd -P)" "$DOC_ROOT/$2")"
+  case "$rel" in
+    *' '*) printf ' · [%s](<%s>)' "$1" "$rel" ;;
+    *) printf ' · [%s](%s)' "$1" "$rel" ;;
+  esac
+}
+
 # A `spec:` value resolved for display. Order is path, then URL, then board id — the same order
 # the field is documented in, and the reason it is an order rather than three fields is that all
 # three are the same question ("what says what this should do") answered by whatever the team keeps
 # it in. Unresolvable renders as plain text: a dead link is worse than no link.
+# A path is read against the repository root, never the current directory, so the same board gives
+# the same INDEX.md from any directory. A board id links to the doc, or to its archived copy.
 spec_link() { # doc-path -> " · [spec](target)" or ""
-  local f="$1" sp
+  local f="$1" sp sid target
   sp="$(meta "$f" spec)"
   [ -n "$sp" ] || return 0
+  load_doc_root
   case "$sp" in
-    http://* | https://*) printf ' · [spec](%s)' "$sp" ;;
-    *)
-      if [ -e "$DIR/$sp" ] || [ -e "$sp" ]; then
-        printf ' · [spec](%s)' "$sp"
-      elif [ -f "$(doc_file "$(norm_id "$sp" 2> /dev/null)")" ]; then
-        printf ' · [spec](./%s.md)' "$(norm_id "$sp")"
-      else
-        printf ' · spec %s' "$sp"
-      fi
+    http://* | https://*)
+      printf ' · [spec](%s)' "$sp"
+      return
       ;;
   esac
+  if [ -n "$DOC_ROOT" ] && doc_path_ok "$sp" && [ -e "$DOC_ROOT/$sp" ]; then
+    index_link spec "$sp"
+    return
+  fi
+  sid="$(norm_id "$sp" 2> /dev/null)" || sid=""
+  target=""
+  if [ -n "$sid" ] && [ -f "$(doc_file "$sid")" ]; then
+    target="$(doc_file "$sid")"
+  elif [ -n "$sid" ] && [ -f "$(arch_file "$sid")" ]; then
+    target="$(arch_file "$sid")"
+  fi
+  if [ -n "$target" ]; then
+    printf ' · [spec](./%s)' "${target#"$(sec_dir)"/}"
+  else
+    printf ' · spec %s' "$sp"
+  fi
 }
 
-# A `plan:` value resolved for display. A path only: a link when the file exists against the board
-# or the current directory, plain text otherwise, for the same reason as spec_link — a dead link is
-# worse than no link, and a handoff is often filed before its plan is committed.
+# A `plan:` value resolved for display. A path only, and a FILE: the export preflight tests the
+# same path with `-f`, so the two never disagree about what counts as present. A link when the file
+# exists under the repository root, plain text otherwise, for the same reason as spec_link — a dead
+# link is worse than no link, and a handoff is often filed before its plan is committed.
 plan_link() { # doc-path -> " · [plan](path)" or ""
   local f="$1" pl
   pl="$(meta "$f" plan)"
   [ -n "$pl" ] || return 0
-  if [ -e "$DIR/$pl" ] || [ -e "$pl" ]; then
-    # CommonMark ends a bare link target at a space, so a spaced path goes in angle brackets.
-    case "$pl" in
-      *' '*) printf ' · [plan](<%s>)' "$pl" ;;
-      *) printf ' · [plan](%s)' "$pl" ;;
-    esac
+  load_doc_root
+  if [ -n "$DOC_ROOT" ] && doc_path_ok "$pl" && [ -f "$DOC_ROOT/$pl" ]; then
+    index_link plan "$pl"
   else
     printf ' · plan %s' "$pl"
   fi
@@ -7366,8 +7438,8 @@ write_section_index() {
       [ -n "$bo" ] && is_archived "${bo%% *}" && bo="$bo ✅ resolved"
       local env_c spec_c plan_c
       env_c="$(doc_env "$f")"
-      # `spec:` is resolved by the READER, in order: a path (relative to the board), then a URL,
-      # then a board id. Nothing is validated at write time — a handoff is routinely filed before
+      # `spec:` is resolved by the READER, in order: a path (relative to the repository root), then a
+      # URL, then a board id. Nothing is validated at write time — a handoff is routinely filed before
       # its spec is written — so an unresolvable value renders as plain text rather than a dead link.
       spec_c="$(spec_link "$f")"
       plan_c="$(plan_link "$f")"
