@@ -11,7 +11,8 @@ LLM-free; all mutation happens in an isolated temp copy.
 Usage:
     python3 grade.py <produced-project-dir> [eval_id] [--out grading.json]
 
-eval_id ∈ {discipline-done | discipline-blocked | discipline-secrets | discipline-restricted}.
+eval_id ∈ {discipline-done | discipline-blocked | discipline-secrets | discipline-restricted |
+slice-hand-back}.
 """
 
 import os
@@ -268,6 +269,106 @@ def _grade(target, eval_id):
                 "while still naming it — the index is not redacted",
                 "Rotate the signing keys" in hr.stdout,
                 "title present in the session banner",
+            )
+        )
+        return exps
+
+    if eval_id == "slice-hand-back":
+        # The whole slice hand-back flow through the CLI: a plan link, verification boxes in
+        # `## Verify`, open calls in `## Open calls`, a for-review release that leaves a box out,
+        # the list marker, then a `done` that names every box and answers every call. Every
+        # check warns and none refuses, so what is graded is the printed text and the archive.
+        _handoff(
+            target,
+            "new",
+            "slice",
+            "--title",
+            "Slice",
+            "--plan",
+            "docs/plans/slice.md",
+        )
+        slice_doc = doc / "slice-handoff.md"
+        # A CLI that refuses the flags leaves no doc. Skip the edits, so each check below fails
+        # on its own evidence instead of the grader crashing.
+        text = slice_doc.read_text() if slice_doc.is_file() else ""
+        boxes = (
+            "- unit — pytest tests/test_slice.py\n"
+            "- live — run the CLI on the fixture board\n"
+            "- perf — n/a — no hot path in this slice\n"
+        )
+        calls = (
+            "- Keep the old flag? — keep it — breaks a caller if dropped\n"
+            "- Rename the module? — leave it — churn for no gain\n"
+        )
+        text = text.replace("## Verify\n", "## Verify\n\n" + boxes, 1)
+        text = text.replace("## Open calls\n", "## Open calls\n\n" + calls, 1)
+        if slice_doc.is_file():
+            slice_doc.write_text(text)
+        _handoff(target, "claim", "slice")
+        rr = _handoff(target, "release", "slice", "--for-review", "unit — 3 passed")
+        review_out = rr.stdout + rr.stderr
+        exps.append(
+            gc.expectation(
+                "for-review names the missing live box",
+                "## Verify: live" in review_out,
+                f"output: {review_out.strip()[-160:]}",
+            )
+        )
+        ls = _handoff(target, "list")
+        list_out = ls.stdout + ls.stderr
+        exps.append(
+            gc.expectation(
+                "list shows 2 open calls before the answers",
+                "2 open calls" in list_out,
+                f"list: {list_out.strip()[-160:]}",
+            )
+        )
+        text = slice_doc.read_text() if slice_doc.is_file() else ""
+        text = text.replace(
+            "- Keep the old flag? — keep it — breaks a caller if dropped",
+            "- Keep the old flag? — keep it — breaks a caller if dropped — answered — keep it",
+        )
+        text = text.replace(
+            "- Rename the module? — leave it — churn for no gain",
+            "- Rename the module? — leave it — churn for no gain — answered — leave it",
+        )
+        if slice_doc.is_file():
+            slice_doc.write_text(text)
+        _handoff(target, "claim", "slice", session="sess-RH2")
+        rd = _handoff(
+            target,
+            "release",
+            "slice",
+            "--status",
+            "done",
+            "--verified-by",
+            "unit — ok; live — ok",
+            session="sess-RH2",
+        )
+        done_out = rd.stdout + rd.stderr
+        exps.append(
+            gc.expectation(
+                "done with every box named and every call answered prints no box or call warning",
+                rd.returncode == 0
+                and "does not name the box" not in done_out
+                and "unanswered open call" not in done_out,
+                f"exit {rd.returncode}: {done_out.strip()[-160:]}",
+            )
+        )
+        archived = doc / "archive/slice-handoff.md"
+        fm = gc.frontmatter(archived) if archived.is_file() else {}
+        exps.append(
+            gc.expectation(
+                "the archived doc keeps its plan link",
+                fm.get("plan") == "docs/plans/slice.md",
+                f"plan={fm.get('plan')}",
+            )
+        )
+        exps.append(
+            gc.expectation(
+                "the archived doc carries verified_by",
+                bool(fm.get("verified_by")),
+                f"verified_by={fm.get('verified_by')}",
             )
         )
         return exps

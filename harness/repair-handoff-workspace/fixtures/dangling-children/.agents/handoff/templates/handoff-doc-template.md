@@ -44,7 +44,10 @@ note: PLACEHOLDER_NOTE
      a flow to exercise, a file:line to check. `release --status done` needs this as
      `--verified-by`. Optionally add a `verify:` frontmatter command (never auto-run).
      Evidence that names a command, a file:line, or a commit is checkable by the next reader;
-     evidence that names none of those is a claim about somebody's memory. -->
+     evidence that names none of those is a claim about somebody's memory.
+     Each verification box is one list line. It holds a lowercase name such as unit, live or perf,
+     a spaced em dash, and how to check it. A box that does not apply says n/a and why. The release
+     evidence should name every box. -->
 
 ## Decisions
 
@@ -56,6 +59,13 @@ note: PLACEHOLDER_NOTE
      not walk them again: `- <approach> — <why it failed> — <evidence>`. Add a line by hand under
      the lease, or with `release --ruled-out "..."`. Never rewrite or delete an entry. Leave it
      empty when nothing has failed. -->
+
+## Open calls
+
+<!-- Decisions only the person can make, met inside the slice and not stopped for. Write one list
+     line for each call. Join the call, your recommended pick and the risk if the pick is wrong with
+     spaced em dashes. The person answers on the same line, after the word answered between two
+     spaced em dashes. Hand back a slice with an unanswered call with --for-review. -->
 
 ## Suggested skills
 

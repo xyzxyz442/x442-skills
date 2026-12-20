@@ -198,7 +198,10 @@ and getting explicit confirmation. Default to at most 3 runs per configuration.
   releasing `--status done --verified-by` leaves a schema-valid doc archived with `verified_at`
   stamped, the lease released, and `INDEX.md` regenerated under Archive; `discipline-blocked`
   asserts that claiming and releasing `--status blocked --blocked-on` sets `status`/`blocked_on`
-  and releases the lease while keeping the doc on the open board. Grader wraps
+  and releases the lease while keeping the doc on the open board; `slice-hand-back` drives a slice
+  with a plan link, three verification boxes and two open calls through a `--for-review` release
+  that leaves a box out, the `list` open-call count, and a `done` that names every box and answers
+  every call, and asserts the warnings, the archived `plan` link and `verified_by`. Grader wraps
   `verify-setup-handoff.sh` for environment sanity.
 - **`delegate-handoff-workspace/`** — `delegate-handoff` ships no verifier of its own, so the
   grader wraps `verify-setup-handoff.sh` for environment sanity (same pattern as

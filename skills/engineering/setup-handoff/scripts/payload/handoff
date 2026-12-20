@@ -601,6 +601,60 @@ doc_section() { # path heading -> body lines
   '
 }
 
+# The verification boxes a doc declares in "## Verify", one per line: "NAME", or "NAME n/a" when the
+# box is declared not applicable. A box is a line "- NAME — TEXT" with NAME in [a-z][a-z0-9-]* and
+# an em dash as the separator; TEXT that starts with "n/a" marks it not applicable. Lines inside a
+# fenced block or an HTML comment block are text, never boxes. A doc with no such line has none.
+doc_boxes() { # path -> NAME or "NAME n/a" per line
+  doc_section "$1" Verify | awk '
+    /^```/ { fence = !fence; next }
+    fence { next }
+    incomment { if (index($0, "-->")) incomment = 0; next }
+    index($0, "<!--") { if (!index($0, "-->")) incomment = 1; next }
+    match($0, /^- [a-z][a-z0-9-]* /) {
+      name = substr($0, 3, RLENGTH - 3)
+      rest = substr($0, RLENGTH + 1)
+      if (index(rest, "— ") != 1) next
+      text = substr(rest, 1 + length("— "))
+      print (text ~ /^n\/a/) ? name " n/a" : name
+    }
+  '
+}
+
+# The declared boxes that the evidence text does not name, in declaration order, one per line. A box
+# marked n/a is never missing. A name counts as named only as a whole word, case-insensitively, so
+# "unittest" does not cover "unit".
+missing_boxes() { # path evidence -> NAME per line
+  local name na
+  while read -r name na; do
+    [ -n "$name" ] || continue
+    [ "$na" = "n/a" ] && continue
+    grep -qiwF -- "$name" <<< "$2" || printf '%s\n' "$name"
+  done < <(doc_boxes "$1")
+}
+
+# open-calls-awk:begin
+open_calls() { # path -> one unanswered call line per line
+  # Level B. A call is any list line under "## Open calls"; it is answered when it holds the exact
+  # marker " — answered — ". Fenced blocks and <!-- --> comment blocks are text, never calls, and a
+  # doc may carry the heading more than once. The em dash is matched with index() on the whole line,
+  # never by byte offset, so BSD awk, mawk and gawk (UTF-8) count the same lines. A list line that
+  # starts with a date ("- YYYY-MM-DD ") is an Activity log line, not a call: log_activity appends to
+  # the end of the file, so a doc whose Open calls section follows Activity has log lines under it.
+  # handoff and hooks.sh each carry a byte-identical copy of this block, and the selftest compares them.
+  awk '
+    /^```/ { fence = !fence; next }
+    fence { next }
+    incomment { if (index($0, "-->")) incomment = 0; next }
+    index($0, "<!--") { if (!index($0, "-->")) incomment = 1; next }
+    $0 == "## Open calls" { inside = 1; next }
+    /^## / { inside = 0; next }
+    inside && /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] / { next }
+    inside && /^- / && !index($0, " — answered — ") { print }
+  ' "$1"
+}
+# open-calls-awk:end
+
 # Extract the spliced Result block from a doc (or a brief), bounded by the same marker pair
 # splice_result writes. Shared by import_result (reading the RETURNED brief's Result) and
 # cmd_release's copied-evidence check (reading the DOC's spliced Result) so both scan exactly the
@@ -1856,9 +1910,9 @@ warn_archive_failed() { # id
 
 cmd_new() {
   local id="" title="" audience="" severity="medium" note="" type="coordination" children="" group="${HANDOFF_GROUP:-}"
-  local environment="" depends="" role="" spec="" sensitivity="normal" force_secret="" ext_ref="" share=""
+  local environment="" depends="" role="" spec="" plan="" plan_set=0 sensitivity="normal" force_secret="" ext_ref="" share=""
   local reviewer="" reviewer_set=0 home="" home_named="" home_src="" home_sec=""
-  local usage="usage: handoff new <id> [--title T] [--type coordination|standalone|orchestrator] [--standalone] [--orchestrator --children a,b,c] [--role steering|spec|reference|brief-archive] [--audience REPO] [--home REPO] [--group G] [--severity S] [--env ENV] [--after ID[,ID]] [--spec REF] [--sensitivity normal|restricted] [--reviewer HANDLE] [--note N]"
+  local usage="usage: handoff new <id> [--title T] [--type coordination|standalone|orchestrator] [--standalone] [--orchestrator --children a,b,c] [--role steering|spec|reference|brief-archive] [--audience REPO] [--home REPO] [--group G] [--severity S] [--env ENV] [--after ID[,ID]] [--spec REF] [--plan PATH] [--sensitivity normal|restricted] [--reviewer HANDLE] [--note N]"
   # An id is a name, never a flag. `$1` used to be taken unconditionally and the slugifier folds
   # `--help` to `help`, so asking for the usage filed a real `help-handoff.md` on the board.
   case "${1:-}" in
@@ -1936,6 +1990,12 @@ cmd_new() {
         ;;
       --spec)
         spec="${2:-}"
+        shift 2
+        ;;
+      --plan)
+        require_value --plan "$#" "${2:-}"
+        plan="$2"
+        plan_set=1
         shift 2
         ;;
       --sensitivity)
@@ -2032,6 +2092,28 @@ cmd_new() {
   fi
   [ -n "$spec" ] && [ "$type" = "orchestrator" ] && die "--spec applies to coordination and standalone docs, not to a bundle index"
   [ -n "$children" ] && [ "$type" != "orchestrator" ] && die "--children only applies to --orchestrator"
+  # `--plan` links a coordination handoff to the plan file that carries its slice. The path is
+  # kept relative to the repository so a brief and a reader on another machine resolve it the same
+  # way: no leading slash, no `..` segment, no colon (a colon would break the unquoted frontmatter
+  # value and would let a URL pass as a path). Like `--spec`, a missing file only warns, since a
+  # handoff is often filed before its plan is committed.
+  if [ "$plan_set" = 1 ]; then
+    [ "$type" = "coordination" ] || die "--plan applies to a coordination doc only"
+    [ -n "$plan" ] || die "--plan needs a non-empty path"
+    # Scanned FIRST, before any message below can print the value. The doc scan further down also
+    # sees `plan:`, but it runs after the warning and the shape refusals, which both echo the path.
+    # A value that matched and was forced through is never echoed either; the doc scan records the
+    # override on the Activity log.
+    local plan_shown="$plan" plan_hits=""
+    if plan_hits="$(printf '%s\n' "$plan" | scan_secrets)"; then
+      [ -n "$force_secret" ] || die_on_secret "the --plan value" "$plan_hits"
+      plan_shown="(value withheld)"
+    fi
+    case "/$plan/" in
+      //* | */../* | *:* | *$'\n'*) die "--plan must be a relative path inside the repository, with no leading /, no .. segment and no colon (got \"$plan_shown\")" ;;
+    esac
+    [ -e "$DIR/$plan" ] || [ -e "$plan" ] || echo "plan file not found: $plan_shown (may be filed later)" >&2
+  fi
   # --group (or the wired $HANDOFF_GROUP) selects the board section this doc lands in. Overriding the
   # ambient GROUP here reroutes doc_file/arch_file/sec_index/lock_key for the rest of this command; on
   # a flat board (no LAYOUT) it is inert and the doc lands at the flat path exactly as before.
@@ -2066,6 +2148,8 @@ cmd_new() {
   # strip one surrounding quote pair; an embedded double quote becomes a single one, since the
   # frontmatter is unquoted YAML and a nested `"` would end the value early.
   [ -n "$spec" ] && spec="\"$(printf '%s' "$spec" | tr '"' "'")\""
+  # `plan:` is quoted the same way, so a path with a space reads back whole.
+  [ -n "$plan" ] && plan="\"$(printf '%s' "$plan" | tr '"' "'")\""
   local d target
   d="$(today)"
   target="$(doc_file "$id")"
@@ -2206,7 +2290,11 @@ cmd_new() {
   # The write path's scanner (ADR 0005). Everything above rendered into $staged; the board is still
   # untouched, so a refusal here leaves no half-created doc, no index entry, and nothing to clean up.
   local hits=""
-  if hits="$(scan_secrets < "$staged")"; then
+  # `plan:` is written after this scan, so the value is scanned here with the rendered doc.
+  if hits="$({
+    cat "$staged"
+    [ -z "$plan" ] || printf 'plan: %s\n' "$plan"
+  } | scan_secrets)"; then
     if [ -z "$force_secret" ]; then
       rm -f "$staged"
       die_on_secret "the new $id doc" "$hits"
@@ -2227,6 +2315,7 @@ cmd_new() {
   # placeholder left unsubstituted would put the literal string into the frontmatter.
   [ -n "$dlist" ] && set_field "$target" depends_on "[$dlist]"
   [ -n "$spec" ] && set_field "$target" spec "$spec"
+  [ -n "$plan" ] && set_field "$target" plan "$plan"
   [ -n "${ext_ref:-}" ] && set_field "$target" external_ref "$ext_ref"
   [ -n "$home" ] && set_field "$target" home "$home"
   [ -n "$reviewer" ] && set_field "$target" reviewer "$reviewer"
@@ -3039,6 +3128,21 @@ export_one() {               # id doc to outdir branch do_claim force-secret-rea
   local name provider origin root note
   IFS='|' read -r name provider origin root note <<< "$(brief_identity "$f")"
   [ -n "$branch" ] || branch="fix/$id"
+  # A doc that names a plan file adds a check to the preflight, so an executor on a checkout
+  # without the plan stops before it works from memory of what the plan said.
+  local plan_path
+  plan_path="$(meta "$f" plan)"
+  if [ -n "$plan_path" ]; then
+    local plan_q
+    plan_q="$(printf '%s' "$plan_path" | sed "s/'/'\\\\''/g")"
+    note="${note:+$note
+
+}Plan file — \`$plan_path\`. This handoff is one slice of that plan. Run this too:
+
+\`\`\`sh
+[ -f '$plan_q' ] || echo 'STOP — the plan file is missing in this checkout'
+\`\`\`"
+  fi
 
   local dest_dir dest
   dest_dir="${outdir:-$(briefs_dir)}"
@@ -3353,6 +3457,12 @@ cmd_list() {
       rvw_h="$(meta "$f" reviewer)"
       extra="$extra  ⇤ review${rvw_h:+ → $rvw_h}"
     fi
+    [ -n "$(meta "$f" plan)" ] && extra="$extra  · plan"
+    # Calls the slice handed back and nobody answered. A count, never the text: the doc holds it.
+    local oc_n
+    oc_n="$(open_calls "$f" | awk 'END { print NR }')"
+    [ "$oc_n" = 1 ] && extra="$extra  · 1 open call"
+    [ "$oc_n" -gt 1 ] && extra="$extra  · $oc_n open calls"
     # A signed approval (ADR 0031), shown and never enforced. Only a doc that carries the section
     # pays for a check, which runs ssh-keygen and python3. A subshell, so nothing in it can end the
     # listing.
@@ -6602,6 +6712,37 @@ $(printf '%s\n' "$reasons" | sed 's/^/  - /')"
     echo "    'done' means YOU verified against live code. If you re-ran it yourself, say so."
   fi
 
+  # Level B: a doc that declares verification boxes in "## Verify" expects the evidence to name
+  # each one. A box the evidence leaves out is a warning, never a refusal, and an empty note is
+  # checked the same way — it simply names no box.
+  local missing_box_names=""
+  if [ "$status" = "done" ]; then
+    missing_box_names="$(missing_boxes "$f" "$verified_by" | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')"
+    [ -n "$missing_box_names" ] && {
+      echo "⚠️  --verified-by does not name the box(es) declared in ## Verify: $missing_box_names. Name each box and what it showed."
+    }
+  elif [ "$for_review" = 1 ]; then
+    missing_box_names="$(missing_boxes "$f" "$note" | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')"
+    [ -n "$missing_box_names" ] && {
+      echo "⚠️  the release note does not name the box(es) declared in ## Verify: $missing_box_names. Name each box and what it showed."
+    }
+  fi
+
+  # Level B: calls still unanswered under "## Open calls" are decisions the person never made. Say
+  # so, name them, and log the exception. Never a refusal. Before `done` archives the doc, so the
+  # log line travels with it.
+  if [ "$status" = "done" ]; then
+    local oc_lines oc_count
+    oc_lines="$(open_calls "$f")"
+    if [ -n "$oc_lines" ]; then
+      oc_count="$(printf '%s\n' "$oc_lines" | awk 'END { print NR }')"
+      echo "⚠️  closed with $oc_count unanswered open call(s):"
+      printf '%s\n' "$oc_lines" | sed 's/^/    /'
+      echo "    To put them back in front of the person: release $id --status open, then release $id --for-review --reviewer HANDLE."
+      log_activity "$f" "closed with $oc_count unanswered open call(s)"
+    fi
+  fi
+
   # Last, after every check that can still refuse this release, so a refused release leaves the
   # section exactly as it was. Before `done` archives the doc, so the line travels with it.
   [ -n "$ruled_out" ] && append_ruled_out "$f" "$ruled_out"
@@ -7112,6 +7253,24 @@ spec_link() { # doc-path -> " · [spec](target)" or ""
   esac
 }
 
+# A `plan:` value resolved for display. A path only: a link when the file exists against the board
+# or the current directory, plain text otherwise, for the same reason as spec_link — a dead link is
+# worse than no link, and a handoff is often filed before its plan is committed.
+plan_link() { # doc-path -> " · [plan](path)" or ""
+  local f="$1" pl
+  pl="$(meta "$f" plan)"
+  [ -n "$pl" ] || return 0
+  if [ -e "$DIR/$pl" ] || [ -e "$pl" ]; then
+    # CommonMark ends a bare link target at a space, so a spaced path goes in angle brackets.
+    case "$pl" in
+      *' '*) printf ' · [plan](<%s>)' "$pl" ;;
+      *) printf ' · [plan](%s)' "$pl" ;;
+    esac
+  else
+    printf ' · plan %s' "$pl"
+  fi
+}
+
 # ADVISORY backlinks. Documents name each other in prose constantly — one on a live board named 22
 # siblings in body text while declaring no structured relationship at all — so the graph the humans
 # see is invisible to the tool. This surfaces those references without promoting them: a mention is
@@ -7205,13 +7364,14 @@ write_section_index() {
       local bo
       bo="$(meta "$f" blocked_on)"
       [ -n "$bo" ] && is_archived "${bo%% *}" && bo="$bo ✅ resolved"
-      local env_c spec_c
+      local env_c spec_c plan_c
       env_c="$(doc_env "$f")"
       # `spec:` is resolved by the READER, in order: a path (relative to the board), then a URL,
       # then a board id. Nothing is validated at write time — a handoff is routinely filed before
       # its spec is written — so an unresolvable value renders as plain text rather than a dead link.
       spec_c="$(spec_link "$f")"
-      echo "| [$(meta "$f" title)](./$base.md)${spec_c} | \`$(meta "$f" status)\` | $(meta "$f" audience) | $env_c | $(meta "$f" severity) | $(meta "$f" updated) | ${bo:-—} | $lease |"
+      plan_c="$(plan_link "$f")"
+      echo "| [$(meta "$f" title)](./$base.md)${spec_c}${plan_c} | \`$(meta "$f" status)\` | $(meta "$f" audience) | $env_c | $(meta "$f" severity) | $(meta "$f" updated) | ${bo:-—} | $lease |"
     done < <(each_doc | while IFS= read -r one; do [ -n "$one" ] && printf '%s\t%s\n' "$(env_rank "$(doc_env "$one")")" "$one"; done | sort -k1,1n -k2,2 | cut -f2-)
     echo
     # Orchestrators: bundle indexes. Progress is derived from the children on every regeneration,

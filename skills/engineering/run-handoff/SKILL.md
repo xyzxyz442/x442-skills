@@ -165,11 +165,16 @@ when all three hold:
 A slice is a vertical cut through the work, not a layer of it: "API, then UI, then tests" is three
 layers, none of which can be verified alone. The idea is borrowed from the common practice of
 splitting a feature into vertical-slice tickets; there is no numeric size cap, only the three tests.
+Two more rules apply. **A slice fits one fresh context window**, so an agent with no history can
+read the plan, build the slice and check it. And **you ask about the slices until the user approves
+them**. The execution modes and the routine for building a slice are in
+[references/slices-and-hand-back.md](references/slices-and-hand-back.md).
 
 Before running `handoff new --orchestrator`, **present the child list and its `depends_on` edges to
-the user and wait for them to confirm.** This step is required. The CLI does not prompt — it runs in
-agent shells with no terminal — so the confirmation is yours to ask for. A roster filed without it
-is a plan nobody agreed to, and every child it creates has to be re-sliced or pruned later.
+the user and wait for them to confirm.** If they ask for a change, change the list and ask again.
+This step is required. The CLI does not prompt — it runs in agent shells with no terminal — so the
+confirmation is yours to ask for. A roster filed without it is a plan nobody agreed to, and every
+child it creates has to be re-sliced or pruned later.
 
 A wide refactor that cannot land in one change still slices, as **expand–contract**: add the new
 shape beside the old one, move callers across in batches, then remove the old shape. Each step
@@ -274,7 +279,9 @@ more.
 
 **`role`** applies to standalone docs and says what one is _for_ — `steering`, `spec`,
 `reference`, `brief-archive` — where `type` says what its lifecycle is. A coordination doc points
-at its spec with `spec:`, which the reader resolves as a path, then a URL, then a board id.
+at its spec with `spec:`, which the reader resolves as a path, then a URL, then a board id. It
+points at its plan with `plan:`, a repo-relative path set by `handoff new --plan PATH`. The spec is
+the design and the plan is the task list. `list` marks a row that has a plan with `· plan`.
 
 **`external_ref` points at the ticket the work is planned under** (ADR 0011). When the board
 attaches a tracker — a sprint tool or an issue tracker, declared once under `external` in the
@@ -528,6 +535,17 @@ handoff release <id> --status done --verified-by "<how you verified LIVE code>"
   stripped; a handle with whitespace, a colon or a quote is refused rather than reshaped, since a
   mangled handle becomes an assignment to somebody who does not exist.
 
+- **A slice declares verification boxes, and the evidence names each one** (ADR 0041). A box is a
+  line `- NAME — HOW TO CHECK IT` in `## Verify`, with NAME in lowercase. Name every box in
+  `--verified-by` at `done`, or in the release note at `--for-review`. A box that starts `n/a` needs
+  no name. A missing name prints a warning and the release goes on. Never tick a box in `## Verify`,
+  because that edit voids the approval.
+- **A slice hands back its open calls** (ADR 0041). An open call is a decision only the person can
+  make. Write it as a line `- CALL — PICK — RISK` in `## Open calls`. The person answers on the same
+  line after `— answered —`. A slice with an unanswered call goes back with `--for-review`, not
+  `done`. `list` and the session banner show the count. `done` with an open call archives the doc
+  and warns. The way back is `release --status open`, then `release --for-review`. Details are in
+  [references/slices-and-hand-back.md](references/slices-and-hand-back.md).
 - **Release only what you hold** (ADR 0027). `release` refuses a live lease held by another
   session, the same lease `claim` refuses — wait for it to expire, or ask the holder. An expired
   lease, or a doc nobody holds, can be released by anyone. A doc that is already `done` cannot be
@@ -617,5 +635,9 @@ YAML. Readers strip one surrounding quote pair, so the command still runs verbat
   design; the board is not corrected and nothing reports it.
 - Exporting or delegating a handoff marked `sensitivity: restricted` → refused, with no override;
   do the work in this session instead.
+- Ticking a box inside `## Verify` → that section is approved, so the tick voids the approval;
+  write the result in the release evidence.
+- Closing a slice `done` with an unanswered open call → the call is archived out of sight; hand the
+  slice back with `--for-review`.
 - Reaching for `--force-secret` to push past a real credential match → redact and rotate it
   instead; the flag is for false positives, and every use is permanently logged.

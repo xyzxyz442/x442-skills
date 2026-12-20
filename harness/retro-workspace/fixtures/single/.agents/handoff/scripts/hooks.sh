@@ -289,6 +289,28 @@ each_doc() { # this section's active docs, one per line (space-safe)
 # only reaps/touches/nags its own section's leases, and the key matches what the CLI wrote.
 LOCKS="$(sec_dir)/.locks"
 
+# open-calls-awk:begin
+open_calls() { # path -> one unanswered call line per line
+  # Level B. A call is any list line under "## Open calls"; it is answered when it holds the exact
+  # marker " — answered — ". Fenced blocks and <!-- --> comment blocks are text, never calls, and a
+  # doc may carry the heading more than once. The em dash is matched with index() on the whole line,
+  # never by byte offset, so BSD awk, mawk and gawk (UTF-8) count the same lines. A list line that
+  # starts with a date ("- YYYY-MM-DD ") is an Activity log line, not a call: log_activity appends to
+  # the end of the file, so a doc whose Open calls section follows Activity has log lines under it.
+  # handoff and hooks.sh each carry a byte-identical copy of this block, and the selftest compares them.
+  awk '
+    /^```/ { fence = !fence; next }
+    fence { next }
+    incomment { if (index($0, "-->")) incomment = 0; next }
+    index($0, "<!--") { if (!index($0, "-->")) incomment = 1; next }
+    $0 == "## Open calls" { inside = 1; next }
+    /^## / { inside = 0; next }
+    inside && /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] / { next }
+    inside && /^- / && !index($0, " — answered — ") { print }
+  ' "$1"
+}
+# open-calls-awk:end
+
 # Progress for a bundle, as a count. hooks.sh deliberately does NOT reuse the CLI's child_progress:
 # it must run with nothing but bash, and it must never be the reason a session-start hook is slow.
 # Reading each child's status line is enough to say "2/6 done"; the CLI owns the detail.
@@ -861,6 +883,10 @@ case "$KIND" in
       # cross-repo: only surface what THIS repo must act on next.
       [ "$TOPOLOGY" = "cross-repo" ] && [ -n "$REPO" ] && [ -n "$aud" ] && [ "$aud" != "$REPO" ] && continue
       line="- ${id} — $(meta "$f" status) · $(meta "$f" severity) · $(meta "$f" title)${drift_n}"
+      # Unanswered calls the slice handed back, as a count in step with `handoff list`.
+      oc_n="$(open_calls "$f" | awk 'END { print NR }')"
+      [ "$oc_n" = 1 ] && line="$line · 1 open call"
+      [ "$oc_n" -gt 1 ] && line="$line · $oc_n open calls"
       # The session banner is where an agent decides what to pick up and, crucially, what to hand
       # to a cheaper or external agent. A restricted unit that reads as ordinary work here has
       # already lost — `export` would refuse it, but only after the agent has planned around it.
