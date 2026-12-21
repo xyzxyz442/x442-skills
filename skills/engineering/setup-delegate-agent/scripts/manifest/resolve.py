@@ -70,6 +70,9 @@ ADAPTERS = {
     "copilot": {"schema": "none", "tools": "kind", "resume": True, "vendor": "github"},
     "gemini": {"schema": "none", "tools": "policy", "resume": True, "vendor": "google"},
 }
+BACKENDS = {"cli", "native"}
+# Fields that describe a CLI process. A native agent runs inside the primary assistant.
+NATIVE_FORBIDDEN = ("adapter", "command", "configDir", "baseUrl", "localProvider")
 PARTY_RANK = {"local": 0, "same-party": 1, "third-party": 2}
 DEFAULT_ROUNDS = 3
 DEFAULT_ALLOW_TOOLS = "Read,Grep,Glob"
@@ -209,6 +212,149 @@ def _toolset(s):
     return {t.strip() for t in s.split(",") if t.strip()}
 
 
+def _limits(a, where, errors):
+    """The fields every agent shares, whatever its backend. None when one is invalid."""
+    rank = a.get("rank", 50)
+    if not isinstance(rank, int) or isinstance(rank, bool) or rank < 0:
+        errors.append(
+            f"{where}: rank must be a non-negative integer (lower is tried first)"
+        )
+        return None
+    kinds = _slist(a.get("kinds"), where, "kinds", errors, KIND_RE)
+    return {
+        # Rank orders the ladder; kinds say what this agent is for. "*" means any kind, which
+        # is what makes a capable same-party agent usable as the catch-all fallback.
+        "rank": rank,
+        "kinds": kinds if kinds is not None else ["*"],
+        "notes": a.get("notes", "") if isinstance(a.get("notes"), str) else "",
+        # Base limits; policy layers may only tighten these.
+        "allow_tools": a.get("allowTools", DEFAULT_ALLOW_TOOLS),
+        "allow_models": _slist(a.get("allowModels"), where, "allowModels", errors),
+        "auto_approve": _slist(
+            a.get("autoApprove"), where, "autoApprove", errors, CLASS_RE
+        )
+        or [],
+        "always_ask": _slist(a.get("alwaysAsk"), where, "alwaysAsk", errors, CLASS_RE)
+        or [],
+        "max_question_rounds": a.get("maxQuestionRounds", DEFAULT_ROUNDS),
+        "max_turns": a.get("maxTurns", 25),
+        "timeout": a.get("timeout", 1800),
+        "strict_mcp": a.get("strictMcp", True) is not False,
+        "require_party": None,
+    }
+
+
+def _context(a, fallback, where, errors):
+    """The context size, or False when it is invalid. None means unset."""
+    ctx = a.get("context") or fallback
+    if ctx is not None and (
+        not isinstance(ctx, int) or isinstance(ctx, bool) or ctx <= 0
+    ):
+        errors.append(f"{where}: context must be a positive integer")
+        return False
+    return ctx
+
+
+def _native_agent(name, a, where, path, errors):
+    """A Claude Code agent file the primary assistant runs itself. No CLI process, no egress."""
+    forbidden = [k for k in NATIVE_FORBIDDEN if k in a]
+    if forbidden:
+        errors.append(
+            f"{where}: a native agent cannot set {forbidden}. Those fields describe a CLI "
+            f"process, and a native agent runs inside the primary assistant."
+        )
+        return None
+    agent_file = a.get("agentFile")
+    if not isinstance(agent_file, str) or not NAME_RE.match(agent_file):
+        errors.append(
+            f"{where}: a native agent needs an agentFile that matches {NAME_RE.pattern} "
+            f"(got {agent_file!r})"
+        )
+        return None
+    model = a.get("model")
+    if model is not None and (not isinstance(model, str) or not model):
+        errors.append(f"{where}: model must be a non-empty string")
+        return None
+    ctx = _context(a, None, where, errors)
+    if ctx is False:
+        return None
+    return {
+        "name": name,
+        "backend": "native",
+        "agent_file": agent_file,
+        "adapter": None,
+        "model": model,
+        "command": None,
+        "base_url": None,
+        "config_dir": None,
+        "local_provider": None,
+        "vendor": None,
+        "context": ctx,
+        "settings_world_readable": None,
+        "settings_path": None,
+        "settings_mode": None,
+        "has_token": False,
+        "layer": path,
+        "capabilities": {},
+        # The agent runs in the primary assistant's own account, so it is the primary's party.
+        "party": "same-party",
+    }
+
+
+def _cli_agent(name, a, where, path, errors, warnings):
+    adapter = a.get("adapter")
+    if adapter not in ADAPTERS:
+        errors.append(
+            f"{where}: adapter must be one of {sorted(ADAPTERS)} (got {adapter!r})"
+        )
+        return None
+
+    cfg_dir = a.get("configDir")
+    settings = None
+    if isinstance(cfg_dir, str) and cfg_dir:
+        cfg_dir = os.path.expandvars(os.path.expanduser(cfg_dir))
+        settings = read_settings(os.path.join(cfg_dir, "settings.json"), warnings)
+
+    model = a.get("model") or (settings or {}).get("model")
+    if not isinstance(model, str) or not model:
+        errors.append(
+            f'{where}: needs a "model" (or a configDir whose settings supply one)'
+        )
+        return None
+
+    base_url = a.get("baseUrl") or (settings or {}).get("base_url")
+    local_provider = a.get("localProvider")
+    if local_provider and adapter != "codex":
+        errors.append(
+            f"{where}: localProvider is only meaningful for the codex adapter"
+        )
+        return None
+
+    ctx = _context(a, (settings or {}).get("context"), where, errors)
+    if ctx is False:
+        return None
+
+    return {
+        "name": name,
+        "backend": "cli",
+        "agent_file": None,
+        "adapter": adapter,
+        "model": model,
+        "command": a.get("command") or adapter,
+        "base_url": base_url,
+        "config_dir": cfg_dir if isinstance(cfg_dir, str) else None,
+        "local_provider": local_provider,
+        "vendor": a.get("vendor"),
+        "context": ctx,
+        "settings_world_readable": (settings or {}).get("world_readable"),
+        "settings_path": (settings or {}).get("path"),
+        "settings_mode": (settings or {}).get("mode"),
+        "has_token": (settings or {}).get("has_token", False),
+        "layer": path,
+        "capabilities": dict(ADAPTERS[adapter]),
+    }
+
+
 def load_agents(path, data, may_define, errors, warnings):
     """Parse this layer's `agents` block. Refuses definition from a committable layer."""
     raw = data.get("agents")
@@ -235,87 +381,24 @@ def load_agents(path, data, may_define, errors, warnings):
         if not isinstance(a, dict):
             errors.append(f"{where}: not an object")
             continue
-        adapter = a.get("adapter")
-        if adapter not in ADAPTERS:
+        backend = a.get("backend", "cli")
+        if backend not in BACKENDS:
             errors.append(
-                f"{where}: adapter must be one of {sorted(ADAPTERS)} (got {adapter!r})"
+                f"{where}: backend must be one of {sorted(BACKENDS)} (got {backend!r})"
             )
             continue
 
-        cfg_dir = a.get("configDir")
-        settings = None
-        if isinstance(cfg_dir, str) and cfg_dir:
-            cfg_dir = os.path.expandvars(os.path.expanduser(cfg_dir))
-            settings = read_settings(os.path.join(cfg_dir, "settings.json"), warnings)
-
-        model = a.get("model") or (settings or {}).get("model")
-        if not isinstance(model, str) or not model:
-            errors.append(
-                f'{where}: needs a "model" (or a configDir whose settings supply one)'
-            )
+        if backend == "native":
+            entry = _native_agent(name, a, where, path, errors)
+        else:
+            entry = _cli_agent(name, a, where, path, errors, warnings)
+        if entry is None:
             continue
-
-        base_url = a.get("baseUrl") or (settings or {}).get("base_url")
-        local_provider = a.get("localProvider")
-        if local_provider and adapter != "codex":
-            errors.append(
-                f"{where}: localProvider is only meaningful for the codex adapter"
-            )
+        rest = _limits(a, where, errors)
+        if rest is None:
             continue
-
-        ctx = a.get("context") or (settings or {}).get("context")
-        if ctx is not None and (
-            not isinstance(ctx, int) or isinstance(ctx, bool) or ctx <= 0
-        ):
-            errors.append(f"{where}: context must be a positive integer")
-            continue
-
-        rank = a.get("rank", 50)
-        if not isinstance(rank, int) or isinstance(rank, bool) or rank < 0:
-            errors.append(
-                f"{where}: rank must be a non-negative integer (lower is tried first)"
-            )
-            continue
-        kinds = _slist(a.get("kinds"), where, "kinds", errors, KIND_RE)
-
-        out[name] = {
-            "name": name,
-            "adapter": adapter,
-            "model": model,
-            # Rank orders the ladder; kinds say what this agent is for. "*" means any kind, which
-            # is what makes a capable same-party agent usable as the catch-all fallback.
-            "rank": rank,
-            "kinds": kinds if kinds is not None else ["*"],
-            "command": a.get("command") or adapter,
-            "base_url": base_url,
-            "config_dir": cfg_dir if isinstance(cfg_dir, str) else None,
-            "local_provider": local_provider,
-            "vendor": a.get("vendor"),
-            "context": ctx,
-            "notes": a.get("notes", "") if isinstance(a.get("notes"), str) else "",
-            "settings_world_readable": (settings or {}).get("world_readable"),
-            "settings_path": (settings or {}).get("path"),
-            "settings_mode": (settings or {}).get("mode"),
-            "has_token": (settings or {}).get("has_token", False),
-            "layer": path,
-            "capabilities": dict(ADAPTERS[adapter]),
-            # Base limits; policy layers may only tighten these.
-            "allow_tools": a.get("allowTools", DEFAULT_ALLOW_TOOLS),
-            "allow_models": _slist(a.get("allowModels"), where, "allowModels", errors),
-            "auto_approve": _slist(
-                a.get("autoApprove"), where, "autoApprove", errors, CLASS_RE
-            )
-            or [],
-            "always_ask": _slist(
-                a.get("alwaysAsk"), where, "alwaysAsk", errors, CLASS_RE
-            )
-            or [],
-            "max_question_rounds": a.get("maxQuestionRounds", DEFAULT_ROUNDS),
-            "max_turns": a.get("maxTurns", 25),
-            "timeout": a.get("timeout", 1800),
-            "strict_mcp": a.get("strictMcp", True) is not False,
-            "require_party": None,
-        }
+        entry.update(rest)
+        out[name] = entry
     return out
 
 
@@ -429,8 +512,154 @@ def _selftest() -> int:
         # --- no duplicates anywhere ----------------------------------------------------------
         assert len(got) == len(set(got)), got
 
+    _selftest_backend()
     print("setup-delegate-agent resolve selftest OK")
     return 0
+
+
+def _selftest_backend() -> None:
+    """The `backend` key. A native agent is a Claude Code agent file, not a CLI process."""
+
+    def load(entry):
+        errors, warnings = [], []
+        out = load_agents("t.json", {"agents": {"w": entry}}, True, errors, warnings)
+        return out, errors
+
+    out, errors = load({"backend": "native", "agentFile": "sonnet-high"})
+    assert not errors, errors
+    w = out["w"]
+    assert w["backend"] == "native" and w["agent_file"] == "sonnet-high", w
+    assert w["adapter"] is None and w["model"] is None and w["capabilities"] == {}, w
+    assert w["command"] is None and w["base_url"] is None, w
+
+    out, errors = load(
+        {"backend": "native", "agentFile": "sonnet-high", "model": "m", "rank": 3}
+    )
+    assert not errors and out["w"]["model"] == "m" and out["w"]["rank"] == 3, errors
+
+    out, errors = load(
+        {"backend": "native", "agentFile": "sonnet-high", "adapter": "claude"}
+    )
+    assert len(errors) == 1 and "adapter" in errors[0] and "w" not in out, errors
+
+    out, errors = load({"backend": "native"})
+    assert len(errors) == 1 and "agentFile" in errors[0] and "w" not in out, errors
+
+    out, errors = load({"backend": "native", "agentFile": "Bad Name"})
+    assert len(errors) == 1 and "agentFile" in errors[0] and "w" not in out, errors
+
+    out, errors = load({"backend": "remote", "agentFile": "x", "adapter": "claude"})
+    assert len(errors) == 1 and "backend" in errors[0] and "w" not in out, errors
+
+    out, errors = load({"adapter": "claude", "model": "m"})
+    assert not errors and out["w"]["backend"] == "cli", errors
+    assert out["w"]["agent_file"] is None, out["w"]
+    out, errors = load({"backend": "cli", "adapter": "claude", "model": "m"})
+    assert not errors and out["w"]["backend"] == "cli", errors
+
+    # The full resolution, with a native agent beside a cli agent, must not read cli-only keys
+    # off the native one, and must keep the cli agent's own checks.
+    import subprocess
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        td = os.path.realpath(td)
+        scope = os.path.join(td, "scope")
+        os.makedirs(scope)
+        os.makedirs(os.path.join(td, ".agents"))
+        with open(os.path.join(td, MANIFEST), "w") as fh:
+            json.dump(
+                {
+                    "agents": {
+                        "nat": {"backend": "native", "agentFile": "sonnet-high"},
+                        "cli": {"adapter": "claude", "model": "m"},
+                    },
+                    "primary": "claude",
+                    "policy": {
+                        "*": {"allowModels": ["m"], "requireParty": "same-party"}
+                    },
+                },
+                fh,
+            )
+        r = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                os.path.abspath(__file__),
+                "--scope",
+                scope,
+                "--home",
+                td,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        res = json.loads(r.stdout)
+        assert not res["errors"], res["errors"]
+        got = {a["name"]: a for a in res["agents"]}
+        # A native agent has no model, so a model allowlist cannot admit it.
+        assert "cli" in got and "nat" not in got, sorted(got)
+        assert got["cli"]["backend"] == "cli", got["cli"]
+
+        with open(os.path.join(td, MANIFEST), "w") as fh:
+            json.dump(
+                {
+                    "agents": {
+                        "nat": {"backend": "native", "agentFile": "sonnet-high"},
+                    },
+                    "policy": {"nat": {"maxTurns": 5, "requireParty": "same-party"}},
+                },
+                fh,
+            )
+        r = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                os.path.abspath(__file__),
+                "--scope",
+                scope,
+                "--home",
+                td,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        res = json.loads(r.stdout)
+        assert r.returncode == 0 and not res["errors"], (r.stderr, res["errors"])
+        n = res["agents"][0]
+        assert n["party"] == "same-party" and n["max_turns"] == 5, n
+        assert res["default"] == "nat", res["default"]
+        assert not res["warnings"], res["warnings"]
+
+        with open(os.path.join(td, MANIFEST), "w") as fh:
+            json.dump(
+                {
+                    "agents": {
+                        "nat": {
+                            "backend": "native",
+                            "agentFile": "sonnet-high",
+                            "kinds": ["review"],
+                            "autoApprove": ["docs"],
+                        },
+                    },
+                },
+                fh,
+            )
+        r = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                os.path.abspath(__file__),
+                "--scope",
+                scope,
+                "--home",
+                td,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        res = json.loads(r.stdout)
+        assert r.returncode == 1 and "autoApprove" in res["errors"][0], res["errors"]
 
 
 def main() -> int:  # noqa: C901
@@ -507,6 +736,8 @@ def main() -> int:  # noqa: C901
             f"primary {primary!r} is not a known adapter — party falls back to third-party"
         )
     for a in agents.values():
+        if a["backend"] == "native":
+            continue  # set at load: a native agent is always same-party
         a["party"] = classify_party(
             a["base_url"],
             a["adapter"],
@@ -566,6 +797,19 @@ def main() -> int:  # noqa: C901
             )
             agents.pop(a["name"])
             continue
+        unknown = [
+            k
+            for k in a["auto_approve"]
+            if "*" not in a["kinds"] and k not in a["kinds"]
+        ]
+        if unknown:
+            errors.append(
+                f"{a['name']}: autoApprove names {unknown!r}, which are not in this agent's kinds "
+                f"{a['kinds']!r}. Pre-approving a kind an agent does not serve would dispatch "
+                f"unprompted work to an agent that was never assessed for it."
+            )
+        if a["backend"] == "native":
+            continue  # no adapter capabilities and no settings file to check
         # A capability that cannot be enforced must be visible, not assumed.
         if a["capabilities"]["schema"] == "none":
             warnings.append(
@@ -582,17 +826,6 @@ def main() -> int:  # noqa: C901
             warnings.append(
                 f"{a['name']}: the {a['adapter']} adapter has sandbox levels, not a per-tool "
                 f"allowlist — {a['allow_tools']!r} is approximated, not enforced tool-by-tool"
-            )
-        unknown = [
-            k
-            for k in a["auto_approve"]
-            if "*" not in a["kinds"] and k not in a["kinds"]
-        ]
-        if unknown:
-            errors.append(
-                f"{a['name']}: autoApprove names {unknown!r}, which are not in this agent's kinds "
-                f"{a['kinds']!r}. Pre-approving a kind an agent does not serve would dispatch "
-                f"unprompted work to an agent that was never assessed for it."
             )
         if a["settings_world_readable"]:
             warnings.append(
