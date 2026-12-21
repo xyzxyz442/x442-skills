@@ -4,6 +4,7 @@
     register-delegate-agents.py probe
     register-delegate-agents.py list          [--scope DIR]
     register-delegate-agents.py add           --name N --adapter A [...] [--layer DIR]
+    register-delegate-agents.py add           --name N --backend native --agent-file F [--layer DIR]
     register-delegate-agents.py remove        --name N [--layer DIR]
     register-delegate-agents.py set-primary   --name N [--layer DIR]
     register-delegate-agents.py set-default   --name N [--layer DIR]
@@ -22,6 +23,7 @@ Self-test:  python3 register-delegate-agents.py --selftest
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -29,6 +31,16 @@ import sys
 from urllib.request import urlopen
 
 MANIFEST = os.path.join(".agents", "delegate.json")
+# The same pattern resolve.py applies to an agent name and to a native agent's agentFile.
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+# Flags that describe a CLI process. A native agent runs inside the primary assistant.
+NATIVE_FORBIDDEN = (
+    ("adapter", "--adapter"),
+    ("config_dir", "--config-dir"),
+    ("base_url", "--base-url"),
+    ("local_provider", "--local-provider"),
+    ("vendor", "--vendor"),
+)
 ADAPTERS = ("claude", "codex", "copilot", "gemini")
 # Where each known local runtime listens, and what to ask it for a model list.
 LOCAL_ENDPOINTS = (
@@ -146,7 +158,8 @@ def cmd_list(args) -> int:
         print(f"  {kind:<12} {lay['file']}")
     print("\neffective agents:")
     for a in data.get("agents", []):
-        print(f"  {a['name']:<14} {a['adapter']:<8} {a['party']:<12} {a['model']}")
+        kind = a["adapter"] or f"native:{a['agent_file']}"
+        print(f"  {a['name']:<14} {kind:<8} {a['party']:<12} {a['model'] or '-'}")
         print(
             f"  {'':<14} tools={a['allow_tools']}  rounds={a['max_question_rounds']}  "
             f"declared in {a['layer']}"
@@ -170,16 +183,34 @@ def cmd_add(args) -> int:
             f"your home directory (the default) or a workspace directory outside any repo, and "
             f"use `allow` here to narrow instead."
         )
-    if args.adapter not in ADAPTERS:
-        sys.exit(f"--adapter must be one of {', '.join(ADAPTERS)}")
-    if not (args.model or args.config_dir):
-        sys.exit(
-            "give --model, or --config-dir pointing at a settings.json that supplies one"
-        )
+    if args.backend == "native":
+        bad = [flag for attr, flag in NATIVE_FORBIDDEN if getattr(args, attr, None)]
+        if bad:
+            sys.exit(
+                f"a native agent cannot take {', '.join(bad)}. Those describe a CLI process, "
+                f"and a native agent runs inside the primary assistant."
+            )
+        if not (args.agent_file and NAME_RE.match(args.agent_file)):
+            sys.exit(
+                f"--agent-file must name an agent file and match {NAME_RE.pattern} "
+                f"(got {args.agent_file!r})"
+            )
+    else:
+        if args.agent_file:
+            sys.exit("--agent-file is only for --backend native")
+        if args.adapter not in ADAPTERS:
+            sys.exit(f"--adapter must be one of {', '.join(ADAPTERS)}")
+        if not (args.model or args.config_dir):
+            sys.exit(
+                "give --model, or --config-dir pointing at a settings.json that supplies one"
+            )
 
     data = load(path)
     agents = data.setdefault("agents", {})
-    entry = {"adapter": args.adapter}
+    if args.backend == "native":
+        entry = {"backend": "native", "agentFile": args.agent_file}
+    else:
+        entry = {"adapter": args.adapter}
     for key, val in (
         ("model", args.model),
         ("baseUrl", args.base_url),
@@ -192,6 +223,10 @@ def cmd_add(args) -> int:
             entry[key] = val
     if args.allow_tools:
         entry["allowTools"] = args.allow_tools
+    if args.rank is not None:
+        entry["rank"] = args.rank
+    if args.kinds:
+        entry["kinds"] = parse_csv(args.kinds)
     verb = "updated" if args.name in agents else "added"
     agents[args.name] = entry
     data.setdefault("primary", "claude")
@@ -329,6 +364,44 @@ def _selftest() -> int:
         assert manifest_path(tmp) == os.path.join(os.path.realpath(tmp), MANIFEST)
         assert manifest_path(os.path.join(tmp, ".")) == manifest_path(tmp)
 
+        # ---- add --backend native: the native entry shape, and the CLI-only flags it refuses ----
+        def ns(**kw):
+            base = dict(
+                name="w", backend="native", adapter=None, agent_file="sonnet-high",
+                model=None, base_url=None, config_dir=None, local_provider=None,
+                vendor=None, allow_tools=None, notes=None, rank=None, kinds=None,
+                layer=os.path.join(tmp, "native-layer"),
+            )  # fmt: skip
+            base.update(kw)
+            return argparse.Namespace(**base)
+
+        os.makedirs(os.path.join(tmp, "native-layer"))
+        assert cmd_add(ns(rank=10, kinds="review,docs")) == 0
+        entry = load(manifest_path(os.path.join(tmp, "native-layer")))["agents"]["w"]
+        assert entry == {
+            "backend": "native",
+            "agentFile": "sonnet-high",
+            "rank": 10,
+            "kinds": ["review", "docs"],
+        }, entry
+        for bad in (
+            {"adapter": "claude"},
+            {"config_dir": "x"},
+            {"local_provider": "x"},
+        ):
+            try:
+                cmd_add(ns(**bad))
+            except SystemExit as e:
+                assert "native agent cannot take" in str(e), e
+            else:
+                raise AssertionError(f"native add must refuse {bad}")
+        try:
+            cmd_add(ns(agent_file="Not A Name"))
+        except SystemExit as e:
+            assert "--agent-file" in str(e), e
+        else:
+            raise AssertionError("native add must validate --agent-file")
+
         # ---- THE rule: a layer inside a git work tree may not define agents ---------------------
         repo = os.path.join(tmp, "repo")
         os.makedirs(repo)
@@ -363,7 +436,11 @@ def main() -> int:
 
     p = sub.add_parser("add")
     p.add_argument("--name", required=True)
-    p.add_argument("--adapter", required=True)
+    p.add_argument("--backend", choices=("cli", "native"), default="cli")
+    p.add_argument("--adapter")
+    p.add_argument("--agent-file")
+    p.add_argument("--rank", type=int)
+    p.add_argument("--kinds")
     p.add_argument("--model")
     p.add_argument("--base-url")
     p.add_argument("--config-dir")

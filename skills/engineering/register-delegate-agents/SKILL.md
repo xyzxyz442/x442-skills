@@ -2,11 +2,11 @@
 name: x442-register-delegate-agents
 description: >-
   Use when the set of agents available for delegation changes — a new local LLM appears in LM
-  Studio or Ollama, a new CLI alias or custom config dir is set up, a project must be restricted to
-  a subset of them, or you want to see which agents a repo actually permits and why. Manages the
-  .agents/delegate.json cascade — declare agents in an uncommittable layer, narrow per repo, set
-  the primary assistant. Chains before setup-delegate-agent, which wires a repo to what this
-  resolves.
+  Studio or Ollama, a new CLI alias or custom config dir is set up, a native agent file should
+  become a delegate, a project must be restricted to a subset of them, or you want to see which
+  agents a repo actually permits and why. Manages the .agents/delegate.json cascade — declare
+  agents in an uncommittable layer, narrow per repo, set the primary assistant. Chains before
+  setup-delegate-agent, which wires a repo to what this resolves.
 ---
 
 # register-delegate-agents
@@ -48,6 +48,32 @@ Every knob a nearer layer sets moves one direction:
 
 No layering order and no unexpected ancestor file can **widen** what the machine permits. That is
 what makes walking up from the filesystem safe to begin with.
+
+## Backends
+
+An agent has one of two backends. The key `backend` is `cli` when it is absent, so every older
+roster keeps its meaning.
+
+| Backend  | What runs it                               | Required keys                           | Party             | Machine setup     |
+| -------- | ------------------------------------------ | --------------------------------------- | ----------------- | ----------------- |
+| `cli`    | a separate CLI process, through an adapter | `adapter`, and a `model` or `configDir` | from the endpoint | the adapter's CLI |
+| `native` | the primary assistant, from an agent file  | `agentFile`                             | always same-party | none              |
+
+A native entry names an agent file. That is the file `NAME.md` in `~/.claude/agents/` or in
+`REPO/.claude/agents/`. The name must match `^[a-z0-9][a-z0-9._-]*$`. A native agent sets none of
+`adapter`, `command`, `configDir`, `baseUrl` and `localProvider`. The resolver reports an error if
+it does.
+
+```jsonc
+"agents": {
+  "sonnet-high": { "backend": "native", "agentFile": "sonnet-high", "rank": 1, "kinds": ["*"] },
+  "local-qwen":  { "backend": "cli", "adapter": "copilot", "model": "MODEL_ID", "rank": 2 }
+}
+```
+
+A native agent needs no machine setup: no CLI, no endpoint and no credential. Its party is always
+`same-party`, because the primary assistant runs it. The cascade keeps the same rules for both
+backends. A layer inside a git work tree may not define a native agent either.
 
 ## Party, not distance
 
@@ -139,6 +165,18 @@ python3 "$SKILL/scripts/register-delegate-agents.py" add \
 Nothing is restated, so nothing can drift from the setup that actually works. **Never pass a token
 on the command line** — it would land in your shell history. A credential belongs to the CLI's own
 config or to an environment variable.
+
+To declare a native agent, name its agent file instead of an adapter:
+
+```bash
+python3 "$SKILL/scripts/register-delegate-agents.py" add \
+  --name sonnet-high --backend native --agent-file sonnet-high --rank 1 --kinds '*'
+```
+
+`--agent-file` is the file name without `.md`. With `--backend native`, the command refuses
+`--adapter`, `--config-dir`, `--base-url`, `--local-provider` and `--vendor`. `--model` stays
+optional. The command does not check that the agent file exists. `setup-delegate-agent` checks it
+and stops with exit 78 if it is missing.
 
 ### 3. Set the primary, so party means something
 

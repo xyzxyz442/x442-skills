@@ -1,12 +1,12 @@
 ---
 name: x442-run-delegate-agent
 description: >-
-  Use when work in a repo with delegation wired (.agents/bin/delegate-run) is mechanical and bulky
-  — codemods, bulk renames, formatting, docstrings, log triage, running builds and reporting
+  Use when work in a repo with delegation wired (an AGENTS.md delegate block) is mechanical and
+  bulky — codemods, bulk renames, formatting, docstrings, log triage, running builds and reporting
   pass/fail — or when the user says "delegate this", "use qwen", "send it to the cheap agent", or
-  "do this cheaply". Also use proactively when you notice a task is repetitive enough that a cheaper
-  agent should do it. Enforces assess → ask → brief → dispatch → verify → report; the user approves
-  before anything is dispatched. Chains after setup-delegate-agent.
+  "do this cheaply". Also use proactively for repetitive tasks. Enforces assess → ask → brief →
+  dispatch → verify → report; the user approves before anything is dispatched. Chains after
+  setup-delegate-agent. Not for a bundle of handoffs; that goes to swarm-handoff.
 ---
 
 # run-delegate-agent
@@ -75,6 +75,25 @@ unprompted suggestion you cannot justify trains the user to ignore the next one.
 
 ## 3. Record consent, then dispatch
 
+The roster names the backend of each agent. Dispatch by backend. Both backends keep the same
+steps: assess, ask, brief, dispatch, verify, report.
+
+### A native agent
+
+Call the `Agent` tool with the agent file named in the roster row. Pass `isolation: "worktree"`
+for any task that writes.
+
+```text
+Agent(subagent_type="AGENT_FILE", isolation="worktree", prompt="Read .agents/delegate/worker.md first, then the brief at BRIEF_PATH.")
+```
+
+A native agent runs inside this session's account, so there is no `delegate-run` call. There is no
+dispatcher either: the credential scan and the allowlist check do not run. The agent file's own
+tool list is the allowlist, so read it before you approve. Never pass a native agent to
+`delegate-run`. It exits 77 `misrouted`, and no adapter runs.
+
+### A cli agent
+
 ```bash
 .agents/bin/delegate-run --approve TASK_ID --class CLASS --allow 'Read,Grep,Glob,Edit'
 .agents/bin/delegate-run --task .agents/delegate/dispatch/SLUG.md --approved TASK_ID --kind KIND --worktree
@@ -91,10 +110,16 @@ re-approval, because widening scope after the fact is precisely what the gate ex
 Use `--worktree` for anything that writes. It is cheap isolation and trivially discarded, and it
 converts "a wrong edit" from something you have to find into something you can throw away.
 
+The failover ladder walks cli agents only. If a cli agent is unreachable, the dispatcher never
+falls back to a native agent. Choose a native agent yourself, and ask again.
+
 ## 4. Write the brief like the reader has amnesia
 
 The brief is the entire interface. Never pipe a bare sentence — a thin brief is the single most
 common cause of a wasted delegation.
+
+Name `.agents/delegate/worker.md` in every brief as the first file the worker reads. It holds the
+rules every worker follows, whatever its backend.
 
 1. **Goal** — one sentence, outcome not method.
 2. **Entry points** — absolute or repo-relative paths. It will not find them by intuition.
