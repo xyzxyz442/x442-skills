@@ -72,8 +72,18 @@ it does.
 ```
 
 A native agent needs no machine setup: no CLI, no endpoint and no credential. Its party is always
-`same-party`, because the primary assistant runs it. The cascade keeps the same rules for both
-backends. A layer inside a git work tree may not define a native agent either.
+`same-party`, because the primary assistant runs it. That assumes the primary assistant is
+Claude Code, because the agent files are Claude Code agent files. A layer inside a git work tree
+may not define a native agent either.
+
+The cascade does not treat a native agent like a cli agent in every way:
+
+- `allowTools`, `maxTurns`, `timeout`, `strictMcp` and `alwaysAsk` have no effect on a native
+  agent. Nothing enforces them. The agent file's own tool list is the allowlist.
+- A policy `allowModels` drops a native agent that sets no `model`. It then shows only in
+  `narrowed`.
+- The cascade does not cover agent files. A `REPO/.claude/agents/NAME.md` that a repo commits takes
+  the place of the user's file, and it satisfies the installer.
 
 ## Party, not distance
 

@@ -637,6 +637,66 @@ def _grade_native_migration(target, eval_id):
         ),
     ]
     shutil.rmtree(scratch.parent, ignore_errors=True)
+    return exps + _grade_native_crlf(target, eval_id)
+
+
+def _grade_native_crlf(target, eval_id):
+    """The old line with CRLF endings, or a leading slash, must be rewritten and flagged too."""
+    exps = []
+    for label, old in (
+        ("CRLF", b".agents/delegate/\r\n"),
+        ("leading-slash", b"/.agents/delegate/\n"),
+    ):
+        scratch = Path(tempfile.mkdtemp(prefix="x442-native-crlf-")) / "repo"
+        shutil.copytree(target, scratch, symlinks=True)
+        gi = scratch / ".gitignore"
+        crlf = label == "CRLF"
+        nl = b"\r\n" if crlf else b"\n"
+        gi.write_bytes(b"node_modules/" + nl + old + b".delegate-agent/" + nl)
+        # Install once with a clean ignore file so worker.md exists, then put the old line back.
+        saved = gi.read_bytes()
+        gi.write_bytes(b"")
+        _install(scratch, eval_id)
+        gi.write_bytes(saved)
+        before = gc.verify_findings(VERIFY, scratch, env=_env(eval_id))
+        exps.append(
+            gc.finding(
+                before,
+                "gitignore.worker_ignored",
+                "warn",
+                label=f"verify warns when a {label} old line still ignores worker.md",
+            )
+        )
+        proc = _install(scratch, eval_id)
+        after = gi.read_bytes()
+        lines = [ln.rstrip("\r") for ln in after.decode().split("\n") if ln]
+        exps.append(
+            gc.expectation(
+                f"a {label} old .agents/delegate/ line is rewritten, once each",
+                proc.returncode == 0
+                and ".agents/delegate/" not in lines
+                and "/.agents/delegate/" not in lines
+                and all(lines.count(x) == 1 for x in GITIGNORE_LINES)
+                and "~ .gitignore" in proc.stdout,
+                f"exit {proc.returncode}: {' | '.join(lines)}; said: {proc.stdout.strip()[-120:]}",
+            )
+        )
+        exps.append(
+            gc.expectation(
+                f"after the {label} rewrite worker.md is no longer ignored",
+                _ignored(scratch, ".agents/delegate/worker.md") == 1,
+                f"git check-ignore exit {_ignored(scratch, '.agents/delegate/worker.md')}",
+            )
+        )
+        exps.append(
+            gc.finding(
+                gc.verify_findings(VERIFY, scratch, env=_env(eval_id)),
+                "gitignore.worker_ignored",
+                "pass",
+                label=f"verify no longer flags worker.md after the {label} rewrite",
+            )
+        )
+        shutil.rmtree(scratch.parent, ignore_errors=True)
     return exps
 
 
@@ -736,6 +796,14 @@ def _grade_native(target, eval_id):
             f"exit {proc.returncode}: {(proc.stderr or '').strip()[-160:]}",
         )
     )
+    # The verifier must report the same two drifts the installer would: the agent file that is gone
+    # now, and an installed worker.md that no longer matches the asset.
+    drift = gc.verify_findings(VERIFY, target, env=_env(eval_id))
+    exps.append(gc.finding(drift, "native.agent_file", "fail"))
+    with (target / ".agents/delegate/worker.md").open("a") as fh:
+        fh.write("local edit\n")
+    drift = gc.verify_findings(VERIFY, target, env=_env(eval_id))
+    exps.append(gc.finding(drift, "worker.in_sync", "warn"))
     return exps
 
 

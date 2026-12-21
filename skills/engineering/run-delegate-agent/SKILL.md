@@ -97,7 +97,7 @@ On the native path, you make those checks yourself:
 
 - Refuse a task that names a never-delegate path.
 - Refuse a handoff with `sensitivity: restricted`. It goes to no agent.
-- Never paste a credential into the brief. Name the value instead.
+- Never paste a credential into the brief. Name the variable, never the value.
 - Read the agent file's tool list before you approve. It is the allowlist.
 
 Never pass a native agent to `delegate-run`. It exits 77 `misrouted`, and no adapter runs.

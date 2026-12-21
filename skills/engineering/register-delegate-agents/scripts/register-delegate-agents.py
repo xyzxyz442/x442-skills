@@ -162,10 +162,13 @@ def cmd_list(args) -> int:
     kw = max([8] + [len(k) for k in kinds])
     for a, kind in zip(agents, kinds):
         print(f"  {a['name']:<14} {kind:<{kw}} {a['party']:<12} {a['model'] or '-'}")
-        print(
-            f"  {'':<14} tools={a['allow_tools']}  rounds={a['max_question_rounds']}  "
-            f"declared in {a['layer']}"
-        )
+        # Nothing enforces the cascade's tool list or round cap for a native agent: its agent file
+        # carries the tool list, so the defaults would only mislead.
+        if a.get("backend") == "native":
+            limits = "tools=(agent file)"
+        else:
+            limits = f"tools={a['allow_tools']}  rounds={a['max_question_rounds']}"
+        print(f"  {'':<14} {limits}  declared in {a['layer']}")
     for n in data.get("narrowed", []):
         print(f"\nnarrowed: {json.dumps(n)}")
     for w in data.get("warnings", []):
@@ -440,6 +443,18 @@ def _selftest() -> int:
             "nat" in ln and "native:sonnet-high" in ln for ln in rows
         ), out.getvalue()
         assert any("cli" in ln and " claude " in ln for ln in rows), out.getvalue()
+        # The line under a row holds its limits. A native agent shows no round cap and no default
+        # tool list, because nothing enforces them. A cli agent keeps both.
+        shown = out.getvalue().splitlines()
+        under = {
+            ln.split()[0]: shown[i + 1]
+            for i, ln in enumerate(shown)
+            if "same-party" in ln
+        }
+        assert "tools=(agent file)" in under["nat"], under["nat"]
+        assert "rounds=" not in under["nat"], under["nat"]
+        assert "tools=" in under["cli"] and "rounds=" in under["cli"], under["cli"]
+        assert "(agent file)" not in under["cli"], under["cli"]
 
         # ---- THE rule: a layer inside a git work tree may not define agents ---------------------
         repo = os.path.join(tmp, "repo")

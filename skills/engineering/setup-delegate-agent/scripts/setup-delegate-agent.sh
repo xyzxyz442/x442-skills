@@ -149,6 +149,9 @@ if mode == "auto":
     mode_note = (f"Auto mode dispatches **without asking** only for pre-approved kinds ({listed}), "
                  f"and only when the dispatch is read-only or worktree-isolated. Everything else "
                  f"still prompts.")
+    if any(a.get("backend") == "native" for a in agents):
+        mode_note += (" Only the cli dispatcher enforces the read-only or worktree rule. For a "
+                      "native agent, you apply it yourself before you dispatch.")
 elif mode == "off":
     mode_note = "**Delegation is disabled in this scope.** Do the work here."
 else:
@@ -228,15 +231,23 @@ touch "$GI"
 # there are not. Git cannot re-include a file under an excluded directory, so the entry ignores the
 # directory's contents and re-includes the two files. An older install wrote the plain directory
 # line; rewrite it in place, because left behind it would still exclude the whole directory.
-if grep -qxF ".agents/delegate/" "$GI" 2> /dev/null; then
+# The old line may carry a CRLF ending or a leading slash, and git still reads both as the whole
+# directory, so the match strips a trailing carriage return and accepts the slash form.
+gi_has() { # a whole line, ignoring a trailing carriage return
+  awk -v want="$1" '{ sub(/\r$/, "") } $0 == want { found = 1 } END { exit !found }' "$GI"
+}
+if gi_has ".agents/delegate/" || gi_has "/.agents/delegate/"; then
   GI_TMP="$(mktemp "${GI}.XXXXXX")"
-  awk '$0 == ".agents/delegate/" { print ".agents/delegate/*"; print "!.agents/delegate/worker.md"; print "!.agents/delegate/.version"; next } { print }' "$GI" > "$GI_TMP"
+  awk '{ line = $0; cr = ""; if (sub(/\r$/, "", line)) cr = "\r" }
+    line == ".agents/delegate/" || line == "/.agents/delegate/" {
+      print ".agents/delegate/*" cr; print "!.agents/delegate/worker.md" cr; print "!.agents/delegate/.version" cr; next }
+    { print }' "$GI" > "$GI_TMP"
   chmod 644 "$GI_TMP"
   mv "$GI_TMP" "$GI"
   echo "  ~ .gitignore .agents/delegate/ now re-includes worker.md and .version"
 fi
 for entry in ".agents/delegate/*" "!.agents/delegate/worker.md" "!.agents/delegate/.version" ".delegate-agent/"; do
-  grep -qxF "$entry" "$GI" 2> /dev/null || {
+  gi_has "$entry" || {
     printf '%s\n' "$entry" >> "$GI"
     echo "  + .gitignore $entry"
   }

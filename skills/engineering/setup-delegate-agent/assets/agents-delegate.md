@@ -2,8 +2,9 @@
 
 ## Delegation to a cheaper agent
 
-Mechanical work can be handed to a cheaper agent running as a separate CLI process, so this
-session's context and quota go on judgment instead of bulk.
+Mechanical work can be handed to a cheaper agent, so this session's context and quota go on
+judgment instead of bulk. An agent is either native, which the primary assistant runs from an agent
+file, or cli, which runs as a separate CLI process.
 
 Primary assistant here is **PLACEHOLDER_PRIMARY**. Delegation mode is **PLACEHOLDER_MODE**.
 

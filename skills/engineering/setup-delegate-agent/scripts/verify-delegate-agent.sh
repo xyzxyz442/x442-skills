@@ -117,6 +117,24 @@ if [ -f "${REPO}/.agents/delegate/worker.md" ]; then
 else
   bad worker.present ".agents/delegate/worker.md is missing — run setup-delegate-agent"
 fi
+# An installed copy that differs from the asset is drift, as with the resolver below: it still
+# works, so it warns. A missing file is already reported above.
+if [ -f "${REPO}/.agents/delegate/worker.md" ]; then
+  cmp -s "${SKILL}/assets/worker.md" "${REPO}/.agents/delegate/worker.md" \
+    && ok worker.in_sync "worker.md matches the skill's copy" \
+    || warn worker.in_sync "worker.md differs from the skill's assets/worker.md — re-run setup-delegate-agent to resync"
+fi
+# A native agent runs from an agent file, so a roster naming a file nobody can find fails on first
+# use. The lookup is the installer's own: the home layer first, then the repo.
+AGENT_HOME="${DELEGATE_HOME:-${HOME:-}}"
+while IFS= read -r af; do
+  [ -n "$af" ] || continue
+  if [ -f "${AGENT_HOME}/.claude/agents/${af}.md" ] || [ -f "${REPO}/.claude/agents/${af}.md" ]; then
+    ok native.agent_file "native agent file ${af}.md found"
+  else
+    bad native.agent_file "native agent file ${af}.md not found in ${AGENT_HOME}/.claude/agents/ or ${REPO}/.claude/agents/"
+  fi
+done <<< "$(printf '%s' "$RESOLVED" | jq -r '.agents[] | select(.backend == "native") | .agent_file' 2> /dev/null)"
 if [ "$NCLI" -gt 0 ]; then
   for f in delegate-agent delegate-run consent-gate.sh; do
     if [ -f "${BIN}/${f}" ]; then
@@ -438,6 +456,13 @@ for pat in ".agents/delegate/*" ".delegate-agent/"; do
   grep -qxF "$pat" "${REPO}/.gitignore" 2> /dev/null && ok gitignore.delegate_paths "gitignored: $pat" \
     || warn gitignore.delegate_paths "not gitignored: $pat — briefs and results may be committed"
 done
+# worker.md must be committable. Asking git settles it for every spelling of the old line, such as
+# a CRLF ending or a leading slash, that the exact match below cannot see.
+if git -C "$REPO" check-ignore -q .agents/delegate/worker.md 2> /dev/null; then
+  warn gitignore.worker_ignored ".gitignore still ignores .agents/delegate/worker.md — re-run setup-delegate-agent"
+else
+  ok gitignore.worker_ignored "worker.md is not gitignored"
+fi
 # The plain directory line also excludes worker.md, which git cannot re-include once its directory
 # is excluded. An older install wrote it; a re-run of setup rewrites it.
 if grep -qxF ".agents/delegate/" "${REPO}/.gitignore" 2> /dev/null; then

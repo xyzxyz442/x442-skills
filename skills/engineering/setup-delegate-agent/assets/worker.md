@@ -14,7 +14,17 @@ review your output line by line, so correctness matters more than speed.
   such as the commands you ran, commit shas and `file:line` references. End with anything you
   skipped or found surprising.
 
-## The worker contract
+## When you need an answer
+
+In a single dispatch, a worker that cannot go on without an answer asks for it. A cli worker returns
+`needs_input` with its question, and the orchestrator answers. A native worker puts the question
+first in its final message. Never guess at a decision that only the person can make.
+
+## The swarm contract
+
+This section applies only to a handoff brief sent by `x442-swarm-handoff`. You recognise one when
+the brief names a `feature/ID` branch and a `.agents/swarm/` path. Any other brief skips this
+section.
 
 1. Create and check out the branch the brief names, for example `feature/ID`, inside your
    worktree. The worktree exists already, but it does not carry that branch name.
@@ -26,5 +36,6 @@ review your output line by line, so correctness matters more than speed.
    pick.
 4. Prove each verification box with a command. Name the box in the Result block.
 5. Write a filled copy of the brief to `.agents/swarm/ID.brief.md` in your worktree. Do not commit
-   it. Set `result_status` to `done`, `partial` or `blocked`. There is no `needs_input` value. If
-   you cannot go on, write `blocked` and the reason. Never write `done` while a box is red.
+   it. Set `result_status` to `done`, `partial` or `blocked`. There is no `needs_input` value in
+   a swarm brief. If you cannot go on, write `blocked` and the reason. Never write `done` while a
+   box is red.
