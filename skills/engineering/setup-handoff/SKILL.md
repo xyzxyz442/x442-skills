@@ -39,9 +39,11 @@ hooks are per-tool, and the user chooses which one tool gets **hard** enforcemen
    own. The board's own copy outranks the machine's so that a board runs the CLI it was installed
    with: a machine-global rung on top meant a board silently executed a build its own stamp did not
    name, which is the one discrepancy nothing would report. A default install vendors the CLI and
-   **writes nothing outside the repo and its board**; the user-level copy is written **only under
+   **writes nothing outside the repo and its board**; the user-level CLI is written **only under
    `--no-vendor-cli`**, which skips the vendored copy — so after an ordinary install that rung is
-   empty, and nothing should assume it exists. Which board and which CLI answered is always
+   empty, and nothing should assume it exists. It is a **symlink** into this skill's payload, with
+   `.payload-version` linked beside it, never a copy: a copy goes stale without a word, and `cp`
+   onto a link writes through it (ADR 0042). Which board and which CLI answered is always
    reportable with `./handoff --which`, and repointing a repo at another board needs no committed
    edit — export `HANDOFF_BOARD_PATH`.
 2. **One enforcement core (`hooks.sh`).** A single dispatcher runs every hook kind
@@ -278,7 +280,7 @@ and the session banner shows only open docs addressed to it.
 By hand, leave it off. The installer then keeps the identity already recorded in the repo's
 `.agents/handoff.json` and falls back to the folder's name only on a first install.
 
-`--no-vendor-cli` skips the board's vendored CLI and writes the user-level copy instead — the
+`--no-vendor-cli` skips the board's vendored CLI and links the user-level CLI instead — the
 one flag that makes the installer write outside the repo and its board. Do not offer it on an
 ordinary install, and do not prompt for it: a board has to work for a teammate who clones it cold
 on a machine with no copy of this skill, and only the vendored copy guarantees that. Offer it only

@@ -112,8 +112,9 @@ Classify and act:
   gate is **off**, not broken: the session banner says so and edits are allowed, because denying
   them would lock people out with an error the tool cannot fix. Re-run the installer to restore a
   CLI, or point `$HANDOFF_BIN` at one.
-- **the wrong CLI answers** (`--which` names a stale user-level install) — re-run the installer to
-  refresh it, or set `$HANDOFF_BIN` for the session.
+- **the wrong CLI answers** (`--which` names a stale user-level install). Re-run the installer
+  with `--no-vendor-cli`: it links the skill's CLI in place of the old copy. Or set `$HANDOFF_BIN`
+  for the session.
 - **broken** (non-zero exit, `bad interpreter`, or a syntax error) — the payload is corrupt.
   Re-run the installer to restore it before touching anything else, then re-run this step.
 - **CRLF** — `grep -c $'\r' "$BOARD/handoff"` returns non-zero on a Windows-mangled copy. The

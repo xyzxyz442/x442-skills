@@ -267,11 +267,12 @@ install_cli() { # board-dir
     # through a NEWER user-level CLI is the good outcome, not the broken one.
     echo "setup-handoff: $home/handoff is on payload v$installed and this checkout ships v$shipped — left alone (--force-downgrade overrides). The board install is unaffected."
   elif mkdir -p "$home" 2> /dev/null; then
-    if install_file "$PAYLOAD/handoff" "$home/handoff" 2> /dev/null; then
-      chmod +x "$home/handoff" 2> /dev/null || true
-      # Stamped beside the binary because the CLI carries no version of its own, and this is the
-      # only copy with no board next to it to record one for it.
-      install_file "$SKILL_DIR/scripts/payload.version" "$home/.payload-version" 2> /dev/null || true
+    # A symlink into this skill, never a copy (ADR 0042). A copy goes stale without a word; a link
+    # always runs the CLI the skill ships. `ln -sfn` replaces a link ITSELF, where `cp` onto a link
+    # follows it and overwrites the file it points at: another checkout's payload, or another
+    # suite's. The stamp is a link for the same reason, so it never names a build that is not there.
+    if ln -sfn "$PAYLOAD/handoff" "$home/handoff" 2> /dev/null; then
+      ln -sfn "$SKILL_DIR/scripts/payload.version" "$home/.payload-version" 2> /dev/null || true
     else
       echo "setup-handoff: could not write the user-level CLI to $home/handoff — boards will use their vendored copy."
     fi
