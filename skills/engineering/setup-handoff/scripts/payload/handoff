@@ -1572,11 +1572,13 @@ fold_colons() {
 # Any other leading YAML indicator breaks a YAML reader too. These are `[ ] { }`, `&`, `*`, `!`,
 # `%`, `@`, a backtick, a quote, `#` and `,`. A `-` or `?` followed by a space, or alone, does too.
 # A `-` or `?` joined to a word is a valid plain start, so it stays.
-# The title is reshaped, not refused, as fold_colons does. Four steps:
+# The title is reshaped, not refused, as fold_colons does. Five steps:
 #   1. A CR, LF or tab becomes one space.
 #   2. Leading indicators and the spaces after them go, until the first character is safe.
 #   3. The colons are folded.
 #   4. Step 2 runs again, because folding can expose a new first character.
+#   5. A space before a `#` goes. A YAML reader reads ` #` as the start of a comment, so
+#      "Fix bug #12" would read as "Fix bug".
 # An empty result falls back to the id in the caller. The one helper serves `new`, `import --title`
 # and the H1-derived title of `import`.
 fold_title() {
@@ -1584,7 +1586,7 @@ fold_title() {
   lead="s/^[][{}&*!%@\`'\"#,|>[:space:]]\{1,\}//"
   dash='s/^[-?][[:space:]]\{1,\}//'
   t="$(printf '%s' "$1" | tr '\r\n\t' '   ' | sed -e ':a' -e "$lead" -e "$dash" -e 's/^[-?]$//' -e 'ta')"
-  fold_colons "$t" | sed -e ':a' -e "$lead" -e "$dash" -e 's/^[-?]$//' -e 'ta'
+  fold_colons "$t" | sed -e ':a' -e "$lead" -e "$dash" -e 's/^[-?]$//' -e 'ta' -e 's/[[:space:]]\{1,\}#/#/g'
 }
 
 # Resolve a user-supplied id to the id an EXISTING doc actually uses. Prefers the canonical slug,
