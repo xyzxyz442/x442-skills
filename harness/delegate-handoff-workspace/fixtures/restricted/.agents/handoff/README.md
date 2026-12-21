@@ -291,13 +291,10 @@ because a handoff is often filed before its plan is committed. The value goes th
 write-path secret scan before any message can print it. A credential-shaped value is refused, naming
 the rule and never the value, unless `--force-secret "reason"` records the exception. `new --spec`
 goes through the same scan. Both flags also refuse `|`, `<`, `>`, `)`, a carriage return, a tab and
-a line break. Each one breaks an `INDEX.md` table row or link. A spec URL that holds `)` cannot go
+a line break. Each one breaks a markdown table row or link. A spec URL that holds `)` cannot go
 in `spec:`. Put it in the doc body instead. A `|` in a `--title` is dropped from the `INDEX.md`
-cell only. A board inside the repository resolves the plan and spec paths against
-the repository root, never the current directory. `INDEX.md` then links the file with a path from
-its own folder, and shows plain text when the file is absent. A dedicated or cross-repo board has
-no single repository root, so it always shows plain text. A path that holds a space is wrapped in
-angle brackets so it stays a link. `list` marks the row with `· plan`, and
+cell only. `INDEX.md` shows neither the spec nor the plan: the index is for finding a handoff, and
+a reader follows both from the doc. `list` marks the row with `· plan`, and
 `export` names the plan in the brief and tells the executor to stop if the file is missing. `plan:`
 is **optional and not a schema change** (ADR 0041): an older CLI keeps the field, and `migrate`
 never adds it.
