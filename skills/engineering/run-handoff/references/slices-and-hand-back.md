@@ -45,11 +45,8 @@ holds `)` cannot go in `spec:`. Put it in the doc body instead. It refuses `--pl
 orchestrator or a standalone doc. It warns `plan file not found: PATH (may be filed later)` when
 the file is absent, and it goes on.
 
-On a board inside the repository, `INDEX.md` links the plan with the path from its own folder to
-the file, such as `[plan](../../docs/plans/slice.md)`. It writes `[plan](<PATH>)` when the path
-holds a space. It shows plain text `· plan PATH` when the file is absent. A dedicated or cross-repo
-board always shows plain text, because it has no single repository root. `handoff list` shows
-`· plan` on the row.
+`INDEX.md` does not show the plan or the spec. A reader follows both from the doc. `handoff list`
+shows `· plan` on the row.
 
 ## Implement a slice
 

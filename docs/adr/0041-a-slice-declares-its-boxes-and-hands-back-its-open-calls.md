@@ -85,3 +85,11 @@ ADR 0001 stays accepted for everything else.
   open calls. The detail sits in a reference file.
 - `delegate-handoff` does not yet read a linked plan as the spec reference for a returned brief, as
   ADR 0001 asked. That change stays a follow-up handoff.
+
+## Amendment — 2026-12-21
+
+`INDEX.md` no longer shows a spec or plan marker. The title cell holds the title link only. On a
+dedicated or cross-repo board, the marker printed both full paths as plain text, and the owner found
+the title hard to read. The index is for finding a handoff, and a reader follows the spec and the
+plan from the doc. `handoff list` keeps its `· plan` marker, because agents read it. The rest of this
+ADR stands.

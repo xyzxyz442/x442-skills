@@ -80,7 +80,6 @@ chk_contains "a --spec URL with a closing parenthesis is refused" "$(hb "$PLC" n
 chk_contains "a colon is still refused in --plan" "$(hb "$PLC" new pc-n5 --title X --plan 'a:b.md' 2>&1)" "--plan must be a relative path"
 hb "$PLC" new pc-u --title "Linked spec" --spec 'https://example.com/spec?id=1&v=2' > /dev/null 2>&1
 chk "a --spec URL with a colon is accepted" "https://example.com/spec?id=1&v=2" "$(meta "$PLCB/pc-u-handoff.md" spec)"
-chk_contains "INDEX.md links the spec URL" "$(grep 'pc-u-handoff' "$PLCB/INDEX.md")" "[spec](https://example.com/spec?id=1&v=2)"
 # A credential-shaped --spec is refused before any message can print it, as --plan is.
 PLOUT="$(hb "$PLC" new pc-c --title X --spec "docs/specs/$PLTOK.md" 2>&1)" || true
 chk_contains "a credential-shaped --spec names the matched rule" "$PLOUT" "aws-access-key-id"
@@ -128,13 +127,11 @@ printf '# p\n' > "$PL/docs/plans/my plan.md"
 hb "$PL" new pl-i --title "Spaced" --plan "docs/plans/my plan.md" > /dev/null 2>&1
 chk "a path with a space round-trips" "docs/plans/my plan.md" "$(sed -n 's/^plan: "\(.*\)"$/\1/p' "$PLB/pl-i-handoff.md")"
 chk "meta reads a spaced plan path whole" "docs/plans/my plan.md" "$(meta "$PLB/pl-i-handoff.md" plan)"
-chk_contains "INDEX.md wraps a spaced plan path so it stays a link" "$(grep 'pl-i-handoff' "$PLB/INDEX.md")" "[plan](<$UP/$UP/docs/plans/my plan.md>)"
 chk_contains "list marks a row with a plan" "$(hb "$PL" list | grep 'pl-a-handoff')" "· plan"
 chk "list does not mark a row without one" "0" "$(
   hb "$PL" new pl-j --title Plain > /dev/null
   hb "$PL" list | grep 'pl-j-handoff' | grep -c '· plan'
 )"
-chk_contains "INDEX.md links the plan" "$(grep 'pl-a-handoff' "$PLB/INDEX.md")" "[plan]($UP/$UP/docs/plans/slice.md)"
 hb "$PL" export pl-a --to "Alice" > /dev/null 2>&1
 chk_contains "the brief names the plan" "$(cat "$PLB/briefs/pl-a-handoff.brief.md" 2> /dev/null)" "docs/plans/slice.md"
 chk_contains "the brief's preflight stops on a missing plan" "$(cat "$PLB/briefs/pl-a-handoff.brief.md" 2> /dev/null)" "STOP — the plan file is missing"
@@ -145,101 +142,35 @@ chk "a single quote in the plan path stays shell-safe in the brief" "yes" "$(
   grep -q "^\[ -f 'docs/plans/it'\\\\''s.md' \]" "$PLB/briefs/pl-k-handoff.brief.md" && echo yes || echo no
 )"
 
-printf '\nplan and spec links in INDEX.md resolve against the index folder\n'
-# A markdown link resolves against the folder of the file that holds it, so a link to a repo path
-# from INDEX.md needs the path from that folder. It must also read the same from any directory.
+printf '\nINDEX.md leaves the spec and plan to the doc\n'
+# The index is for finding a handoff. A reader follows the spec and the plan from the doc itself, so
+# the title cell holds the title link only, whatever the value is and whatever the board kind is.
 LK="$(mkboard)"
 LKB="$LK/.agents/handoff"
-mkdir -p "$LK/docs/plans" "$LK/docs/specs" "$LK/sub/deeper"
+mkdir -p "$LK/docs/plans" "$LK/docs/specs"
 printf '# plan\n' > "$LK/docs/plans/lk.md"
-printf '# plan\n' > "$LK/docs/plans/lk plan.md"
 printf '# spec\n' > "$LK/docs/specs/lk.md"
-mkdir -p "$LK/docs/plans/a-dir"
 hb "$LK" new lk-a --title "Linked" --plan docs/plans/lk.md --spec docs/specs/lk.md > /dev/null
-hb "$LK" new lk-b --title "Spaced" --plan "docs/plans/lk plan.md" > /dev/null
 hb "$LK" new lk-c --title "Missing" --plan docs/plans/none.md --spec docs/specs/none.md > /dev/null
 hb "$LK" new lk-d --title "ById" --spec lk-a > /dev/null
-hb "$LK" new lk-e --title "Closed" > /dev/null
-hb "$LK" new lk-g --title "DirPlan" --plan docs/plans/a-dir > /dev/null
-hb "$LK" claim lk-e "w" > /dev/null
-hb "$LK" release lk-e --status done --verified-by "ran it — file.sh:1" > /dev/null
-hb "$LK" new lk-f --title "ByArchivedId" --spec lk-e > /dev/null
-lk_index() { # run-dir index-file -> the index text, minus the line that carries the generation minute
-  (cd "$1" && "$LKB/handoff" index > /dev/null 2>&1)
-  grep -v '^Coordination board' "$2"
+hb "$LK" new lk-u --title "ByUrl" --spec "https://example.com/spec" > /dev/null
+lk_cell() { # id -> the title cell of that doc's INDEX.md row
+  grep -F "(./$1-handoff.md)" "$LKB/INDEX.md" | grep '^|' | sed -n 1p | cut -d'|' -f2
 }
-lk_target() { # index-text title kind -> the link target of that row, angle brackets removed
-  printf '%s\n' "$1" | grep -F "| [$2](" \
-    | sed -n "s/.*\[$3\](<\([^>]*\)>).*/\1/p; s/.*\[$3\](\([^<)][^)]*\)).*/\1/p"
+lk_rows() { # label -> one check per doc that its title cell is the title link only
+  local t
+  for t in Linked:lk-a Missing:lk-c ById:lk-d ByUrl:lk-u; do
+    chk "$1 — the ${t%%:*} title cell is the title link only" " [${t%%:*}](./${t#*:}-handoff.md) " "$(lk_cell "${t#*:}")"
+  done
 }
-lk_reaches() { # index-folder target -> yes when the target is a file from that folder
-  [ -n "$2" ] && [ -f "$1/$2" ] && echo yes || echo no
-}
-LK_ROOT="$(lk_index "$LK" "$LKB/INDEX.md")"
-LK_SUB="$(lk_index "$LK/sub/deeper" "$LKB/INDEX.md")"
-chk "INDEX.md is byte-identical from the repo root and from a subdirectory" "same" \
-  "$([ "$LK_ROOT" = "$LK_SUB" ] && echo same || echo differs)"
-chk "the plan link is the path from the index folder" "$UP/$UP/docs/plans/lk.md" "$(lk_target "$LK_SUB" Linked plan)"
-chk "the plan link reaches the real file" "yes" "$(lk_reaches "$LKB" "$(lk_target "$LK_SUB" Linked plan)")"
-chk "the spec path link is the path from the index folder" "$UP/$UP/docs/specs/lk.md" "$(lk_target "$LK_SUB" Linked spec)"
-chk "the spec path link reaches the real file" "yes" "$(lk_reaches "$LKB" "$(lk_target "$LK_SUB" Linked spec)")"
-chk "a spaced plan path is wrapped in angle brackets and reaches the file" "yes" \
-  "$(lk_reaches "$LKB" "$(lk_target "$LK_SUB" Spaced plan)")"
-chk_contains "the spaced plan row uses the angle-bracket form" "$LK_SUB" "[plan](<$UP/$UP/docs/plans/lk plan.md>)"
-chk_contains "a missing plan renders as plain text" "$(printf '%s\n' "$LK_SUB" | grep -F '| [Missing](')" " · plan docs/plans/none.md"
-chk_contains "a missing spec renders as plain text" "$(printf '%s\n' "$LK_SUB" | grep -F '| [Missing](')" " · spec docs/specs/none.md"
-chk "a plan that is a directory renders as plain text" "" "$(lk_target "$LK_ROOT" DirPlan plan)"
-chk_contains "a board-id spec links to the doc" "$LK_SUB" "[spec](./lk-a-handoff.md)"
-chk "an archived board-id spec links into archive/" "./archive/lk-e-handoff.md" "$(lk_target "$LK_SUB" ByArchivedId spec)"
-chk "and that link reaches the archived doc" "yes" "$(lk_reaches "$LKB" "$(lk_target "$LK_SUB" ByArchivedId spec)")"
-# The stored value stays as written: only the rendered link changes.
-chk "the plan value in the doc stays repo-relative" "docs/plans/lk.md" "$(meta "$LKB/lk-a-handoff.md" plan)"
-
-# A board in a group subfolder writes its index one level down, so the same link gains a segment.
-LG="$(mkboard)"
-LGB="$LG/.agents/handoff"
-mkdir -p "$LG/docs/plans"
-printf '# plan\n' > "$LG/docs/plans/lg.md"
-printf '{\n  "topology": "single-repo",\n  "ttlHours": 4,\n  "groupLayout": "subfolder",\n  "groups": ["libs"]\n}\n' > "$LGB/handoff.json"
-HANDOFF_GROUP=libs hb "$LG" new lg-a --title "Grouped" --plan docs/plans/lg.md > /dev/null
-HANDOFF_GROUP=libs hb "$LG" new lg-b --title "GroupedSpec" --spec lg-a > /dev/null
-(cd "$LG/docs" && HANDOFF_GROUP=libs "$LGB/handoff" index > /dev/null 2>&1)
-LG_IDX="$(cat "$LGB/libs/INDEX.md" 2> /dev/null)"
-chk "a subfolder group's plan link is the path from the group folder" "$UP/$UP/$UP/docs/plans/lg.md" "$(lk_target "$LG_IDX" Grouped plan)"
-chk "and it reaches the real file" "yes" "$(lk_reaches "$LGB/libs" "$(lk_target "$LG_IDX" Grouped plan)")"
-chk "a board-id spec in a group links to the doc beside the index" "./lg-a-handoff.md" "$(lk_target "$LG_IDX" GroupedSpec spec)"
-
-# A dedicated board is its own repository. Repo paths on a dedicated board come from a per-machine
-# cache, so a link would differ between machines. It renders plain text, the same on every run.
-DD="$(mktemp -d)"
-git -C "$DD" init -q
-git -C "$DD" config user.email "test@example.com"
-git -C "$DD" config user.name "test"
-git -C "$DD" remote add origin "git@github.com:acme/acme-board.git"
-mkdir -p "$DD/scripts" "$DD/templates" "$DD/archive" "$DD/docs/plans"
-cp "$SRC/handoff" "$DD/handoff"
-cp "$SRC/config.sh" "$DD/scripts/config.sh"
-cp "$TPL"/handoff-*-template.md "$DD/templates/"
-chmod +x "$DD/handoff"
-printf '# plan\n' > "$DD/docs/plans/dd.md"
-dd_run() { (cd "$1" && shift && "$DD/handoff" "$@") 2>&1; }
-dd_run "$DD" new dd-a --title "Dedicated" --plan docs/plans/dd.md --spec docs/plans/dd.md > /dev/null
-dd_run "$DD" new dd-b --title "DedicatedId" --spec dd-a > /dev/null
-dd_run "$DD" index > /dev/null
-DD_ROOT="$(grep -v '^Coordination board' "$DD/INDEX.md")"
-dd_run "$DD/docs" index > /dev/null
-DD_SUB="$(grep -v '^Coordination board' "$DD/INDEX.md")"
-chk_contains "a dedicated board renders the plan as plain text" "$DD_ROOT" "| [Dedicated](./dd-a-handoff.md) · spec docs/plans/dd.md · plan docs/plans/dd.md |"
-chk "a dedicated board has no plan link even when the file exists from here" "0" "$(printf '%s\n' "$DD_ROOT" | grep -c '\[plan\]')"
-chk "and no spec path link" "0" "$(printf '%s\n' "$DD_ROOT" | grep -c '\[spec\](<\{0,1\}docs')"
-chk "a dedicated board's INDEX.md is the same from any directory" "same" "$([ "$DD_ROOT" = "$DD_SUB" ] && echo same || echo differs)"
-chk_contains "a board-id spec still links on a dedicated board" "$DD_ROOT" "[spec](./dd-a-handoff.md)"
-
-# A cross-repo board holds docs for several repositories, so no single repository root applies,
-# even when the board sits inside some repository.
+hb "$LK" index > /dev/null
+lk_rows "a repo board"
+chk "the doc keeps its plan value" "docs/plans/lk.md" "$(meta "$LKB/lk-a-handoff.md" plan)"
+chk "the doc keeps its spec value" "docs/specs/lk.md" "$(meta "$LKB/lk-a-handoff.md" spec)"
+# A cross-repo board has no single repository root, which once made the path plain text in the cell.
 printf '{\n  "topology": "cross-repo",\n  "ttlHours": 4\n}\n' > "$LKB/handoff.json"
-LK_X="$(lk_index "$LK" "$LKB/INDEX.md")"
-chk "a cross-repo board renders the plan as plain text" "0" "$(printf '%s\n' "$LK_X" | grep -c '\[plan\]')"
+hb "$LK" index > /dev/null
+lk_rows "a cross-repo board"
 
 printf '\nverification boxes are named in the evidence\n'
 VB="$(mkboard)"
@@ -633,7 +564,7 @@ hb "$IR" index > /dev/null
 IRHDR="$(grep '^| Handoff | Status | Acts next' "$IRB/INDEX.md" | tr -cd '|' | wc -c | tr -d ' ')"
 chk "a roll-up row with a pipe in each free-text cell keeps the column count" "$IRHDR" "$(ix_pipes ix-r-handoff "$IRB/INDEX.md")"
 
-printf '\na hand-edited plan or spec renders as plain text, and import checks them\n'
+printf '\na hand-edited plan or spec never breaks the index row, and import checks them\n'
 PX="$(mkboard)"
 PXB="$PX/.agents/handoff"
 hb "$PX" new px-a --title "Edited" > /dev/null
@@ -643,10 +574,7 @@ hb "$PX" index > /dev/null
 PXROW="$(grep -F 'px-a-handoff.md' "$PXB/INDEX.md" | grep '^|' | sed -n 1p)"
 PXHDR="$(grep '^| Handoff | Status | Acts next' "$PXB/INDEX.md" | tr -cd '|' | wc -c | tr -d ' ')"
 chk "a hand-edited plan with a pipe keeps the column count" "$PXHDR" "$(printf '%s' "$PXROW" | tr -cd '|' | wc -c | tr -d ' ')"
-chk_contains "and renders as plain text with the pipe dropped" "$PXROW" " · plan ab.md"
-chk "and never as a link" "0" "$(printf '%s' "$PXROW" | grep -c '\[plan\]')"
-chk_contains "a hand-edited spec URL with a closing parenthesis renders as plain text" "$PXROW" " · spec https://example.com/a)b"
-chk "and never as a link" "0" "$(printf '%s' "$PXROW" | grep -c '\[spec\]')"
+chk "and the row shows neither the plan nor the spec" "0" "$(printf '%s' "$PXROW" | grep -c -E 'ab[.]md|example[.]com')"
 chk "the doc keeps its plan value" "a|b.md" "$(meta "$PXB/px-a-handoff.md" plan)"
 printf -- '---\nid: px-i\ntitle: Imported\ntype: coordination\nstatus: open\nplan: a|b.md\n---\n\n# Imported\n' > "$PX/imp-plan.md"
 PXOUT="$(hb "$PX" import "$PX/imp-plan.md" --id px-i --type coordination 2>&1)" || true
