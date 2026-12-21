@@ -729,5 +729,53 @@ chk "no gemini and no .gemini/ means no warning" "0" \
   "$("$INSTALLER" "$GMN" --tools claude --primary claude 2>&1 | grep -c "$GML")"
 chk "and the verifier says nothing about gemini" "none" "$(vfind "$GMN" gemini.legacy)"
 
+printf '\nthe user-level CLI is a symlink to the skill, never a copy\n'
+# A copy goes stale without a word: it sat at an old payload while every board moved on. A symlink
+# into the skill always matches it. cp follows a symlink at its destination, so an install must
+# replace the link itself and never write through it into the file it points at.
+UL_SKILL="$(cd "$HERE/.." && pwd)"
+ul_install() { # xdg-root -> run a --no-vendor-cli install with that XDG_DATA_HOME, output on stdout
+  XDG_DATA_HOME="$1" "$INSTALLER" "$(mkparentrepo)" --tools claude --primary claude --no-vendor-cli 2>&1
+}
+ul_link() { # path -> the link target, or "not a link"
+  if [ -L "$1" ]; then readlink "$1"; else echo "not a link"; fi
+}
+UL1="$(mktemp -d)"
+ul_install "$UL1" > /dev/null
+chk "a --no-vendor-cli install links the user-level CLI to the skill" "$UL_SKILL/scripts/payload/handoff" "$(ul_link "$UL1/handoff/handoff")"
+chk "and links its stamp to the skill's payload.version" "$UL_SKILL/scripts/payload.version" "$(ul_link "$UL1/handoff/.payload-version")"
+chk "the linked CLI is usable" "yes" "$([ -f "$UL1/handoff/handoff" ] && [ -s "$UL1/handoff/handoff" ] && echo yes || echo no)"
+UL2="$(mktemp -d)"
+mkdir -p "$UL2/handoff"
+printf 'old copy\n' > "$UL2/handoff/handoff"
+printf 'setup-handoff 1\n' > "$UL2/handoff/.payload-version"
+ul_install "$UL2" > /dev/null
+chk "an old copy becomes a link" "$UL_SKILL/scripts/payload/handoff" "$(ul_link "$UL2/handoff/handoff")"
+chk "and its old stamp becomes a link" "$UL_SKILL/scripts/payload.version" "$(ul_link "$UL2/handoff/.payload-version")"
+UL3="$(mktemp -d)"
+mkdir -p "$UL3/handoff" "$UL3/elsewhere"
+printf 'decoy cli\n' > "$UL3/elsewhere/handoff"
+printf 'setup-handoff 1\n' > "$UL3/elsewhere/payload.version"
+ln -s "$UL3/elsewhere/handoff" "$UL3/handoff/handoff"
+ln -s "$UL3/elsewhere/payload.version" "$UL3/handoff/.payload-version"
+ul_install "$UL3" > /dev/null
+chk "an install never writes through a link into its target" "decoy cli" "$(cat "$UL3/elsewhere/handoff")"
+chk "nor through the stamp link" "setup-handoff 1" "$(cat "$UL3/elsewhere/payload.version")"
+chk "the link is pointed at the skill instead" "$UL_SKILL/scripts/payload/handoff" "$(ul_link "$UL3/handoff/handoff")"
+UL4="$(mktemp -d)"
+mkdir -p "$UL4/handoff" "$UL4/newer"
+printf 'newer cli\n' > "$UL4/newer/handoff"
+printf 'setup-handoff 999\n' > "$UL4/newer/payload.version"
+ln -s "$UL4/newer/handoff" "$UL4/handoff/handoff"
+ln -s "$UL4/newer/payload.version" "$UL4/handoff/.payload-version"
+UL4OUT="$(ul_install "$UL4")"
+chk_contains "a newer user-level CLI is left alone, and the install says so" "$UL4OUT" "left alone"
+chk "its link still points at the newer CLI" "$UL4/newer/handoff" "$(ul_link "$UL4/handoff/handoff")"
+chk "and the newer CLI is unchanged" "newer cli" "$(cat "$UL4/newer/handoff")"
+UL5="$(mktemp -d)"
+XDG_DATA_HOME="$UL5" "$INSTALLER" "$(mkparentrepo)" --tools claude --primary claude > /dev/null 2>&1
+chk "a vendoring install leaves the user-level rung empty" "no" \
+  "$(if [ -e "$UL5/handoff/handoff" ] || [ -L "$UL5/handoff/handoff" ]; then echo yes; else echo no; fi)"
+
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]
