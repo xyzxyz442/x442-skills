@@ -97,6 +97,8 @@ stop: remove the cause from the brief, or do the work in this session.
 The gate does not do everything on the native path. You still do these yourself:
 
 - Ask before you dispatch. The gate checks the brief; it records no consent.
+- Put the brief in the prompt or in a file the prompt names. The gate does not follow a path
+  inside that file, and it does not check a follow-up message.
 - Read the agent file's tool list before you approve. It is the allowlist.
 - Never paste a credential into the brief. Name the variable, never the value.
 

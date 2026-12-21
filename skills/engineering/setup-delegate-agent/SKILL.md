@@ -197,9 +197,14 @@ command can still print one by accident — and if it does, it is on disk perman
   has no adapters, no wrapper and no broker. A second run leaves `git status` clean, as it does for
   a `cli` install.
 - **The native gate checks text, not intent.** It reads the prompt and the first four files the
-  prompt names, up to 1 MB each. A brief it cannot see, such as a file named only inside another
-  file, is not checked. It cannot enforce an allowlist either: the agent file's tool list is the
-  allowlist.
+  prompt names, up to 1 MB each. The credential scan and the restricted stop read all of that
+  text. The never-delegate floor reads only the prompt, the named paths and the named `.md` files.
+  A source file that reads `process.env` is not a brief.
+- **What the native gate does not see.** A fifth named file, a path with a space, and a file named
+  only inside another file are not read. A follow-up message to a running agent is not checked. An
+  agent the cascade does not resolve in this scope is not gated. Without `python3` the gate cannot
+  tell agents apart, so it asks on every `Agent` call. It cannot enforce an allowlist either: the
+  agent file's tool list is the allowlist.
 - Bundled files: `scripts/setup-delegate-agent.sh`, `scripts/verify-delegate-agent.sh`,
   `scripts/merge-consent-hook.py` (the settings-file merge, `--selftest`-able),
   `scripts/manifest/{resolve.py,splice.py}`,

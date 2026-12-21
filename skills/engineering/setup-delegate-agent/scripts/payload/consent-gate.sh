@@ -250,18 +250,27 @@ if [ "$TOOL" = "claude" ] && { [ "$TOOL_NAME" = "Agent" ] || [ "$TOOL_NAME" = "T
   # from any other. Ask rather than allow: the person can still dispatch, knowingly.
   [ "$HAVE_PY" -eq 1 ] || decide ask "The delegation gate cannot check this subagent dispatch, so its brief has not been checked for never-delegate paths, restricted work or credentials."
   GATE_HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-  # A cascade with errors still prints what it resolved. If that lists the agent, the check below
-  # runs and refuses on the same errors, so a broken config fails closed for a registered agent.
-  ROSTER="$(python3 "${GATE_HERE}/resolve-backends.py" --scope "$PWD" 2> /dev/null || true)"
+  # The roster is the project's, wherever the session's shell has moved to. File paths in the prompt
+  # are read from the current directory, because that is where the subagent starts.
+  SCOPE_DIR="${CLAUDE_PROJECT_DIR:-$PWD}"
+  # An agent the cascade does not resolve here is not gated: one the policy narrowed away, or one
+  # whose layer does not load. A cascade with errors still prints what it did resolve, and when that
+  # lists the agent, delegate-run --check refuses on the same errors.
+  ROSTER="$(python3 "${GATE_HERE}/resolve-backends.py" --scope "$SCOPE_DIR" 2> /dev/null || true)"
   [ -n "$ROSTER" ] || exit 0
-  # The brief goes to a file delegate-run can scan. This script made the directory and the one
-  # file in it, so it deletes that file by name and then the empty directory (ADR 0028).
-  BRIEF_DIR="$(mktemp -d)"
-  trap 'rm -f "${BRIEF_DIR}/brief.txt"; rmdir "$BRIEF_DIR" 2> /dev/null || true' EXIT
+  # The checked text goes to files delegate-run can scan. This script made the directory and the
+  # two files in it, so it deletes them by name and then the empty directory (ADR 0028).
+  BRIEF_DIR="$(mktemp -d)" || decide deny "The delegation gate could not make a temp directory, so it cannot check this subagent dispatch."
+  trap 'rm -f "${BRIEF_DIR}/brief.txt" "${BRIEF_DIR}/never.txt"; rmdir "$BRIEF_DIR" 2> /dev/null || true' EXIT
   # A native prompt usually passes the brief by path ("read the brief at BRIEF_PATH"), so the prompt
-  # alone is one sentence and checking it would check nothing. The checked text is the prompt plus
-  # the first four files it names that exist here, each read up to 1 MB.
-  NATIVE_AGENT="$(printf '%s' "$PAYLOAD" | python3 -I -c '
+  # alone is one sentence and checking it would check nothing. Up to four files the prompt names
+  # are read, each up to 1 MB. A path with a space in it is not seen.
+  #   brief.txt  the prompt and every named file: the credential scan and the restricted stop.
+  #   never.txt  the prompt, the named paths, and the named .md files: the never-delegate floor.
+  #              A brief is markdown. A source file that reads process.env is not a brief.
+  # The agent name prints before the files are built and "built" after, so a failure part way
+  # through is a match without "built", which denies instead of passing.
+  MATCH="$(printf '%s' "$PAYLOAD" | python3 -I -c '
 import json, os, re, sys
 try:
     d = json.load(sys.stdin)
@@ -276,8 +285,9 @@ names = [a.get("name") for a in r.get("agents", [])
          if a.get("backend") == "native" and sub and a.get("agent_file") == sub]
 if not names:
     sys.exit(0)
+print(names[0], flush=True)
 prompt = str(ti.get("prompt") or "")
-parts, seen = [prompt], set()
+brief, never, seen = [prompt], [prompt], set()
 for tok in re.findall(r"[A-Za-z0-9_./~-]+", prompt):
     path = os.path.expanduser(tok.rstrip("."))
     if len(seen) >= 4 or not os.path.isfile(path):
@@ -286,19 +296,27 @@ for tok in re.findall(r"[A-Za-z0-9_./~-]+", prompt):
     if real in seen:
         continue
     seen.add(real)
+    never.append(path)
     try:
         with open(real, "rb") as fh:
-            parts.append(fh.read(1 << 20).decode("utf-8", "replace"))
+            text = fh.read(1 << 20).decode("utf-8", "replace")
     except OSError:
         continue  # this user cannot read it, so neither can the subagent
-
-with open(sys.argv[2], "w") as fh:
-    fh.write("\n".join(parts))
-print(names[0])
-' "$ROSTER" "${BRIEF_DIR}/brief.txt" 2> /dev/null || true)"
+    brief.append(text)
+    if real.endswith(".md"):
+        never.append(text)
+for name, parts in (("brief.txt", brief), ("never.txt", never)):
+    with open(os.path.join(sys.argv[2], name), "w", encoding="utf-8", errors="replace") as fh:
+        fh.write("\n".join(parts))
+print("built")
+' "$ROSTER" "$BRIEF_DIR" 2> /dev/null || true)"
+  NATIVE_AGENT="$(printf '%s\n' "$MATCH" | sed -n 1p)"
   [ -n "$NATIVE_AGENT" ] || exit 0
+  [ "$(printf '%s\n' "$MATCH" | sed -n 2p)" = "built" ] \
+    || decide deny "The delegation gate could not read the brief of this native dispatch to ${NATIVE_AGENT}, so it cannot check it. Do the work in this session, or simplify the prompt."
   CHECK_RC=0
-  CHECK_OUT="$(bash "${GATE_HERE}/delegate-run" --check --agent "$NATIVE_AGENT" --task "${BRIEF_DIR}/brief.txt" 2>&1)" || CHECK_RC=$?
+  CHECK_OUT="$(cd "$SCOPE_DIR" && bash "${GATE_HERE}/delegate-run" --check --agent "$NATIVE_AGENT" \
+    --task "${BRIEF_DIR}/brief.txt" --never-from "${BRIEF_DIR}/never.txt" 2>&1)" || CHECK_RC=$?
   [ "$CHECK_RC" -eq 0 ] && exit 0
   # The refusal names a pattern or a rule id, never a matched value: delegate-run reports only
   # those. A message that is not JSON is a usage or config error, passed on as it came.
@@ -325,7 +343,7 @@ if [ -n "$CMD" ]; then
 
   if printf '%s' "$CMD" | grep -qE '(^|[/[:space:]])delegate-run([[:space:]]|$)'; then
     # Recording consent and dry runs never reach a backend.
-    printf '%s' "$CMD" | grep -qE -- '--(approve|dry-run|check)([[:space:]]|=|$)' && exit 0
+    printf '%s' "$CMD" | grep -qE -- '--(approve|dry-run)([[:space:]]|=|$)' && exit 0
     # (3, dispatch-bound) a dispatch that names a credential is refused outright. The path
     # regex catches a path that is not on this machine at all; the engine catches a file that
     # is here and holds a credential under an innocuous name. A dispatch is rare and

@@ -5,11 +5,12 @@
 #   delegate-run --task FILE --approved TASK_ID [options]                     # dispatch
 #   delegate-run --prompt "..." --approved TASK_ID [options]
 #   delegate-run --resume SESSION --prompt "answer" --approved TASK_ID        # answer an ask-back
-#   delegate-run --check --agent A --task FILE                                # brief checks only
+#   delegate-run --check --agent A --task FILE [--never-from FILE]            # brief checks only
 #
 # --check runs the never-delegate, restricted and secret checks on a brief and dispatches nothing.
 # The consent gate calls it before a native dispatch, which goes through the Agent tool and never
-# reaches this script otherwise.
+# reaches this script otherwise. --never-from runs the never-delegate floor on another file: the
+# gate passes the prompt, the named paths and the named briefs there, and not the source files.
 #
 # Prints ONE line of JSON. Everything verbose stays on disk, so the orchestrator's context never
 # sees the output you delegated in order not to read.
@@ -134,11 +135,12 @@ _trivy_count() {
     | jq '[.Results[]?.Secrets[]?] | length' 2> /dev/null || echo 0
 }
 
-# brief_checks FILE ID — the three checks every brief passes before it leaves, cli or native. Each
-# refusal prints one JSON line and exits: 77 for a misroute, 78 from the secret scan. Returns 0 when
-# the brief is clear. Reads RESOLVED, so call it after the cascade resolves.
+# brief_checks FILE ID [NEVER_FILE] — the three checks every brief passes before it leaves, cli or
+# native. The never-delegate floor reads NEVER_FILE when given, else FILE. Each refusal prints one
+# JSON line and exits: 77 for a misroute, 78 from the secret scan. Returns 0 when the brief is
+# clear. Reads RESOLVED, so call it after the cascade resolves.
 brief_checks() {
-  local brief="$1" id="$2" pat frag
+  local brief="$1" id="$2" never="${3:-$1}" pat frag
   # The never-delegate floor: a cheap path pre-filter over the brief. Not a classifier — it catches
   # "go read .env and tell me the key" and nothing subtler. The content scan below is the real check.
   while IFS= read -r pat; do
@@ -146,7 +148,7 @@ brief_checks() {
     frag="${pat%%\**}"
     frag="${frag%/}"
     [ -n "$frag" ] || continue
-    if grep -qiF -- "$frag" "$brief" 2> /dev/null; then
+    if grep -qiF -- "$frag" "$never" 2> /dev/null; then
       emit --arg id "$id" --arg p "$pat" \
         '{status:"misrouted", id:$id, pattern:$p, reason:("brief references a never-delegate path: " + $p)}'
       exit 77
@@ -175,12 +177,16 @@ RESULTS="${STATE}/results"
 APPROVALS="${STATE}/approvals"
 
 TASK_FILE="" PROMPT="" AGENT="" AGENT_EXPLICIT="" TURNS="" TIMEOUT="" ALLOW="" MODE="dontAsk"
-WORKTREE=0 RESUME="" DRY=0 APPROVE_ID="" APPROVED_ID="" CLASS="" KIND="" CHECK=0
+WORKTREE=0 RESUME="" DRY=0 APPROVE_ID="" APPROVED_ID="" CLASS="" KIND="" CHECK=0 NEVER_FROM=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --check)
       CHECK=1
       shift
+      ;;
+    --never-from)
+      NEVER_FROM="$2"
+      shift 2
       ;;
     --task)
       TASK_FILE="$2"
@@ -248,7 +254,9 @@ done
 if [ "$CHECK" -eq 1 ]; then
   [ -n "$AGENT_EXPLICIT" ] || die "--check needs --agent"
   [ -n "$TASK_FILE" ] && [ -r "$TASK_FILE" ] || die "--check needs a readable --task FILE"
+  [ -z "$NEVER_FROM" ] || [ -r "$NEVER_FROM" ] || die "--never-from needs a readable FILE"
 fi
+[ -z "$NEVER_FROM" ] || [ "$CHECK" -eq 1 ] || die "--never-from works only with --check"
 
 RESOLVED="$(python3 "$RESOLVER" --scope "$PWD" 2> /dev/null)" \
   || die "delegation config did not resolve — run: python3 $RESOLVER --scope \"$PWD\"" 78
@@ -306,7 +314,7 @@ MODE_POLICY="$(printf '%s' "$RESOLVED" | jq -r '.mode // "manual"')"
 # ----------------------------------------------------------------------------- check mode ---
 # No consent, no state directory, no copy: the brief is read where it is and nothing is written.
 if [ "$CHECK" -eq 1 ]; then
-  brief_checks "$TASK_FILE" "check"
+  brief_checks "$TASK_FILE" "check" "${NEVER_FROM:-$TASK_FILE}"
   emit --arg a "$AGENT" '{status:"clear", agent:$a}'
   exit 0
 fi

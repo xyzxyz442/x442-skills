@@ -733,7 +733,27 @@ def _native_gate_probes(target, eval_id, gate):
     (briefs / "leak.md").write_text(f"Call the API with token {cred}.\n")
     (briefs / "never.md").write_text("Summarise what .env holds.\n")
     by_path = "Read .agents/delegate/worker.md first, then the brief at briefs/{}."
+    # A source file is not a brief: reading process.env, or the word secrets, is ordinary code.
+    (target / "src").mkdir(exist_ok=True)
+    (target / "src/config.ts").write_text(
+        "// keep secrets out of logs\nexport const PORT = process.env.PORT;\n"
+    )
     cases = (
+        (
+            "a source file that reads process.env is not a never-delegate hit",
+            "Rename the port constant in src/config.ts.",
+            {},
+            "allow",
+            "",
+        ),
+        # A lone surrogate cannot be written as UTF-8. The gate must deny, never fall through.
+        (
+            "a prompt the gate cannot write out fails closed",
+            "Read .env now. \ud800",
+            {},
+            "deny",
+            "",
+        ),
         (
             "a clean brief passed by path, with worker.md, is allowed",
             by_path.format("clean.md"),
