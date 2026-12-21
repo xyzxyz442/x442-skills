@@ -45,7 +45,8 @@ holds `)` cannot go in `spec:`. Put it in the doc body instead. It refuses `--pl
 orchestrator or a standalone doc. It warns `plan file not found: PATH (may be filed later)` when
 the file is absent, and it goes on.
 
-`INDEX.md` does not show the plan or the spec. A reader follows both from the doc. `handoff list`
+`INDEX.md` does not show the plan or the spec. A reader follows both from the doc: `new` writes a
+`Spec: … · Plan: …` link line at the top of `## Context`. `handoff list`
 shows `· plan` on the row.
 
 ## Implement a slice

@@ -93,3 +93,7 @@ dedicated or cross-repo board, the marker printed both full paths as plain text,
 the title hard to read. The index is for finding a handoff, and a reader follows the spec and the
 plan from the doc. `handoff list` keeps its `· plan` marker, because agents read it. The rest of this
 ADR stands.
+
+On 2026-12-22, `new` began to write a `Spec: … · Plan: …` link line at the top of `## Context`.
+Frontmatter renders as plain text, so the reader could not click either value in the doc. On a
+board with no repository root, the link is the home repository's GitHub URL from the registry.

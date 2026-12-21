@@ -294,7 +294,12 @@ goes through the same scan. Both flags also refuse `|`, `<`, `>`, `)`, a carriag
 a line break. Each one breaks a markdown table row or link. A spec URL that holds `)` cannot go
 in `spec:`. Put it in the doc body instead. A `|` in a `--title` is dropped from the `INDEX.md`
 cell only. `INDEX.md` shows neither the spec nor the plan: the index is for finding a handoff, and
-a reader follows both from the doc. `list` marks the row with `· plan`, and
+a reader follows both from the doc. Frontmatter renders as plain text, so `new` also writes one
+line at the top of `## Context`, such as `Spec: [PATH](TARGET) · Plan: [PATH](TARGET)`. A URL links
+to itself, and a spec that names a board doc links to that doc. A path links relatively on a board
+inside the repository. On a board with no repository root, it links
+`https://github.com/OWNER/REPO/blob/HEAD/PATH`, from the origin the registry records for the
+doc's `home`. Any other case shows the path as code. The line is written once and never rewritten. `list` marks the row with `· plan`, and
 `export` names the plan in the brief and tells the executor to stop if the file is missing. `plan:`
 is **optional and not a schema change** (ADR 0041): an older CLI keeps the field, and `migrate`
 never adds it.

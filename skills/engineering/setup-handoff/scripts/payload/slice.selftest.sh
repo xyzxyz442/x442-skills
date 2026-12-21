@@ -142,6 +142,50 @@ chk "a single quote in the plan path stays shell-safe in the brief" "yes" "$(
   grep -q "^\[ -f 'docs/plans/it'\\\\''s.md' \]" "$PLB/briefs/pl-k-handoff.brief.md" && echo yes || echo no
 )"
 
+printf '\nnew writes a clickable spec and plan link into the doc body\n'
+# A reader opens the doc and follows the spec and the plan from its content (INDEX.md shows
+# neither). Frontmatter renders as plain text, so `new` writes one link line at the top of
+# ## Context. A board inside a repository links a relative path; a board with no repository root
+# links the home repository's GitHub URL; anything else shows the value as code.
+BL="$(mkboard)"
+BLB="$BL/.agents/handoff"
+mkdir -p "$BL/docs/plans" "$BL/docs/specs"
+printf '# plan\n' > "$BL/docs/plans/bl.md"
+printf '# spec\n' > "$BL/docs/specs/bl.md"
+bl_context() { # doc -> the ## Context section, heading to the next heading
+  sed -n '/^## Context/,/^## [^C]/p' "$1"
+}
+hb "$BL" new bl-a --title "Both" --plan docs/plans/bl.md --spec docs/specs/bl.md > /dev/null
+chk_contains "a repo board links the spec and the plan in ## Context" "$(bl_context "$BLB/bl-a-handoff.md")" \
+  "Spec: [docs/specs/bl.md]($UP/$UP/docs/specs/bl.md) · Plan: [docs/plans/bl.md]($UP/$UP/docs/plans/bl.md)"
+chk "the plan link reaches the file from the doc folder" "yes" "$([ -f "$BLB/$UP/$UP/docs/plans/bl.md" ] && echo yes || echo no)"
+chk "the line is written once" "1" "$(grep -c '^Spec: ' "$BLB/bl-a-handoff.md")"
+chk "the frontmatter keeps the plan value" "docs/plans/bl.md" "$(meta "$BLB/bl-a-handoff.md" plan)"
+hb "$BL" new bl-u --title "Url" --spec "https://example.com/spec" > /dev/null
+chk_contains "a URL spec links to itself" "$(bl_context "$BLB/bl-u-handoff.md")" "Spec: [https://example.com/spec](https://example.com/spec)"
+hb "$BL" new bl-d --title "ById" --spec bl-a > /dev/null
+chk_contains "a board-id spec links to that doc" "$(bl_context "$BLB/bl-d-handoff.md")" "Spec: [bl-a](bl-a-handoff.md)"
+printf '# p\n' > "$BL/docs/plans/bl plan.md"
+hb "$BL" new bl-s --title "Spaced" --plan "docs/plans/bl plan.md" > /dev/null
+chk_contains "a spaced path keeps its link in angle brackets" "$(bl_context "$BLB/bl-s-handoff.md")" "Plan: [docs/plans/bl plan.md](<$UP/$UP/docs/plans/bl plan.md>)"
+hb "$BL" new bl-n --title "Neither" > /dev/null
+chk "a doc with neither field gets no link line" "0" "$(grep -c -E '^(Spec|Plan): ' "$BLB/bl-n-handoff.md")"
+hb "$BL" new bl-r --standalone --title "Ref" --spec docs/specs/bl.md > /dev/null
+chk_contains "a standalone doc links its spec too" "$(bl_context "$BLB/bl-r-handoff.md")" "Spec: [docs/specs/bl.md]($UP/$UP/docs/specs/bl.md)"
+# A cross-repo board has no single repository root: the link is the home repository's GitHub URL,
+# built from the origin the registry recorded. HEAD resolves to the default branch on GitHub.
+BX="$(mkboard)"
+BXB="$BX/.agents/handoff"
+printf '{\n  "topology": "cross-repo",\n  "ttlHours": 4,\n  "_generated": {"repos": [\n    {"alias": "acme-api", "audience": "acme-api", "origin": "github.com/acme/acme-api"},\n    {"alias": "acme-lib", "audience": "acme-lib", "origin": "gitlab.com/acme/acme-lib"}\n  ]}\n}\n' > "$BXB/handoff.json"
+hb "$BX" new bx-a --title "Hosted" --audience acme-api --plan docs/plans/bx.md --spec "docs/specs/b x.md" > /dev/null 2>&1
+chk_contains "a cross-repo board links the plan on GitHub" "$(bl_context "$BXB/bx-a-handoff.md")" \
+  "Plan: [docs/plans/bx.md](https://github.com/acme/acme-api/blob/HEAD/docs/plans/bx.md)"
+chk_contains "and encodes a space in the URL" "$(bl_context "$BXB/bx-a-handoff.md")" \
+  "Spec: [docs/specs/b x.md](https://github.com/acme/acme-api/blob/HEAD/docs/specs/b%20x.md)"
+hb "$BX" new bx-b --title "Elsewhere" --audience acme-lib --plan docs/plans/bx.md > /dev/null 2>&1
+chk_contains "a home off GitHub shows the path as code" "$(bl_context "$BXB/bx-b-handoff.md")" 'Plan: `docs/plans/bx.md`'
+chk "and writes no link for it" "0" "$(grep -c '^Plan: \[' "$BXB/bx-b-handoff.md")"
+
 printf '\nINDEX.md leaves the spec and plan to the doc\n'
 # The index is for finding a handoff. A reader follows the spec and the plan from the doc itself, so
 # the title cell holds the title link only, whatever the value is and whatever the board kind is.
