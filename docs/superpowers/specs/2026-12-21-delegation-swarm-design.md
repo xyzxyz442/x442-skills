@@ -63,7 +63,7 @@ The work fails, even if it runs, when any of these is true:
   ([sub-agents](https://code.claude.com/docs/en/sub-agents),
   `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`). The orchestrator is layer 0, the worker is layer 1, and
   the SDD subagents are layer 2. The same page says that background subagents get a smaller
-  built-in tool set. Whether a background worker keeps the `Agent` tool is not proven (see Risks).
+  built-in tool set. A spike on 2026-12-21 showed that a background worker keeps the `Agent` tool (see Risks).
 - **The delegate cascade only narrows** (`register-delegate-agents`). A repo layer cannot define an
   agent, and that holds for a native agent too.
 - **The shipped tooling rules hold**: no `rm -r`, Python under `-I`, the standalone rule, and a
@@ -250,11 +250,11 @@ them.
 
 ## Risks
 
-- **A background native worker may lose the `Agent` tool.** Then it cannot run SDD. The first slice
-  starts with a spike that proves it. In the spike, a background subagent in a worktree starts one
-  nested subagent. That nested subagent writes a file in the same worktree. If the spike fails, a
-  native worker runs `superpowers:executing-plans` (one context, no nested subagents), and the
-  report says so.
+- **A background native worker may lose the `Agent` tool.** Then it cannot run SDD. The spike ran
+  on 2026-12-21 and passed. A background `sonnet-high` subagent with `isolation: "worktree"` had the
+  `Agent` tool. Its nested subagent ran in the same worktree path and wrote `spike.txt`. If a later
+  Claude Code version breaks this, a native worker runs `superpowers:executing-plans` instead, and
+  the report says so.
 - **A cli worker may have no subagents or no superpowers.** The worker rules then say to use
   `executing-plans`. The approval message names the flow for each worker.
 - **Long runs.** `delegate-run` has wall-clock and turn caps. An SDD run of a whole handoff can pass
