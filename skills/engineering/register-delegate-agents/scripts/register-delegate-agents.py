@@ -157,9 +157,11 @@ def cmd_list(args) -> int:
         kind = "committable" if lay["committable"] else "local-only"
         print(f"  {kind:<12} {lay['file']}")
     print("\neffective agents:")
-    for a in data.get("agents", []):
-        kind = a["adapter"] or f"native:{a['agent_file']}"
-        print(f"  {a['name']:<14} {kind:<8} {a['party']:<12} {a['model'] or '-'}")
+    agents = data.get("agents", [])
+    kinds = [a["adapter"] or f"native:{a['agent_file']}" for a in agents]
+    kw = max([8] + [len(k) for k in kinds])
+    for a, kind in zip(agents, kinds):
+        print(f"  {a['name']:<14} {kind:<{kw}} {a['party']:<12} {a['model'] or '-'}")
         print(
             f"  {'':<14} tools={a['allow_tools']}  rounds={a['max_question_rounds']}  "
             f"declared in {a['layer']}"
@@ -401,6 +403,43 @@ def _selftest() -> int:
             assert "--agent-file" in str(e), e
         else:
             raise AssertionError("native add must validate --agent-file")
+
+        # ---- list on a roster with one native and one cli agent -----------------------------------
+        # cmd_list once formatted a native agent's missing adapter and crashed. DELEGATE_HOME keeps
+        # the resolver off the real home layer, so only this roster is read.
+        import contextlib
+        import io
+
+        mixed = os.path.join(tmp, "mixed")
+        os.makedirs(mixed)
+        save(
+            manifest_path(mixed),
+            {
+                "version": 1,
+                "primary": "claude",
+                "agents": {
+                    "nat": {"backend": "native", "agentFile": "sonnet-high"},
+                    "cli": {"adapter": "claude", "model": "m"},
+                },
+            },
+        )
+        old_home = os.environ.get("DELEGATE_HOME")
+        os.environ["DELEGATE_HOME"] = mixed
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                rc = cmd_list(argparse.Namespace(scope=mixed))
+        finally:
+            if old_home is None:
+                del os.environ["DELEGATE_HOME"]
+            else:
+                os.environ["DELEGATE_HOME"] = old_home
+        assert rc == 0, out.getvalue()
+        rows = [ln for ln in out.getvalue().splitlines() if "same-party" in ln]
+        assert any(
+            "nat" in ln and "native:sonnet-high" in ln for ln in rows
+        ), out.getvalue()
+        assert any("cli" in ln and " claude " in ln for ln in rows), out.getvalue()
 
         # ---- THE rule: a layer inside a git work tree may not define agents ---------------------
         repo = os.path.join(tmp, "repo")

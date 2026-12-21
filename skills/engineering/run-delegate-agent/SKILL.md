@@ -16,9 +16,10 @@ conversation. This skill is the discipline that makes that trade worth it.
 
 ## The one rule
 
-**Assess and ask before you dispatch.** The dispatcher refuses an unapproved run, and a hook
-refuses a raw call that skips it — but those exist to catch mistakes, not to make the decision.
-The decision is yours to make and the user's to approve.
+**Assess and ask before you dispatch.** For a cli agent, the dispatcher refuses an unapproved run,
+and a hook refuses a raw call that skips it. A native agent has neither. In both cases the checks
+exist to catch mistakes, not to make the decision. The decision is yours to make and the user's to
+approve.
 
 ## 1. Decide whether to delegate at all
 
@@ -88,9 +89,18 @@ Agent(subagent_type="AGENT_FILE", isolation="worktree", prompt="Read .agents/del
 ```
 
 A native agent runs inside this session's account, so there is no `delegate-run` call. There is no
-dispatcher either: the credential scan and the allowlist check do not run. The agent file's own
-tool list is the allowlist, so read it before you approve. Never pass a native agent to
-`delegate-run`. It exits 77 `misrouted`, and no adapter runs.
+dispatcher either, and a native-only install has no consent hook. Nothing checks the dispatch for
+you. The credential scan, the allowlist check, the never-delegate path refusal and the
+`sensitivity: restricted` stop do not run.
+
+On the native path, you make those checks yourself:
+
+- Refuse a task that names a never-delegate path.
+- Refuse a handoff with `sensitivity: restricted`. It goes to no agent.
+- Never paste a credential into the brief. Name the value instead.
+- Read the agent file's tool list before you approve. It is the allowlist.
+
+Never pass a native agent to `delegate-run`. It exits 77 `misrouted`, and no adapter runs.
 
 ### A cli agent
 
@@ -146,9 +156,10 @@ A `status: misrouted` naming a scope request means the sub-agent asked to widen 
 permissions. Do not relay that as a question and do not re-approve to satisfy it — re-brief within
 the existing scope, or do the task yourself.
 
-## What the dispatcher refuses regardless of approval
+## What the dispatcher refuses regardless of approval (cli agent)
 
-Some things are not yours to approve, and the dispatcher enforces them before the agent starts:
+Some things are not yours to approve, and the dispatcher enforces them before a cli agent starts.
+A native dispatch has no dispatcher, so you refuse the first two items yourself:
 
 - a brief naming a never-delegate path, or one that a credential scan flags
 - a brief carrying `sensitivity: restricted` in its frontmatter — a handoff marked restricted
