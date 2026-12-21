@@ -83,9 +83,9 @@ The design these skills share — and what they wire into the repos they touch:
     │   ├── delegate-handoff/       # SKILL.md only  (beta)
     │   ├── repair-handoff/         # SKILL.md only  (beta; reuses setup-handoff scripts)
     │   ├── register-cross-repo-handoff/  # SKILL.md + scripts/ + assets/  (beta)
-    │   ├── register-delegate-agents/  # SKILL.md + scripts/  (experimental)
-    │   ├── setup-delegate-agent/   # SKILL.md + scripts/ + assets/ + references/  (experimental)
-    │   └── run-delegate-agent/     # SKILL.md only  (experimental)
+    │   ├── register-delegate-agents/  # SKILL.md + scripts/  (beta)
+    │   ├── setup-delegate-agent/   # SKILL.md + scripts/ + assets/ + references/  (beta)
+    │   └── run-delegate-agent/     # SKILL.md only  (beta)
     ├── sdlc/                       # category README + phase skills
     │   ├── debug/                  # SKILL.md + scripts/  (beta)
     │   ├── review-handoff/         # SKILL.md + references/  (beta)
@@ -211,11 +211,11 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 
 ### Delegate suite — hand mechanical work to a cheaper agent (`engineering/`)
 
-| Skill                                                                              | Status         | What it does                                                                                                                                                 |
-| ---------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`register-delegate-agents`](skills/engineering/register-delegate-agents/SKILL.md) | `experimental` | Manages the `.agents/delegate.json` cascade — declare agents in an uncommittable layer, narrow per repo, set the primary assistant.                          |
-| [`setup-delegate-agent`](skills/engineering/setup-delegate-agent/SKILL.md)         | `experimental` | Installs the dispatcher, per-vendor adapters, consent gate and credential scanning, and renders an `AGENTS.md` routing block from the agents a repo permits. |
-| [`run-delegate-agent`](skills/engineering/run-delegate-agent/SKILL.md)             | `experimental` | The assess → ask → brief → dispatch → verify → report discipline; the user approves before anything is dispatched.                                           |
+| Skill                                                                              | Status | What it does                                                                                                                                                 |
+| ---------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`register-delegate-agents`](skills/engineering/register-delegate-agents/SKILL.md) | `beta` | Manages the `.agents/delegate.json` cascade — declare agents in an uncommittable layer, narrow per repo, set the primary assistant.                          |
+| [`setup-delegate-agent`](skills/engineering/setup-delegate-agent/SKILL.md)         | `beta` | Installs the dispatcher, per-vendor adapters, consent gate and credential scanning, and renders an `AGENTS.md` routing block from the agents a repo permits. |
+| [`run-delegate-agent`](skills/engineering/run-delegate-agent/SKILL.md)             | `beta` | The assess → ask → brief → dispatch → verify → report discipline; the user approves before anything is dispatched.                                           |
 
 ### SDLC — phase skills
 

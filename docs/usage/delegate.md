@@ -21,7 +21,7 @@ Two diagrams give the shape of it:
 
 The suite is three skills, met in order: declare the agents, wire a repo, then run dispatches. It
 lives in `skills/engineering/`, so the link scripts install it by default. All three are
-`experimental`.
+`beta`.
 
 ---
 
