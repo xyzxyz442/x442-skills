@@ -274,15 +274,30 @@
     "skills/engineering/register-cross-repo-handoff/SKILL.md": {
       "W1": 40
     },
+    "skills/engineering/register-delegate-agents/SKILL.md": {
+      "W1": 10
+    },
     "skills/engineering/repair-graph-hooks/SKILL.md": {
       "W1": 26
     },
     "skills/engineering/repair-handoff/SKILL.md": {
       "W1": 36
     },
+    "skills/engineering/run-delegate-agent/SKILL.md": {
+      "W1": 12
+    },
     "skills/engineering/run-handoff/SKILL.md": {
       "F4": 1,
       "W1": 84
+    },
+    "skills/engineering/setup-delegate-agent/SKILL.md": {
+      "W1": 13
+    },
+    "skills/engineering/setup-delegate-agent/references/backend-shims.md": {
+      "W1": 3
+    },
+    "skills/engineering/setup-delegate-agent/scripts/payload/adapters/README.md": {
+      "W1": 3
     },
     "skills/engineering/setup-graph-hooks/SKILL.md": {
       "W1": 41,
@@ -325,21 +340,6 @@
     },
     "skills/personal/README.md": {
       "W1": 1
-    },
-    "skills/personal/register-delegate-agents/SKILL.md": {
-      "W1": 10
-    },
-    "skills/personal/run-delegate-agent/SKILL.md": {
-      "W1": 12
-    },
-    "skills/personal/setup-delegate-agent/SKILL.md": {
-      "W1": 13
-    },
-    "skills/personal/setup-delegate-agent/references/backend-shims.md": {
-      "W1": 3
-    },
-    "skills/personal/setup-delegate-agent/scripts/payload/adapters/README.md": {
-      "W1": 3
     },
     "skills/productivity/README.md": {
       "W1": 1

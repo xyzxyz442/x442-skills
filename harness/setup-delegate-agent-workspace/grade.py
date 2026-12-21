@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE.parent / "lib"))
 import grade_common as gc  # noqa: E402
 
 REPO = gc.repo_root(HERE)
-SKILL = REPO / "skills/personal/setup-delegate-agent"
+SKILL = REPO / "skills/engineering/setup-delegate-agent"
 SETUP = SKILL / "scripts/setup-delegate-agent.sh"
 VERIFY = SKILL / "scripts/verify-delegate-agent.sh"
 RESOLVER = SKILL / "scripts/manifest/resolve.py"

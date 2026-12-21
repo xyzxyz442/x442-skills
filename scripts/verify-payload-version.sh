@@ -46,7 +46,7 @@ skills/engineering/setup-graph-hooks|scripts/graph-hooks scripts/setup-embedding
 skills/engineering/setup-handoff|scripts/payload assets
 skills/engineering/setup-project-tooling|assets
 skills/engineering/setup-secret-guard|scripts/payload assets
-skills/personal/setup-delegate-agent|scripts/payload assets
+skills/engineering/setup-delegate-agent|scripts/payload assets
 "
 
 # Files that live under a payload path but are NOT copied into a target, so editing them cannot

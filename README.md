@@ -22,10 +22,10 @@ for sharing later.
 > [`release-announcement`](skills/productivity/release-announcement/SKILL.md) _(beta)_,
 > `skills/sdlc/` holds three phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
 > [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_ and
-> [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_, and the non-promoted `skills/personal/` holds the **delegate suite**
-> ([`register-delegate-agents`](skills/personal/register-delegate-agents/SKILL.md),
-> [`setup-delegate-agent`](skills/personal/setup-delegate-agent/SKILL.md),
-> [`run-delegate-agent`](skills/personal/run-delegate-agent/SKILL.md)).
+> [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_, and `skills/engineering/` also holds the **delegate suite**
+> ([`register-delegate-agents`](skills/engineering/register-delegate-agents/SKILL.md),
+> [`setup-delegate-agent`](skills/engineering/setup-delegate-agent/SKILL.md),
+> [`run-delegate-agent`](skills/engineering/run-delegate-agent/SKILL.md)).
 > See the [skills catalog](skills/README.md) for the full detail.
 
 ## Philosophy
@@ -82,17 +82,17 @@ The design these skills share — and what they wire into the repos they touch:
     │   ├── run-handoff/            # SKILL.md only  (beta)
     │   ├── delegate-handoff/       # SKILL.md only  (beta)
     │   ├── repair-handoff/         # SKILL.md only  (beta; reuses setup-handoff scripts)
-    │   └── register-cross-repo-handoff/  # SKILL.md + scripts/ + assets/  (beta)
+    │   ├── register-cross-repo-handoff/  # SKILL.md + scripts/ + assets/  (beta)
+    │   ├── register-delegate-agents/  # SKILL.md + scripts/  (experimental)
+    │   ├── setup-delegate-agent/   # SKILL.md + scripts/ + assets/ + references/  (experimental)
+    │   └── run-delegate-agent/     # SKILL.md only  (experimental)
     ├── sdlc/                       # category README + phase skills
     │   ├── debug/                  # SKILL.md + scripts/  (beta)
     │   ├── review-handoff/         # SKILL.md + references/  (beta)
     │   └── retro/                  # SKILL.md + scripts/  (beta)
     ├── productivity/               # category README + skills
     │   └── release-announcement/   # SKILL.md only  (beta)
-    └── personal/                   # category README + skills  (not promoted — --personal)
-        ├── register-delegate-agents/  # SKILL.md + scripts/  (experimental)
-        ├── setup-delegate-agent/   # SKILL.md + scripts/ + assets/ + references/  (experimental)
-        └── run-delegate-agent/     # SKILL.md only  (experimental)
+    └── personal/                   # category README  (not promoted — --personal)
 ```
 
 Skills are grouped by category under `skills/`; the [skills catalog](skills/README.md)
@@ -174,9 +174,9 @@ scripts for Antigravity / Gemini / Copilot land in a later iteration.
 
 ## Skills overview
 
-Twenty-one skills: fourteen under [`engineering`](skills/engineering/), three under
-[`sdlc`](skills/sdlc/), one under [`productivity`](skills/productivity/), and three under
-[`personal`](skills/personal/) (not
+Twenty-one skills: seventeen under [`engineering`](skills/engineering/), three under
+[`sdlc`](skills/sdlc/), and one under [`productivity`](skills/productivity/). The
+[`personal`](skills/personal/) category holds none now (not
 promoted — install with `--personal`). The [skills catalog](skills/README.md) has the full detail
 (status, prerequisites, verification harness, conventions).
 
@@ -209,13 +209,13 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 | [`repair-handoff`](skills/engineering/repair-handoff/SKILL.md)                           | `beta` | Smoke-tests the `handoff` CLI, then repairs the board state a re-install cannot touch — index drift, orphaned leases, doc frontmatter, section resolution, orphaned delegations.                                                                                                                                                                                                                                                                                                                                                                                                               |
 | [`register-cross-repo-handoff`](skills/engineering/register-cross-repo-handoff/SKILL.md) | `beta` | Stands up a multi-group fleet from a `.agents/handoff.json` cascade: a dedicated board owned by no repo, each member wired to its own sub-indexed section. The user layer of the cascade is opt-in.                                                                                                                                                                                                                                                                                                                                                                                            |
 
-### Delegate suite — hand mechanical work to a cheaper agent (`personal/`)
+### Delegate suite — hand mechanical work to a cheaper agent (`engineering/`)
 
-| Skill                                                                           | Status         | What it does                                                                                                                                                 |
-| ------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`register-delegate-agents`](skills/personal/register-delegate-agents/SKILL.md) | `experimental` | Manages the `.agents/delegate.json` cascade — declare agents in an uncommittable layer, narrow per repo, set the primary assistant.                          |
-| [`setup-delegate-agent`](skills/personal/setup-delegate-agent/SKILL.md)         | `experimental` | Installs the dispatcher, per-vendor adapters, consent gate and credential scanning, and renders an `AGENTS.md` routing block from the agents a repo permits. |
-| [`run-delegate-agent`](skills/personal/run-delegate-agent/SKILL.md)             | `experimental` | The assess → ask → brief → dispatch → verify → report discipline; the user approves before anything is dispatched.                                           |
+| Skill                                                                              | Status         | What it does                                                                                                                                                 |
+| ---------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`register-delegate-agents`](skills/engineering/register-delegate-agents/SKILL.md) | `experimental` | Manages the `.agents/delegate.json` cascade — declare agents in an uncommittable layer, narrow per repo, set the primary assistant.                          |
+| [`setup-delegate-agent`](skills/engineering/setup-delegate-agent/SKILL.md)         | `experimental` | Installs the dispatcher, per-vendor adapters, consent gate and credential scanning, and renders an `AGENTS.md` routing block from the agents a repo permits. |
+| [`run-delegate-agent`](skills/engineering/run-delegate-agent/SKILL.md)             | `experimental` | The assess → ask → brief → dispatch → verify → report discipline; the user approves before anything is dispatched.                                           |
 
 ### SDLC — phase skills
 

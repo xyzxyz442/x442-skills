@@ -20,8 +20,8 @@ Two diagrams give the shape of it:
   classes an agent can sit in.
 
 The suite is three skills, met in order: declare the agents, wire a repo, then run dispatches. It
-is a **personal** suite — it depends on what one machine can reach — so the link scripts skip it
-unless you pass `--personal`. All three are `experimental`.
+lives in `skills/engineering/`, so the link scripts install it by default. All three are
+`experimental`.
 
 ---
 
@@ -64,7 +64,7 @@ To adopt a CLI you already run under its own config dir, point at the directory 
 is restated and nothing can drift. Never pass a token on the command line; it lands in your shell
 history.
 
-Declaration is [`register-delegate-agents`](../../skills/personal/register-delegate-agents/SKILL.md).
+Declaration is [`register-delegate-agents`](../../skills/engineering/register-delegate-agents/SKILL.md).
 
 ### Where an agent may be defined
 
@@ -115,7 +115,7 @@ Before applying, **the setup skill names every third-party agent and waits.** Th
 ceremony. A third-party agent means source code reaches someone who cannot already see it, which
 inverts what the routing block says about sensitive work.
 
-Wiring is [`setup-delegate-agent`](../../skills/personal/setup-delegate-agent/SKILL.md). Re-running
+Wiring is [`setup-delegate-agent`](../../skills/engineering/setup-delegate-agent/SKILL.md). Re-running
 it after the roster changes rewrites the managed block in place and leaves `git status` clean when
 nothing changed.
 
@@ -140,7 +140,7 @@ resolves to `third-party`: guessing downward is the only mistake here with real 
 
 A codemod across forty files, docstrings for a module, a pile of CI logs to triage. This is the
 loop in [the dispatch lifecycle](diagrams/delegate-dispatch.html), and
-[`run-delegate-agent`](../../skills/personal/run-delegate-agent/SKILL.md) is its discipline.
+[`run-delegate-agent`](../../skills/engineering/run-delegate-agent/SKILL.md) is its discipline.
 
 ### Assess, then ask — with the reasoning
 
@@ -349,11 +349,11 @@ into a deliberate act. The real boundary is the tool allowlist and the worktree.
 
 ## The pieces, and which skill owns each
 
-| Piece                                        | Skill                                                                                 |
-| -------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Declare agents, narrow per repo, set primary | [`register-delegate-agents`](../../skills/personal/register-delegate-agents/SKILL.md) |
-| Install dispatcher, adapters, gate, routing  | [`setup-delegate-agent`](../../skills/personal/setup-delegate-agent/SKILL.md)         |
-| Assess, ask, brief, dispatch, verify, report | [`run-delegate-agent`](../../skills/personal/run-delegate-agent/SKILL.md)             |
+| Piece                                        | Skill                                                                                    |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Declare agents, narrow per repo, set primary | [`register-delegate-agents`](../../skills/engineering/register-delegate-agents/SKILL.md) |
+| Install dispatcher, adapters, gate, routing  | [`setup-delegate-agent`](../../skills/engineering/setup-delegate-agent/SKILL.md)         |
+| Assess, ask, brief, dispatch, verify, report | [`run-delegate-agent`](../../skills/engineering/run-delegate-agent/SKILL.md)             |
 
 ## When it misbehaves
 
@@ -383,4 +383,4 @@ Three states that look like bugs and are not:
 - **A 400 from a translating gateway.** Claude Code speaks a richer protocol than most
   non-Anthropic backends accept, and each mismatch has a known environment-variable shim. Turn one
   on when you have the error that justifies it, not before — see
-  [backend shims](../../skills/personal/setup-delegate-agent/references/backend-shims.md).
+  [backend shims](../../skills/engineering/setup-delegate-agent/references/backend-shims.md).
