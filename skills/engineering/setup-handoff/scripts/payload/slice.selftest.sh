@@ -722,6 +722,17 @@ tt_ind tt-i19 '[: x' 'x'
 tt_ind tt-i20 '-foo' '-foo'
 tt_ind tt-i21 '?foo' '?foo'
 tt_ind tt-i22 'keep [ { & * ! x' 'keep [ { & * ! x'
+
+# A YAML reader ends a plain value at a space followed by `#`: "Fix bug #12" reads as "Fix bug". The
+# space goes, so the whole title survives. A `#` with no space before it is already safe.
+tt_hash() { # id title expected
+  hb "$TT" new "$1" --title "$2" > /dev/null 2>&1
+  chk "a title '$2' loses the space before #, as '$3'" "$3" "$(meta "$TTB/$1-handoff.md" title)"
+}
+tt_hash tt-h01 'Fix bug #12' 'Fix bug#12'
+tt_hash tt-h02 'a   #b and #c' 'a#b and#c'
+tt_hash tt-h03 "$(printf 'tab\t#x')" 'tab#x'
+tt_hash tt-h04 'C# and F#' 'C# and F#'
 hb "$TT" new tt-i23 --title '-' > /dev/null 2>&1
 chk "a title that is only a dash falls back to the id" "tt-i23-handoff" "$(meta "$TTB/tt-i23-handoff.md" title)"
 hb "$TT" new tt-i24 --title '[ ] { }' > /dev/null 2>&1
