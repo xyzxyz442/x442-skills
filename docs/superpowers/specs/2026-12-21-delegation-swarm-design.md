@@ -124,9 +124,14 @@ absent, so every existing roster keeps its meaning.
   no `adapter`, `command` or `configDir`. Its party is `same-party`, because the primary assistant
   runs it.
 - `resolve.py` validates the two shapes and keeps every narrowing rule for both.
-- `setup-delegate-agent` installs the dispatcher and the adapters only for a roster with a `cli`
-  agent. With native agents only, it installs the worker rules file and the AGENTS.md block. It
-  also checks that each named agent file exists in the user or repo `.claude/agents/`.
+- `setup-delegate-agent` installs the adapters, the wrapper and the broker only for a roster with a
+  `cli` agent. Every roster gets the worker rules file, the AGENTS.md block, the consent gate,
+  `delegate-run` and the resolver. It also checks that each named agent file exists in the user or
+  repo `.claude/agents/`.
+- On Claude Code the consent gate watches the `Agent` tool. A call to a native agent from the
+  roster gets the cli brief checks through `delegate-run --check`. These are the never-delegate
+  paths, the `sensitivity: restricted` stop and the credential scan. They were added after the
+  slice 1 review, so a native dispatch does not skip them.
 - The AGENTS.md block lists both backends. For a `native` agent, a dispatch is an `Agent` call. For
   a `cli` agent, it is `delegate-run`.
 - `run-delegate-agent` keeps its six steps (assess, ask, brief, dispatch, verify, report) for both

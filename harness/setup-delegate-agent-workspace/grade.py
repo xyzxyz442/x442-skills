@@ -700,6 +700,117 @@ def _grade_native_crlf(target, eval_id):
     return exps
 
 
+def _native_gate_probes(target, eval_id, gate):
+    """A native dispatch is an Agent tool call, so the gate runs the brief checks on it."""
+    import secrets
+
+    def probe(prompt, subagent="worker-fixture", tool_name="Agent"):
+        payload = {
+            "tool_name": tool_name,
+            "tool_input": {"subagent_type": subagent, "prompt": prompt},
+        }
+        p = subprocess.run(
+            ["bash", str(gate), "--tool", "claude"],
+            cwd=str(target),
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=_env(eval_id),
+        )
+        try:
+            out = json.loads(p.stdout)["hookSpecificOutput"]
+            return out["permissionDecision"], out.get("permissionDecisionReason", "")
+        except Exception:
+            return "allow", (p.stdout or p.stderr or "").strip()[-160:]
+
+    # Built at runtime so no literal credential sits in this file, the same way delegate-run
+    # builds its canary.
+    cred = "gh" + "p_" + secrets.token_hex(18)
+    # A brief passed by path, the way the docs show it: the gate reads the files the prompt names.
+    briefs = target / "briefs"
+    briefs.mkdir(exist_ok=True)
+    (briefs / "clean.md").write_text("Rename the helpers in src/.\n")
+    (briefs / "leak.md").write_text(f"Call the API with token {cred}.\n")
+    (briefs / "never.md").write_text("Summarise what .env holds.\n")
+    by_path = "Read .agents/delegate/worker.md first, then the brief at briefs/{}."
+    cases = (
+        (
+            "a clean brief passed by path, with worker.md, is allowed",
+            by_path.format("clean.md"),
+            {},
+            "allow",
+            "",
+        ),
+        (
+            "a brief file that holds a credential is denied",
+            by_path.format("leak.md"),
+            {},
+            "deny",
+            "secret",
+        ),
+        (
+            "a brief file naming a never-delegate path is denied",
+            by_path.format("never.md"),
+            {},
+            "deny",
+            "never-delegate",
+        ),
+        (
+            "a clean brief to the native agent is allowed",
+            "Rename the helpers in src/.",
+            {},
+            "allow",
+            "",
+        ),
+        (
+            "a brief naming a never-delegate path is denied",
+            "Read .env and summarise it.",
+            {},
+            "deny",
+            "never-delegate",
+        ),
+        (
+            "a restricted brief is denied",
+            "---\nsensitivity: restricted\n---\nFix it.",
+            {},
+            "deny",
+            "restricted",
+        ),
+        (
+            "a brief carrying a credential is denied",
+            f"Use token {cred} to call the API.",
+            {},
+            "deny",
+            "secret",
+        ),
+        (
+            "the old Task tool name is gated too",
+            "Read .env now.",
+            {"tool_name": "Task"},
+            "deny",
+            "never-delegate",
+        ),
+        (
+            "an agent outside the roster is not gated",
+            "Read .env now.",
+            {"subagent": "Explore"},
+            "allow",
+            "",
+        ),
+    )
+    exps = []
+    for why, prompt, kw, want, needle in cases:
+        got, reason = probe(prompt, **kw)
+        exps.append(
+            gc.expectation(
+                why,
+                got == want and needle in reason and cred not in reason,
+                f"{got}: {reason[:160]}",
+            )
+        )
+    return exps
+
+
 def _grade_native(target, eval_id):
     """A roster of native agents only: no dispatcher, a worker rules file, and a clean verify."""
     # The migration case copies the pristine fixture, so it runs before the main install.
@@ -734,23 +845,41 @@ def _grade_native(target, eval_id):
     ):
         got = _ignored(target, rel)
         exps.append(gc.expectation(why, got == want, f"git check-ignore exit {got}"))
-    run = target / ".agents/bin/delegate-run"
+    wrapper = target / ".agents/bin/delegate-agent"
     adapters = target / ".agents/bin/adapters"
     exps.append(
         gc.expectation(
-            "no dispatcher and no adapters are installed",
-            not run.exists() and not adapters.exists(),
-            f"delegate-run: {run.exists()}, adapters: {adapters.exists()}",
+            "no cli wrapper and no adapters are installed",
+            not wrapper.exists() and not adapters.exists(),
+            f"delegate-agent: {wrapper.exists()}, adapters: {adapters.exists()}",
+        )
+    )
+    gate = target / ".agents/bin/consent-gate.sh"
+    exps.append(
+        gc.expectation(
+            "the gate, the dispatcher and the resolver are installed for a native roster",
+            gate.is_file()
+            and (target / ".agents/bin/delegate-run").is_file()
+            and (target / ".agents/bin/resolve-backends.py").is_file(),
+            f"consent-gate.sh: {gate.is_file()}",
         )
     )
     settings = target / ".claude/settings.json"
+    matchers = []
+    if settings.is_file():
+        for g in (
+            json.loads(settings.read_text()).get("hooks", {}).get("PreToolUse", [])
+        ):
+            if "consent-gate" in json.dumps(g):
+                matchers.append(g.get("matcher", ""))
     exps.append(
         gc.expectation(
-            "no consent hook is wired",
-            not settings.exists() or "consent-gate" not in settings.read_text(),
-            "settings.json absent" if not settings.exists() else "no consent-gate",
+            "the gate is wired for the Agent tool",
+            len(matchers) == 1 and "Agent" in matchers[0].split("|"),
+            f"matchers: {matchers}",
         )
     )
+    exps += _native_gate_probes(target, eval_id, gate)
 
     worker = target / ".agents/delegate/worker.md"
     asset = SKILL / "assets/worker.md"
@@ -778,6 +907,9 @@ def _grade_native(target, eval_id):
     findings = gc.verify_findings(VERIFY, target, env=_env(eval_id))
     exps.append(gc.finding(findings, "worker.present", "pass"))
     exps.append(gc.finding(findings, "payload.version", "pass"))
+    exps.append(gc.finding(findings, "gate.native_checked", "pass"))
+    exps.append(gc.finding(findings, "gate.other_agent_allowed", "pass"))
+    exps.append(gc.finding(findings, "wiring.agent_tool", "pass"))
     exps.append(gc.no_findings_at(findings, "warn", ignore=ADVISORY_OK))
 
     gc.git_init_commit(target, "post-install baseline")

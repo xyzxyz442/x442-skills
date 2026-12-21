@@ -17,9 +17,9 @@ conversation. This skill is the discipline that makes that trade worth it.
 ## The one rule
 
 **Assess and ask before you dispatch.** For a cli agent, the dispatcher refuses an unapproved run,
-and a hook refuses a raw call that skips it. A native agent has neither. In both cases the checks
-exist to catch mistakes, not to make the decision. The decision is yours to make and the user's to
-approve.
+and a hook refuses a raw call that skips it. For a native agent, the hook checks the brief but
+records no consent. In both cases the checks exist to catch mistakes, not to make the decision. The
+decision is yours to make and the user's to approve.
 
 ## 1. Decide whether to delegate at all
 
@@ -88,17 +88,17 @@ for any task that writes.
 Agent(subagent_type="AGENT_FILE", isolation="worktree", prompt="Read .agents/delegate/worker.md first, then the brief at BRIEF_PATH.")
 ```
 
-A native agent runs inside this session's account, so there is no `delegate-run` call. There is no
-dispatcher either, and a native-only install has no consent hook. Nothing checks the dispatch for
-you. The credential scan, the allowlist check, the never-delegate path refusal and the
-`sensitivity: restricted` stop do not run.
+A native agent runs inside this session's account, so there is no `delegate-run` call. On Claude
+Code the consent gate watches the `Agent` tool instead. It runs `delegate-run --check` on the
+prompt and on the first four files the prompt names. It denies the call when the brief names a
+never-delegate path, is marked `sensitivity: restricted`, or carries a credential. A deny is a
+stop: remove the cause from the brief, or do the work in this session.
 
-On the native path, you make those checks yourself:
+The gate does not do everything on the native path. You still do these yourself:
 
-- Refuse a task that names a never-delegate path.
-- Refuse a handoff with `sensitivity: restricted`. It goes to no agent.
-- Never paste a credential into the brief. Name the variable, never the value.
+- Ask before you dispatch. The gate checks the brief; it records no consent.
 - Read the agent file's tool list before you approve. It is the allowlist.
+- Never paste a credential into the brief. Name the variable, never the value.
 
 Never pass a native agent to `delegate-run`. It exits 77 `misrouted`, and no adapter runs.
 
@@ -159,7 +159,7 @@ the existing scope, or do the task yourself.
 ## What the dispatcher refuses regardless of approval (cli agent)
 
 Some things are not yours to approve, and the dispatcher enforces them before a cli agent starts.
-A native dispatch has no dispatcher, so you refuse the first two items yourself:
+On a native dispatch, the gate enforces the first two items through `delegate-run --check`:
 
 - a brief naming a never-delegate path, or one that a credential scan flags
 - a brief carrying `sensitivity: restricted` in its frontmatter — a handoff marked restricted

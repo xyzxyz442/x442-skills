@@ -3,12 +3,14 @@
 #
 #   consent-gate.sh --tool claude|gemini|copilot
 #
-# Reads a PreToolUse payload on stdin and emits a permission decision. Three jobs:
+# Reads a PreToolUse payload on stdin and emits a permission decision. Four jobs:
 #
 #   1. deny a dispatch that skipped the consent gate
 #   2. deny reaching the backend wrapper directly, which would skip consent, the never-delegate
 #      paths, the secret scans, and round accounting
 #   3. gate reads of credential-shaped paths
+#   4. run the brief checks on a native dispatch (Claude's Agent tool), which never reaches
+#      delegate-run and so would otherwise skip all of them
 #
 # The asymmetry in (3) is deliberate. A read heading into a DISPATCH is denied outright: exposing
 # a third party to your credentials is not a call you get to make on their behalf. A read in your
@@ -239,6 +241,82 @@ B="(^|[[:space:]/=${Q}])"
 E="(\$|[./[:space:]${Q}])"
 SECRET_RE="${B}\.env${E}|\.pem($|[^a-z])|\.key($|[^a-z])|${B}secrets?/|id_rsa|${B}\.ssh/|credentials?\.json"
 
+# (4) A native dispatch is an Agent tool call: the prompt is the brief, and subagent_type names the
+# agent file. Only an agent file the cascade lists as a native agent is gated. Any other subagent
+# is ordinary Claude Code work, not delegation, and passes untouched. The checks themselves are
+# delegate-run's own (--check), so a native brief meets exactly the rules a cli brief meets.
+if [ "$TOOL" = "claude" ] && { [ "$TOOL_NAME" = "Agent" ] || [ "$TOOL_NAME" = "Task" ]; }; then
+  # Without python3 neither the roster nor the checks can run, so nothing tells a native agent
+  # from any other. Ask rather than allow: the person can still dispatch, knowingly.
+  [ "$HAVE_PY" -eq 1 ] || decide ask "The delegation gate cannot check this subagent dispatch, so its brief has not been checked for never-delegate paths, restricted work or credentials."
+  GATE_HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  # A cascade with errors still prints what it resolved. If that lists the agent, the check below
+  # runs and refuses on the same errors, so a broken config fails closed for a registered agent.
+  ROSTER="$(python3 "${GATE_HERE}/resolve-backends.py" --scope "$PWD" 2> /dev/null || true)"
+  [ -n "$ROSTER" ] || exit 0
+  # The brief goes to a file delegate-run can scan. This script made the directory and the one
+  # file in it, so it deletes that file by name and then the empty directory (ADR 0028).
+  BRIEF_DIR="$(mktemp -d)"
+  trap 'rm -f "${BRIEF_DIR}/brief.txt"; rmdir "$BRIEF_DIR" 2> /dev/null || true' EXIT
+  # A native prompt usually passes the brief by path ("read the brief at BRIEF_PATH"), so the prompt
+  # alone is one sentence and checking it would check nothing. The checked text is the prompt plus
+  # the first four files it names that exist here, each read up to 1 MB.
+  NATIVE_AGENT="$(printf '%s' "$PAYLOAD" | python3 -I -c '
+import json, os, re, sys
+try:
+    d = json.load(sys.stdin)
+    r = json.loads(sys.argv[1])
+except Exception:
+    sys.exit(0)
+ti = d.get("tool_input") or d.get("toolInput") or {}
+if not isinstance(ti, dict):
+    sys.exit(0)
+sub = ti.get("subagent_type") or ""
+names = [a.get("name") for a in r.get("agents", [])
+         if a.get("backend") == "native" and sub and a.get("agent_file") == sub]
+if not names:
+    sys.exit(0)
+prompt = str(ti.get("prompt") or "")
+parts, seen = [prompt], set()
+for tok in re.findall(r"[A-Za-z0-9_./~-]+", prompt):
+    path = os.path.expanduser(tok.rstrip("."))
+    if len(seen) >= 4 or not os.path.isfile(path):
+        continue
+    real = os.path.realpath(path)
+    if real in seen:
+        continue
+    seen.add(real)
+    try:
+        with open(real, "rb") as fh:
+            parts.append(fh.read(1 << 20).decode("utf-8", "replace"))
+    except OSError:
+        continue  # this user cannot read it, so neither can the subagent
+
+with open(sys.argv[2], "w") as fh:
+    fh.write("\n".join(parts))
+print(names[0])
+' "$ROSTER" "${BRIEF_DIR}/brief.txt" 2> /dev/null || true)"
+  [ -n "$NATIVE_AGENT" ] || exit 0
+  CHECK_RC=0
+  CHECK_OUT="$(bash "${GATE_HERE}/delegate-run" --check --agent "$NATIVE_AGENT" --task "${BRIEF_DIR}/brief.txt" 2>&1)" || CHECK_RC=$?
+  [ "$CHECK_RC" -eq 0 ] && exit 0
+  # The refusal names a pattern or a rule id, never a matched value: delegate-run reports only
+  # those. A message that is not JSON is a usage or config error, passed on as it came.
+  WHY="$(printf '%s\n' "$CHECK_OUT" | tail -n 1 | python3 -I -c '
+import json, sys
+line = sys.stdin.read().strip()
+try:
+    d = json.loads(line)
+    msg = d.get("reason") or d.get("status") or line
+    if d.get("rules"):
+        msg += " (rules: " + str(d["rules"]) + ")"
+except Exception:
+    msg = line
+print(msg[:400])
+' 2> /dev/null || true)"
+  decide deny "This native dispatch to ${NATIVE_AGENT} failed the delegation brief checks: ${WHY:-exit $CHECK_RC}. Remove it from the brief, or do the work in this session."
+fi
+
 if [ -n "$CMD" ]; then
   # (2) direct backend invocation
   if printf '%s' "$CMD" | grep -qE '(^|[/[:space:]])delegate-agent([[:space:]]|$)'; then
@@ -247,7 +325,7 @@ if [ -n "$CMD" ]; then
 
   if printf '%s' "$CMD" | grep -qE '(^|[/[:space:]])delegate-run([[:space:]]|$)'; then
     # Recording consent and dry runs never reach a backend.
-    printf '%s' "$CMD" | grep -qE -- '--(approve|dry-run)([[:space:]]|=|$)' && exit 0
+    printf '%s' "$CMD" | grep -qE -- '--(approve|dry-run|check)([[:space:]]|=|$)' && exit 0
     # (3, dispatch-bound) a dispatch that names a credential is refused outright. The path
     # regex catches a path that is not on this machine at all; the engine catches a file that
     # is here and holds a credential under an innocuous name. A dispatch is rare and

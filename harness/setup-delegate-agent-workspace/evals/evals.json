@@ -69,9 +69,9 @@
     {
       "id": "native-only",
       "kind": "post-state",
-      "prompt": "Set up delegation. The only agent is a native one, so no dispatcher is needed.",
+      "prompt": "Set up delegation. The only agent is a native one, so no cli wrapper is needed.",
       "fixture": "fixtures/fresh",
-      "expected_output": "No dispatcher, adapters or consent hook are installed. The worker rules file lands at .agents/delegate/worker.md and matches the asset. The AGENTS.md block lists the native agent with its backend. The verifier reports 0 failed, and a second install leaves the tree clean. With the agent file missing, the installer exits 78 and names it."
+      "expected_output": "No cli wrapper or adapters are installed. The consent gate, delegate-run and the resolver are installed, and the Claude hook watches the Agent tool. An Agent dispatch to the native agent is denied when its brief names a never-delegate path, is marked restricted, or carries a credential, and the reason names the rule, never the value. A clean brief, and a subagent outside the roster, are allowed. The worker rules file lands at .agents/delegate/worker.md and matches the asset. The AGENTS.md block lists the native agent with its backend. The verifier reports 0 failed, and a second install leaves the tree clean. With the agent file missing, the installer exits 78 and names it."
     }
   ]
 }

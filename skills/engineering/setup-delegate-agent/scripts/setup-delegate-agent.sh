@@ -7,8 +7,9 @@
 # AGENTS.md routing block from whatever .agents/delegate.json resolves to. It never invents an
 # agent; declaring one is register-delegate-agents' job.
 #
-# The dispatcher machinery serves cli agents only. A roster of native agents alone gets the worker
-# rules file and the AGENTS.md block, and the installer checks that each agent file exists.
+# The cli wrapper, adapters and broker serve cli agents only. Every roster gets the worker rules
+# file, the AGENTS.md block, and the consent gate with the dispatcher and resolver it calls: the gate
+# runs the brief checks on a native dispatch too. The installer checks that each agent file exists.
 #
 # Idempotent: byte-compares before writing, so a second run leaves `git status` clean. Writes only
 # inside <repo>. bash 3.2 compatible, which is what macOS ships.
@@ -92,23 +93,26 @@ echo "wiring $REPO ($NAGENTS agent(s), default: $(printf '%s' "$RESOLVED" | jq -
 install_file "${ASSETS}/worker.md" "${REPO}/.agents/delegate/worker.md"
 install_file "${SKILL}/scripts/payload.version" "${REPO}/.agents/delegate/.version"
 
+# The gate checks every dispatch, native or cli, so it installs for every roster. It calls the
+# resolver to read the roster and delegate-run --check to run the brief checks.
+BIN="${REPO}/.agents/bin"
+install_file "${PAYLOAD}/delegate-run" "${BIN}/delegate-run"
+install_file "${PAYLOAD}/consent-gate.sh" "${BIN}/consent-gate.sh"
+# One source of truth: the verifier reads the skill's copy, the runtime reads this one, and the
+# byte-compare is what keeps them from drifting apart.
+install_file "$RESOLVER" "${BIN}/resolve-backends.py"
+# Payload stamp: what version of the .agents/bin machinery this install carries. Committed with
+# the payload so a teammate's checkout carries it too, and readable with `cat` — a reader with
+# nothing but bash can still tell an installed payload from what the skill now ships.
+install_file "${SKILL}/scripts/payload.version" "${BIN}/.version"
+chmod +x "${BIN}/delegate-run" "${BIN}/consent-gate.sh"
 if [ "$NCLI" -gt 0 ]; then
-  BIN="${REPO}/.agents/bin"
   install_file "${PAYLOAD}/delegate-agent" "${BIN}/delegate-agent"
-  install_file "${PAYLOAD}/delegate-run" "${BIN}/delegate-run"
-  install_file "${PAYLOAD}/consent-gate.sh" "${BIN}/consent-gate.sh"
-  # One source of truth: the verifier reads the skill's copy, the runtime reads this one, and the
-  # byte-compare is what keeps them from drifting apart.
-  install_file "$RESOLVER" "${BIN}/resolve-backends.py"
   for a in "${PAYLOAD}"/adapters/*.sh; do
     install_file "$a" "${BIN}/adapters/$(basename "$a")"
   done
-  # Payload stamp: what version of the .agents/bin machinery this install carries. Committed with
-  # the payload so a teammate's checkout carries it too, and readable with `cat` — a reader with
-  # nothing but bash can still tell an installed payload from what the skill now ships.
-  install_file "${SKILL}/scripts/payload.version" "${BIN}/.version"
-  chmod +x "${BIN}/delegate-agent" "${BIN}/delegate-run" "${BIN}/consent-gate.sh" "${BIN}"/adapters/*.sh
-  # The broker serves delegate-run, so it installs with the cli machinery and no earlier.
+  chmod +x "${BIN}/delegate-agent" "${BIN}"/adapters/*.sh
+  # The broker serves a cli dispatch, so it installs with the cli machinery and no earlier.
   install_file "${ASSETS}/delegate-to-agent.md" "${REPO}/.claude/agents/delegate-to-agent.md"
 fi
 
@@ -209,21 +213,19 @@ else:
     print("  = AGENTS.md delegate block up to date")
 PY
 
-# The consent gate guards delegate-run, so a native-only roster has nothing for it to guard.
-if [ "$NCLI" -gt 0 ]; then
-  OLDIFS="$IFS"
-  IFS=','
-  for t in $TOOLS; do
-    IFS="$OLDIFS"
-    [ -n "$t" ] || continue
-    # The merge itself lives in merge-consent-hook.py so it can carry a --selftest: it decides
-    # what this installer is allowed to delete from a settings file setup-handoff also writes,
-    # and inline in a heredoc no assertion could reach it. See hook-config-merge-clobber-handoff.
-    python3 "${SKILL}/scripts/merge-consent-hook.py" "$REPO" "$t"
-    IFS=','
-  done
+# The consent gate guards delegate-run and, on Claude, the Agent tool a native dispatch uses.
+OLDIFS="$IFS"
+IFS=','
+for t in $TOOLS; do
   IFS="$OLDIFS"
-fi
+  [ -n "$t" ] || continue
+  # The merge itself lives in merge-consent-hook.py so it can carry a --selftest: it decides
+  # what this installer is allowed to delete from a settings file setup-handoff also writes,
+  # and inline in a heredoc no assertion could reach it. See hook-config-merge-clobber-handoff.
+  python3 "${SKILL}/scripts/merge-consent-hook.py" "$REPO" "$t"
+  IFS=','
+done
+IFS="$OLDIFS"
 
 GI="${REPO}/.gitignore"
 touch "$GI"
@@ -256,8 +258,6 @@ done
 echo
 THIRD="$(printf '%s' "$RESOLVED" | jq -r '[.agents[]|select(.party=="third-party")|.name]|join(", ")')"
 [ -n "$THIRD" ] && echo "NOTE: third-party agent(s) permitted here: ${THIRD} — code sent to them leaves this machine."
-if [ "$NCLI" -gt 0 ]; then
-  command -v trivy > /dev/null 2>&1 \
-    || echo "WARNING: trivy is not installed. Dispatches fail closed without it (brew install trivy)."
-fi
+command -v trivy > /dev/null 2>&1 \
+  || echo "WARNING: trivy is not installed. Dispatches fail closed without it, native ones included (brew install trivy)."
 exit 0

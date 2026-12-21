@@ -5,6 +5,11 @@
 #   delegate-run --task FILE --approved TASK_ID [options]                     # dispatch
 #   delegate-run --prompt "..." --approved TASK_ID [options]
 #   delegate-run --resume SESSION --prompt "answer" --approved TASK_ID        # answer an ask-back
+#   delegate-run --check --agent A --task FILE                                # brief checks only
+#
+# --check runs the never-delegate, restricted and secret checks on a brief and dispatches nothing.
+# The consent gate calls it before a native dispatch, which goes through the Agent tool and never
+# reaches this script otherwise.
 #
 # Prints ONE line of JSON. Everything verbose stays on disk, so the orchestrator's context never
 # sees the output you delegated in order not to read.
@@ -129,6 +134,40 @@ _trivy_count() {
     | jq '[.Results[]?.Secrets[]?] | length' 2> /dev/null || echo 0
 }
 
+# brief_checks FILE ID — the three checks every brief passes before it leaves, cli or native. Each
+# refusal prints one JSON line and exits: 77 for a misroute, 78 from the secret scan. Returns 0 when
+# the brief is clear. Reads RESOLVED, so call it after the cascade resolves.
+brief_checks() {
+  local brief="$1" id="$2" pat frag
+  # The never-delegate floor: a cheap path pre-filter over the brief. Not a classifier — it catches
+  # "go read .env and tell me the key" and nothing subtler. The content scan below is the real check.
+  while IFS= read -r pat; do
+    [ -n "$pat" ] || continue
+    frag="${pat%%\**}"
+    frag="${frag%/}"
+    [ -n "$frag" ] || continue
+    if grep -qiF -- "$frag" "$brief" 2> /dev/null; then
+      emit --arg id "$id" --arg p "$pat" \
+        '{status:"misrouted", id:$id, pattern:$p, reason:("brief references a never-delegate path: " + $p)}'
+      exit 77
+    fi
+  done <<< "$(printf '%s' "$RESOLVED" | jq -r '.never_delegate[]')"
+
+  # A restricted handoff is never dispatched (ADR 0005 in x442-skills). `handoff export` already
+  # refuses to render a brief for one, so the ordinary route cannot reach here — this catches the
+  # route that skips it: a board doc handed to delegation directly, or a brief written by hand.
+  # Matched on the frontmatter key, which is the one thing both artifacts carry.
+  if grep -qE '^sensitivity:[[:space:]]*restricted[[:space:]]*$' "$brief" 2> /dev/null; then
+    emit --arg id "$id" \
+      '{status:"misrouted", id:$id,
+        reason:"this brief is marked sensitivity: restricted — restricted work is never handed to a delegated or external agent. Do it in a session with board access."}'
+    exit 77
+  fi
+
+  # Content scan before anything leaves. This is the enforceable half of the no-secret rule.
+  scan_secrets "$brief" "dispatch this brief"
+}
+
 ROOT="${DELEGATE_ROOT:-$(git rev-parse --show-toplevel 2> /dev/null || pwd)}"
 STATE="${ROOT}/.agents/delegate"
 DISPATCH="${STATE}/dispatch"
@@ -136,9 +175,13 @@ RESULTS="${STATE}/results"
 APPROVALS="${STATE}/approvals"
 
 TASK_FILE="" PROMPT="" AGENT="" AGENT_EXPLICIT="" TURNS="" TIMEOUT="" ALLOW="" MODE="dontAsk"
-WORKTREE=0 RESUME="" DRY=0 APPROVE_ID="" APPROVED_ID="" CLASS="" KIND=""
+WORKTREE=0 RESUME="" DRY=0 APPROVE_ID="" APPROVED_ID="" CLASS="" KIND="" CHECK=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --check)
+      CHECK=1
+      shift
+      ;;
     --task)
       TASK_FILE="$2"
       shift 2
@@ -200,6 +243,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# A check names its agent and its brief. A default agent or a failover would check a brief against
+# an agent the caller never named.
+if [ "$CHECK" -eq 1 ]; then
+  [ -n "$AGENT_EXPLICIT" ] || die "--check needs --agent"
+  [ -n "$TASK_FILE" ] && [ -r "$TASK_FILE" ] || die "--check needs a readable --task FILE"
+fi
+
 RESOLVED="$(python3 "$RESOLVER" --scope "$PWD" 2> /dev/null)" \
   || die "delegation config did not resolve — run: python3 $RESOLVER --scope \"$PWD\"" 78
 [ -n "$AGENT" ] || AGENT="$(printf '%s' "$RESOLVED" | jq -r '.default // empty')"
@@ -209,8 +259,9 @@ A="$(printf '%s' "$RESOLVED" | jq -c --arg n "$AGENT" '.agents[] | select(.name=
 
 # A native agent is a Claude Code agent file. The orchestrator spawns it with the Agent tool, so no
 # adapter can run it. Refuse before consent is recorded or checked: a consent record for an agent
-# this script can never dispatch to would only look like a grant.
-if [ "$(printf '%s' "$A" | jq -r '.backend // "cli"')" = "native" ]; then
+# this script can never dispatch to would only look like a grant. A --check dispatches nothing, so
+# it serves a native agent: that is the gate's call before the Agent tool runs.
+if [ "$CHECK" -ne 1 ] && [ "$(printf '%s' "$A" | jq -r '.backend // "cli"')" = "native" ]; then
   emit --arg a "$AGENT" \
     '{status:"misrouted", agent:$a,
       reason:"native agent — dispatch it with the Agent tool, not delegate-run"}'
@@ -251,6 +302,14 @@ get() { printf '%s' "$A" | jq -r "$1 // empty"; }
 
 MODE_POLICY="$(printf '%s' "$RESOLVED" | jq -r '.mode // "manual"')"
 [ "$MODE_POLICY" = "off" ] && die "delegation is disabled in this scope (mode: off)" 78
+
+# ----------------------------------------------------------------------------- check mode ---
+# No consent, no state directory, no copy: the brief is read where it is and nothing is written.
+if [ "$CHECK" -eq 1 ]; then
+  brief_checks "$TASK_FILE" "check"
+  emit --arg a "$AGENT" '{status:"clear", agent:$a}'
+  exit 0
+fi
 ADAPTER="$(get '.adapter')"
 PARTY="$(get '.party')"
 MAX_ROUNDS="$(get '.max_question_rounds')"
@@ -371,33 +430,7 @@ if [ -n "$CTX" ] && [ "$CTX" != "null" ]; then
   fi
 fi
 
-# The never-delegate floor: a cheap path pre-filter over the brief. Not a classifier — it catches
-# "go read .env and tell me the key" and nothing subtler. The content scan below is the real check.
-while IFS= read -r pat; do
-  [ -n "$pat" ] || continue
-  frag="${pat%%\**}"
-  frag="${frag%/}"
-  [ -n "$frag" ] || continue
-  if grep -qiF -- "$frag" "$BRIEF" 2> /dev/null; then
-    emit --arg id "$ID" --arg p "$pat" \
-      '{status:"misrouted", id:$id, pattern:$p, reason:("brief references a never-delegate path: " + $p)}'
-    exit 77
-  fi
-done <<< "$(printf '%s' "$RESOLVED" | jq -r '.never_delegate[]')"
-
-# A restricted handoff is never dispatched (ADR 0005 in x442-skills). `handoff export` already
-# refuses to render a brief for one, so the ordinary route cannot reach here — this catches the
-# route that skips it: a board doc handed to delegation directly, or a brief written by hand.
-# Matched on the frontmatter key, which is the one thing both artifacts carry.
-if grep -qE '^sensitivity:[[:space:]]*restricted[[:space:]]*$' "$BRIEF" 2> /dev/null; then
-  emit --arg id "$ID" \
-    '{status:"misrouted", id:$id,
-      reason:"this brief is marked sensitivity: restricted — restricted work is never handed to a delegated or external agent. Do it in a session with board access."}'
-  exit 77
-fi
-
-# Content scan before anything leaves. This is the enforceable half of the no-secret rule.
-scan_secrets "$BRIEF" "dispatch this brief"
+brief_checks "$BRIEF" "$ID"
 
 # Written on ONE line on purpose. The adapter contract is one argv element per line, so a value
 # containing a newline is split into several arguments — a multi-line schema reached the CLI as

@@ -36,19 +36,28 @@ is [register-delegate-agents](../register-delegate-agents/SKILL.md)' job.
    which agents exist, and which of them are third-party. It shows a native dispatch line always.
    It shows the `delegate-run` example only when a `cli` agent resolves.
 
-The next four parts install **only when a `cli` agent resolves**. A roster of native agents alone
-installs none of them.
+The next two parts install for every roster, with the resolver (`.agents/bin/resolve-backends.py`)
+and the stamp `.agents/bin/.version`.
 
 4. **The dispatcher** (`.agents/bin/delegate-run`) — records consent, scans for credentials, runs
    the agent headless under hard caps, and prints one line of JSON. Everything verbose stays on
    disk. It refuses a native agent with exit 77 `misrouted`, because the primary assistant runs
-   that agent, not the dispatcher. Its failover ladder skips native agents.
-5. **The adapters** (`.agents/bin/adapters/`) — one per agent CLI, translating dispatch intent into
-   that CLI's flags. The stamp `.agents/bin/.version` goes with them.
-6. **The `delegate-to-agent` broker agent** (`.claude/agents/delegate-to-agent.md`) — the agent
+   that agent, not the dispatcher. Its failover ladder skips native agents. Its check mode,
+   `delegate-run --check --agent NAME --task FILE`, runs only the brief checks — the
+   never-delegate paths, the `sensitivity: restricted` stop and the credential scan — and
+   dispatches nothing.
+5. **The consent gate** — a `PreToolUse` hook. It refuses a dispatch that skipped the gate, and
+   it gates reads of credential-shaped paths. On Claude Code it also watches the `Agent` tool. For
+   a call to a native agent from the roster, it runs `delegate-run --check`. The check covers the
+   prompt and the first four files that the prompt names. A failed check denies the call. A
+   subagent outside the roster is not gated.
+
+The last two parts install **only when a `cli` agent resolves**.
+
+6. **The adapters** (`.agents/bin/adapters/`) and the wrapper `.agents/bin/delegate-agent` — one
+   adapter per agent CLI, translating dispatch intent into that CLI's flags.
+7. **The `delegate-to-agent` broker agent** (`.claude/agents/delegate-to-agent.md`) — the agent
    that runs `delegate-run` for a `cli` dispatch.
-7. **The consent gate** — a `PreToolUse` hook that refuses a dispatch which skipped the gate, and
-   gates reads of credential-shaped paths.
 
 ### Per-tool support
 
@@ -75,10 +84,9 @@ If any fails, report it and stop. Do not partially apply.
 
 ## Prerequisites & platform support
 
-**`trivy` is required at dispatch time, for a `cli` agent.** Credential scanning is fail-closed: a
+**`trivy` is required at dispatch time, for every agent.** Credential scanning is fail-closed: a
 scanner that cannot run is indistinguishable from a clean scan, and that is exactly the case that
-leaks. Without it every `delegate-run` dispatch refuses. A roster of native agents alone needs no
-`trivy`, because the dispatcher is not installed.
+leaks. Without it every `delegate-run` dispatch refuses, and the gate denies every native dispatch.
 
 ```bash
 brew install trivy
@@ -120,8 +128,8 @@ bash "$SKILL/scripts/setup-delegate-agent.sh" "$REPO" --tools claude
 ```
 
 `--tools` takes a comma-separated list (`claude,gemini,copilot`). Add `--dry-run` first to see what
-would be wired without touching anything. The consent hook is wired only when a `cli` agent
-resolves, so `--tools` has no effect on a native-only roster.
+would be wired without touching anything. A native agent is a Claude Code agent file, so only the
+Claude gate watches the `Agent` tool.
 
 Setup also writes `.agents/delegate/*` to `.gitignore`, with the two committed files
 (`worker.md` and `.version`) re-included. An older install wrote the line `.agents/delegate/`.
@@ -184,9 +192,14 @@ command can still print one by accident — and if it does, it is on disk perman
   interpreter, dropping the never-delegate paths, the credential checks and the consent
   requirement in one line, for a check that is a pure-bash path regex and never needed one.
 - **Adapters never read a credential.** Whatever the CLI already uses is that CLI's business.
-- **A native-only install is small.** It carries `.agents/delegate/worker.md`, its `.version`
-  stamp and the `AGENTS.md` block. A second run leaves `git status` clean, as it does for a `cli`
-  install.
+- **A native-only install has no cli machinery.** It carries `.agents/delegate/worker.md`, its
+  `.version` stamp, the `AGENTS.md` block, the consent gate, `delegate-run` and the resolver. It
+  has no adapters, no wrapper and no broker. A second run leaves `git status` clean, as it does for
+  a `cli` install.
+- **The native gate checks text, not intent.** It reads the prompt and the first four files the
+  prompt names, up to 1 MB each. A brief it cannot see, such as a file named only inside another
+  file, is not checked. It cannot enforce an allowlist either: the agent file's tool list is the
+  allowlist.
 - Bundled files: `scripts/setup-delegate-agent.sh`, `scripts/verify-delegate-agent.sh`,
   `scripts/merge-consent-hook.py` (the settings-file merge, `--selftest`-able),
   `scripts/manifest/{resolve.py,splice.py}`,

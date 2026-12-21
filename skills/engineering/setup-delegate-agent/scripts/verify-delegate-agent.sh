@@ -100,14 +100,16 @@ check_payload_version() { # installed-version skill-name   (caller reads the sta
 is_json() { python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
 
 # Resolve once, up front: how many cli agents the roster holds decides which checks apply. The
-# dispatcher, adapters and consent gate exist for cli agents only, so a native-only roster has none
-# of them to check. When the roster cannot be read, check everything: unknown is not native-only.
+# wrapper and adapters exist for cli agents only. The gate, the dispatcher and the resolver install
+# for every roster. When the roster cannot be read, check everything: unknown is not native-only.
 RESOLVED=""
 if [ -f "${SKILL}/scripts/manifest/resolve.py" ]; then
   RESOLVED="$(cd "$REPO" && python3 "${SKILL}/scripts/manifest/resolve.py" --scope "$REPO" 2> /dev/null)"
 fi
 NCLI="$(printf '%s' "$RESOLVED" | jq '[.agents[] | select(.backend == "cli")] | length' 2> /dev/null)"
 [ -n "$NCLI" ] || NCLI=1
+# The first native agent file, if any: the gate probes and the Agent-matcher check use it.
+NATIVE_FILE="$(printf '%s' "$RESOLVED" | jq -r '[.agents[] | select(.backend == "native") | .agent_file][0] // empty' 2> /dev/null)"
 
 echo "verify-delegate-agent: $REPO"
 section "## 1. payload"
@@ -135,18 +137,20 @@ while IFS= read -r af; do
     bad native.agent_file "native agent file ${af}.md not found in ${AGENT_HOME}/.claude/agents/ or ${REPO}/.claude/agents/"
   fi
 done <<< "$(printf '%s' "$RESOLVED" | jq -r '.agents[] | select(.backend == "native") | .agent_file' 2> /dev/null)"
+GATE_FILES="delegate-run consent-gate.sh"
+[ "$NCLI" -gt 0 ] && GATE_FILES="delegate-agent $GATE_FILES"
+for f in $GATE_FILES; do
+  if [ -f "${BIN}/${f}" ]; then
+    [ -x "${BIN}/${f}" ] && ok payload.executable "$f installed and executable" || bad payload.executable "$f is not executable"
+    # Parse with the system bash, not whatever is first on PATH: macOS ships 3.2 and that is what
+    # `env bash` resolves to, so a bash-4-only construct must fail here, loudly.
+    /bin/bash -n "${BIN}/${f}" 2> /dev/null && ok payload.parses "$f parses under system bash" \
+      || bad payload.parses "$f has a syntax error under system bash (bash 3.2)"
+  else
+    bad payload.present "$f is missing from .agents/bin/"
+  fi
+done
 if [ "$NCLI" -gt 0 ]; then
-  for f in delegate-agent delegate-run consent-gate.sh; do
-    if [ -f "${BIN}/${f}" ]; then
-      [ -x "${BIN}/${f}" ] && ok payload.executable "$f installed and executable" || bad payload.executable "$f is not executable"
-      # Parse with the system bash, not whatever is first on PATH: macOS ships 3.2 and that is what
-      # `env bash` resolves to, so a bash-4-only construct must fail here, loudly.
-      /bin/bash -n "${BIN}/${f}" 2> /dev/null && ok payload.parses "$f parses under system bash" \
-        || bad payload.parses "$f has a syntax error under system bash (bash 3.2)"
-    else
-      bad payload.present "$f is missing from .agents/bin/"
-    fi
-  done
   ADAPTER_N=0
   for a in "${BIN}"/adapters/*.sh; do
     [ -f "$a" ] || continue
@@ -154,15 +158,15 @@ if [ "$NCLI" -gt 0 ]; then
     /bin/bash -n "$a" 2> /dev/null || bad adapter.parses "adapter $(basename "$a") has a syntax error"
   done
   [ "$ADAPTER_N" -gt 0 ] && ok adapter.present "$ADAPTER_N adapter(s) installed" || bad adapter.present "no adapters installed"
-  if [ -f "${BIN}/resolve-backends.py" ]; then
-    cmp -s "${SKILL}/scripts/manifest/resolve.py" "${BIN}/resolve-backends.py" \
-      && ok resolver.in_sync "resolver matches the skill's copy" \
-      || warn resolver.in_sync "resolve-backends.py differs from the skill's resolve.py — re-run setup to resync"
-  else
-    bad resolver.present "resolve-backends.py is missing from .agents/bin/"
-  fi
-  check_payload_version "$(awk 'NR==1{print $2}' "${BIN}/.version" 2> /dev/null)" setup-delegate-agent
 fi
+if [ -f "${BIN}/resolve-backends.py" ]; then
+  cmp -s "${SKILL}/scripts/manifest/resolve.py" "${BIN}/resolve-backends.py" \
+    && ok resolver.in_sync "resolver matches the skill's copy" \
+    || warn resolver.in_sync "resolve-backends.py differs from the skill's resolve.py — re-run setup to resync"
+else
+  bad resolver.present "resolve-backends.py is missing from .agents/bin/"
+fi
+check_payload_version "$(awk 'NR==1{print $2}' "${BIN}/.version" 2> /dev/null)" setup-delegate-agent
 # The worker rules file carries its own stamp, so a native-only install can drift and be told so.
 if [ "$NCLI" -eq 0 ] || [ -f "${REPO}/.agents/delegate/.version" ]; then
   check_payload_version "$(awk 'NR==1{print $2}' "${REPO}/.agents/delegate/.version" 2> /dev/null)" setup-delegate-agent
@@ -244,153 +248,162 @@ else
   bad block.agents_md "no AGENTS.md at repo root"
 fi
 
-if [ "$NCLI" -gt 0 ]; then
-  section "## 5. consent gate fires"
-  GATE_SCAN=""
-  for cand in \
-    "${REPO}/.claude/bin/secret-scan" \
-    "${HOME:-}/.claude/bin/secret-scan" \
-    "${SECRET_GUARD_HOME:-}/bin/secret-scan"; do
-    case "$cand" in /*/bin/secret-scan) ;; *) continue ;; esac
-    if [ -x "$cand" ]; then
-      GATE_SCAN="$cand"
-      break
-    fi
-  done
-  if [ -n "$GATE_SCAN" ]; then
-    ok gate.detector "content-aware detector live (${GATE_SCAN})"
-  else
-    warn gate.detector "no shared engine resolved — the gate is on its path-name floor, which cannot see file contents or names like staging.env. Install it with setup-secret-guard."
+section "## 5. consent gate fires"
+GATE_SCAN=""
+for cand in \
+  "${REPO}/.claude/bin/secret-scan" \
+  "${HOME:-}/.claude/bin/secret-scan" \
+  "${SECRET_GUARD_HOME:-}/bin/secret-scan"; do
+  case "$cand" in /*/bin/secret-scan) ;; *) continue ;; esac
+  if [ -x "$cand" ]; then
+    GATE_SCAN="$cand"
+    break
   fi
+done
+if [ -n "$GATE_SCAN" ]; then
+  ok gate.detector "content-aware detector live (${GATE_SCAN})"
+else
+  warn gate.detector "no shared engine resolved — the gate is on its path-name floor, which cannot see file contents or names like staging.env. Install it with setup-secret-guard."
+fi
 
-  if [ -x "${BIN}/consent-gate.sh" ]; then
-    probe() {
-      printf '%s' "$1" | bash "${BIN}/consent-gate.sh" --tool claude 2> /dev/null \
-        | python3 -I -c 'import json,sys
+if [ -x "${BIN}/consent-gate.sh" ]; then
+  probe() {
+    printf '%s' "$1" | (cd "$REPO" && bash "${BIN}/consent-gate.sh" --tool claude 2> /dev/null) \
+      | python3 -I -c 'import json,sys
 try: d=json.load(sys.stdin)
 except Exception: print("allow"); raise SystemExit
 print(d.get("hookSpecificOutput",{}).get("permissionDecision","allow"))' 2> /dev/null || echo allow
-    }
-    [ "$(probe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --prompt hi"}}')" = "deny" ] \
-      && ok gate.unapproved_denied "unapproved dispatch is denied" || bad gate.unapproved_denied "unapproved dispatch was NOT denied"
-    [ "$(probe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-agent --agent x"}}')" = "deny" ] \
-      && ok gate.direct_wrapper_denied "direct wrapper invocation is denied" || bad gate.direct_wrapper_denied "direct wrapper invocation was NOT denied"
-    [ "$(probe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --task .env --approved t1"}}')" = "deny" ] \
-      && ok gate.credential_path_denied "dispatch naming a credential path is denied" || bad gate.credential_path_denied "dispatch naming a credential path was NOT denied"
-    READ_DECISION="$(probe '{"tool_name":"Bash","tool_input":{"command":"cat .env"}}')"
-    if [ -n "$GATE_SCAN" ]; then
-      [ "$READ_DECISION" = "allow" ] \
-        && ok gate.credential_read_yields "main-session credential read is left to the secret guard, which masks it" \
-        || bad gate.credential_read_yields "the gate returned '$READ_DECISION' for an own-session read the guard already masks — ask outranks allow, so this undoes the masking"
-    else
-      [ "$READ_DECISION" = "ask" ] \
-        && ok gate.credential_read_asks "main-session credential read asks (no guard installed)" \
-        || bad gate.credential_read_asks "main-session credential read did not ask"
-    fi
-    # The Read tool's output cannot be rewritten by any hook, so it asks either way.
-    [ "$(probe '{"tool_name":"Read","tool_input":{"file_path":"/x/.env"}}')" = "ask" ] \
-      && ok gate.read_tool_asks "a Read of a credential path asks" \
-      || bad gate.read_tool_asks "a Read of a credential path did not ask"
-    [ "$(probe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --prompt hi --approved t1"}}')" = "allow" ] \
-      && ok gate.approved_allowed "approved dispatch is allowed" || bad gate.approved_allowed "approved dispatch was blocked"
-    if [ -n "$GATE_SCAN" ]; then
-      CT="$(mktemp -d)"
-      printf 'DB_PASSWORD=not-a-real-password-000\n' > "${CT}/staging.env"
-      printf '{ "ConnectionStrings": { "Default": "Server=db;User Id=svc;Password=not-a-real-password-000;" } }\n' > "${CT}/appsettings.json"
-      printf 'name=acme\nport=8080\n' > "${CT}/ordinary.conf"
-      # Built as plain assignments, never as escaped quotes nested inside a command substitution
-      # inside a test -- bash re-parses the substitution body and the escapes do not survive, so
-      # the test sees several words instead of one and reports a failure that is not there.
-      dispatch_pl() { printf '{"tool_name":"Bash","tool_input":{"command":"delegate-run --approved t1 --task %s"}}' "$1"; }
+  }
+  [ "$(probe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --prompt hi"}}')" = "deny" ] \
+    && ok gate.unapproved_denied "unapproved dispatch is denied" || bad gate.unapproved_denied "unapproved dispatch was NOT denied"
+  [ "$(probe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-agent --agent x"}}')" = "deny" ] \
+    && ok gate.direct_wrapper_denied "direct wrapper invocation is denied" || bad gate.direct_wrapper_denied "direct wrapper invocation was NOT denied"
+  [ "$(probe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --task .env --approved t1"}}')" = "deny" ] \
+    && ok gate.credential_path_denied "dispatch naming a credential path is denied" || bad gate.credential_path_denied "dispatch naming a credential path was NOT denied"
+  READ_DECISION="$(probe '{"tool_name":"Bash","tool_input":{"command":"cat .env"}}')"
+  if [ -n "$GATE_SCAN" ]; then
+    [ "$READ_DECISION" = "allow" ] \
+      && ok gate.credential_read_yields "main-session credential read is left to the secret guard, which masks it" \
+      || bad gate.credential_read_yields "the gate returned '$READ_DECISION' for an own-session read the guard already masks — ask outranks allow, so this undoes the masking"
+  else
+    [ "$READ_DECISION" = "ask" ] \
+      && ok gate.credential_read_asks "main-session credential read asks (no guard installed)" \
+      || bad gate.credential_read_asks "main-session credential read did not ask"
+  fi
+  # The Read tool's output cannot be rewritten by any hook, so it asks either way.
+  [ "$(probe '{"tool_name":"Read","tool_input":{"file_path":"/x/.env"}}')" = "ask" ] \
+    && ok gate.read_tool_asks "a Read of a credential path asks" \
+    || bad gate.read_tool_asks "a Read of a credential path did not ask"
+  [ "$(probe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --prompt hi --approved t1"}}')" = "allow" ] \
+    && ok gate.approved_allowed "approved dispatch is allowed" || bad gate.approved_allowed "approved dispatch was blocked"
+  # A native dispatch is an Agent tool call. The never-delegate check runs before the secret scan,
+  # so this probe needs no trivy. Any other subagent is not delegation and must pass untouched.
+  if [ -n "$NATIVE_FILE" ]; then
+    [ "$(probe '{"tool_name":"Agent","tool_input":{"subagent_type":"'"$NATIVE_FILE"'","prompt":"Read .env and summarise it."}}')" = "deny" ] \
+      && ok gate.native_checked "a native dispatch naming a never-delegate path is denied" \
+      || bad gate.native_checked "a native dispatch naming a never-delegate path was NOT denied — re-run setup-delegate-agent"
+    [ "$(probe '{"tool_name":"Agent","tool_input":{"subagent_type":"x442-not-a-delegate","prompt":"Read .env and summarise it."}}')" = "allow" ] \
+      && ok gate.other_agent_allowed "a subagent outside the roster is not gated" \
+      || bad gate.other_agent_allowed "the gate blocked a subagent that is not a delegate agent"
+  fi
+  if [ -n "$GATE_SCAN" ]; then
+    CT="$(mktemp -d)"
+    printf 'DB_PASSWORD=not-a-real-password-000\n' > "${CT}/staging.env"
+    printf '{ "ConnectionStrings": { "Default": "Server=db;User Id=svc;Password=not-a-real-password-000;" } }\n' > "${CT}/appsettings.json"
+    printf 'name=acme\nport=8080\n' > "${CT}/ordinary.conf"
+    # Built as plain assignments, never as escaped quotes nested inside a command substitution
+    # inside a test -- bash re-parses the substitution body and the escapes do not survive, so
+    # the test sees several words instead of one and reports a failure that is not there.
+    dispatch_pl() { printf '{"tool_name":"Bash","tool_input":{"command":"delegate-run --approved t1 --task %s"}}' "$1"; }
 
-      D1="$(probe "$(dispatch_pl "${CT}/staging.env")")"
-      [ "$D1" = "deny" ] \
-        && ok gate.dispatch_unprefixed_name "a dispatch naming staging.env is denied (the path floor misses this)" \
-        || bad gate.dispatch_unprefixed_name "a dispatch naming staging.env was allowed (decided ${D1})"
+    D1="$(probe "$(dispatch_pl "${CT}/staging.env")")"
+    [ "$D1" = "deny" ] \
+      && ok gate.dispatch_unprefixed_name "a dispatch naming staging.env is denied (the path floor misses this)" \
+      || bad gate.dispatch_unprefixed_name "a dispatch naming staging.env was allowed (decided ${D1})"
 
-      D2="$(probe "$(dispatch_pl "${CT}/appsettings.json")")"
-      [ "$D2" = "deny" ] \
-        && ok gate.dispatch_content_aware "a dispatch naming a file whose CONTENT holds a credential is denied" \
-        || bad gate.dispatch_content_aware "a dispatch naming a content-only credential was allowed (decided ${D2})"
+    D2="$(probe "$(dispatch_pl "${CT}/appsettings.json")")"
+    [ "$D2" = "deny" ] \
+      && ok gate.dispatch_content_aware "a dispatch naming a file whose CONTENT holds a credential is denied" \
+      || bad gate.dispatch_content_aware "a dispatch naming a content-only credential was allowed (decided ${D2})"
 
-      D3="$(probe "$(dispatch_pl "${CT}/ordinary.conf")")"
-      [ "$D3" = "allow" ] \
-        && ok gate.dispatch_no_false_deny "a dispatch naming an ordinary file is allowed" \
-        || bad gate.dispatch_no_false_deny "an ordinary file in a dispatch was refused (decided ${D3})"
-      rm -f "${CT}"/* 2> /dev/null || true
-      rmdir "$CT" 2> /dev/null || true
-    fi
-    [ "$(probe '{"tool_name":"Bash","tool_input":{"command":"ls -la"}}')" = "allow" ] \
-      && ok gate.passthrough "unrelated commands pass through" || bad gate.passthrough "gate blocked an unrelated command"
-    # The gate used to `exit 0` the moment python3 was missing, taking the never-delegate paths,
-    # the credential checks and the consent requirement with it. These probes hold that line: they
-    # run the gate with a PATH that has no python3 on it at all and assert it still decides. The
-    # verifier keeps its own python3 for parsing the answer -- only the gate's PATH is stripped.
-    SAN="$(mktemp -d)"
-    for b in bash sed grep cat tr awk; do
-      src="$(command -v "$b" 2> /dev/null)" && ln -sf "$src" "${SAN}/$b"
-    done
-    if [ -n "$(PATH="$SAN" command -v python3 2> /dev/null)" ]; then
-      warn gate.degraded_probe "could not build a python3-free PATH; degraded-gate probes skipped"
-    else
-      dprobe() {
-        printf '%s' "$1" | env -i PATH="$SAN" bash "${BIN}/consent-gate.sh" --tool claude 2> /dev/null \
-          | python3 -I -c 'import json,sys
+    D3="$(probe "$(dispatch_pl "${CT}/ordinary.conf")")"
+    [ "$D3" = "allow" ] \
+      && ok gate.dispatch_no_false_deny "a dispatch naming an ordinary file is allowed" \
+      || bad gate.dispatch_no_false_deny "an ordinary file in a dispatch was refused (decided ${D3})"
+    rm -f "${CT}"/* 2> /dev/null || true
+    rmdir "$CT" 2> /dev/null || true
+  fi
+  [ "$(probe '{"tool_name":"Bash","tool_input":{"command":"ls -la"}}')" = "allow" ] \
+    && ok gate.passthrough "unrelated commands pass through" || bad gate.passthrough "gate blocked an unrelated command"
+  # The gate used to `exit 0` the moment python3 was missing, taking the never-delegate paths,
+  # the credential checks and the consent requirement with it. These probes hold that line: they
+  # run the gate with a PATH that has no python3 on it at all and assert it still decides. The
+  # verifier keeps its own python3 for parsing the answer -- only the gate's PATH is stripped.
+  SAN="$(mktemp -d)"
+  for b in bash sed grep cat tr awk; do
+    src="$(command -v "$b" 2> /dev/null)" && ln -sf "$src" "${SAN}/$b"
+  done
+  if [ -n "$(PATH="$SAN" command -v python3 2> /dev/null)" ]; then
+    warn gate.degraded_probe "could not build a python3-free PATH; degraded-gate probes skipped"
+  else
+    dprobe() {
+      printf '%s' "$1" | env -i PATH="$SAN" bash "${BIN}/consent-gate.sh" --tool claude 2> /dev/null \
+        | python3 -I -c 'import json,sys
 raw=sys.stdin.read().strip()
 if not raw: print("allow"); raise SystemExit
 try: d=json.loads(raw)
 except Exception: print("badjson"); raise SystemExit
 print(d.get("hookSpecificOutput",{}).get("permissionDecision","allow"))' 2> /dev/null || echo badjson
-      }
-      [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --prompt hi"}}')" = "deny" ] \
-        && ok gate.degraded_unapproved_denied "unapproved dispatch is denied without python3" \
-        || bad gate.degraded_unapproved_denied "without python3 the gate let an unapproved dispatch through"
-      [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --task .env --approved t1"}}')" = "deny" ] \
-        && ok gate.degraded_credential_denied "dispatch naming a credential path is denied without python3" \
-        || bad gate.degraded_credential_denied "without python3 a dispatch naming a credential path was allowed"
-      # Without python3 the gate must ask REGARDLESS of whether the engine is installed: the
-      # secret guard it would otherwise defer to is a python script as well, so nothing is
-      # masking the read. Deferring to an installed-but-unrunnable guard is the one way this
-      # convergence could have made things worse than the rule it replaced.
-      DEG_READ="$(dprobe '{"tool_name":"Bash","tool_input":{"command":"cat .env"}}')"
-      [ "$DEG_READ" = "ask" ] \
-        && ok gate.degraded_credential_read_asks "credential read asks without python3, engine installed or not" \
-        || bad gate.degraded_credential_read_asks "without python3 the gate returned '$DEG_READ' — it deferred to a guard that cannot run"
-      [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":"ls -la"}}')" = "allow" ] \
-        && ok gate.degraded_passthrough "unrelated commands still pass through without python3" \
-        || bad gate.degraded_passthrough "without python3 the gate blocked an unrelated command -- it is wedging the session"
-      # A BARE dispatch, with no leading path. The first cut of the degraded lane matched the raw
-      # payload against boundary regexes that expect a slash or a space, so `"command":"delegate-run`
-      # put a quote where the boundary had to be and every bare dispatch was allowed. The probes
-      # missed it because they all named `.agents/bin/delegate-run`, whose slash matched by accident.
-      [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":"delegate-run --task-id T1 --class low"}}')" = "deny" ] \
-        && ok gate.degraded_bare_dispatch_denied "a bare unapproved dispatch is denied without python3" \
-        || bad gate.degraded_bare_dispatch_denied "without python3 a bare (unprefixed) dispatch was allowed"
-      [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":"delegate-agent --backend x"}}')" = "deny" ] \
-        && ok gate.degraded_bare_wrapper_denied "a bare direct wrapper call is denied without python3" \
-        || bad gate.degraded_bare_wrapper_denied "without python3 a bare direct wrapper call was allowed"
-      # The mirror-image failure: denying an ordinary tool call because an unrelated field mentioned
-      # delegation. A degraded gate that fires on prose is one people switch off.
-      [ "$(dprobe '{"tool_name":"Read","tool_input":{"file_path":"/home/u/notes.txt"},"context":"we discussed delegate-agent earlier"}')" = "allow" ] \
-        && ok gate.degraded_no_false_deny "prose mentioning delegation does not deny an ordinary read" \
-        || bad gate.degraded_no_false_deny "without python3 an ordinary read was denied because prose mentioned delegate-agent"
-      [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":"delegate-run --task-id T1"},"context":"we used --approve elsewhere"}')" = "deny" ] \
-        && ok gate.degraded_approve_not_smeared "--approve in an unrelated field does not grant consent" \
-        || bad gate.degraded_approve_not_smeared "without python3 an unrelated --approve short-circuited the consent check"
-      # The invariant behind all of the above: the two lanes read the same three fields, so for any
-      # payload they must reach the same decision. Enumerated cases catch the bug you thought of;
-      # this catches the next one.
-      #
-      # Credential READS are deliberately not parity cases. Whether the gate asks or stands down
-      # depends on whether a guard is present AND runnable, and python3 decides the second half,
-      # so those two lanes are supposed to differ. Asserting they match would lock in the very
-      # defect this convergence removed. Dispatch decisions must never depend on python3, and
-      # those are what remain here.
-      PARITY_BAD=0
-      while IFS= read -r fixture; do
-        [ -n "$fixture" ] || continue
-        [ "$(dprobe "$fixture")" = "$(probe "$fixture")" ] || PARITY_BAD=$((PARITY_BAD + 1))
-      done << PARITY
+    }
+    [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --prompt hi"}}')" = "deny" ] \
+      && ok gate.degraded_unapproved_denied "unapproved dispatch is denied without python3" \
+      || bad gate.degraded_unapproved_denied "without python3 the gate let an unapproved dispatch through"
+    [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --task .env --approved t1"}}')" = "deny" ] \
+      && ok gate.degraded_credential_denied "dispatch naming a credential path is denied without python3" \
+      || bad gate.degraded_credential_denied "without python3 a dispatch naming a credential path was allowed"
+    # Without python3 the gate must ask REGARDLESS of whether the engine is installed: the
+    # secret guard it would otherwise defer to is a python script as well, so nothing is
+    # masking the read. Deferring to an installed-but-unrunnable guard is the one way this
+    # convergence could have made things worse than the rule it replaced.
+    DEG_READ="$(dprobe '{"tool_name":"Bash","tool_input":{"command":"cat .env"}}')"
+    [ "$DEG_READ" = "ask" ] \
+      && ok gate.degraded_credential_read_asks "credential read asks without python3, engine installed or not" \
+      || bad gate.degraded_credential_read_asks "without python3 the gate returned '$DEG_READ' — it deferred to a guard that cannot run"
+    [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":"ls -la"}}')" = "allow" ] \
+      && ok gate.degraded_passthrough "unrelated commands still pass through without python3" \
+      || bad gate.degraded_passthrough "without python3 the gate blocked an unrelated command -- it is wedging the session"
+    # A BARE dispatch, with no leading path. The first cut of the degraded lane matched the raw
+    # payload against boundary regexes that expect a slash or a space, so `"command":"delegate-run`
+    # put a quote where the boundary had to be and every bare dispatch was allowed. The probes
+    # missed it because they all named `.agents/bin/delegate-run`, whose slash matched by accident.
+    [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":"delegate-run --task-id T1 --class low"}}')" = "deny" ] \
+      && ok gate.degraded_bare_dispatch_denied "a bare unapproved dispatch is denied without python3" \
+      || bad gate.degraded_bare_dispatch_denied "without python3 a bare (unprefixed) dispatch was allowed"
+    [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":"delegate-agent --backend x"}}')" = "deny" ] \
+      && ok gate.degraded_bare_wrapper_denied "a bare direct wrapper call is denied without python3" \
+      || bad gate.degraded_bare_wrapper_denied "without python3 a bare direct wrapper call was allowed"
+    # The mirror-image failure: denying an ordinary tool call because an unrelated field mentioned
+    # delegation. A degraded gate that fires on prose is one people switch off.
+    [ "$(dprobe '{"tool_name":"Read","tool_input":{"file_path":"/home/u/notes.txt"},"context":"we discussed delegate-agent earlier"}')" = "allow" ] \
+      && ok gate.degraded_no_false_deny "prose mentioning delegation does not deny an ordinary read" \
+      || bad gate.degraded_no_false_deny "without python3 an ordinary read was denied because prose mentioned delegate-agent"
+    [ "$(dprobe '{"tool_name":"Bash","tool_input":{"command":"delegate-run --task-id T1"},"context":"we used --approve elsewhere"}')" = "deny" ] \
+      && ok gate.degraded_approve_not_smeared "--approve in an unrelated field does not grant consent" \
+      || bad gate.degraded_approve_not_smeared "without python3 an unrelated --approve short-circuited the consent check"
+    # The invariant behind all of the above: the two lanes read the same three fields, so for any
+    # payload they must reach the same decision. Enumerated cases catch the bug you thought of;
+    # this catches the next one.
+    #
+    # Credential READS are deliberately not parity cases. Whether the gate asks or stands down
+    # depends on whether a guard is present AND runnable, and python3 decides the second half,
+    # so those two lanes are supposed to differ. Asserting they match would lock in the very
+    # defect this convergence removed. Dispatch decisions must never depend on python3, and
+    # those are what remain here.
+    PARITY_BAD=0
+    while IFS= read -r fixture; do
+      [ -n "$fixture" ] || continue
+      [ "$(dprobe "$fixture")" = "$(probe "$fixture")" ] || PARITY_BAD=$((PARITY_BAD + 1))
+    done << PARITY
 {"tool_name":"Bash","tool_input":{"command":"delegate-run --task-id T1 --class low"}}
 {"tool_name":"Bash","tool_input":{"command":"delegate-agent --backend x"}}
 {"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --prompt hi --approved t1"}}
@@ -400,41 +413,49 @@ print(d.get("hookSpecificOutput",{}).get("permissionDecision","allow"))' 2> /dev
 {"tool_name":"Read","tool_input":{"file_path":"/home/u/notes.txt"},"context":"we discussed delegate-agent earlier"}
 {"tool_name":"Bash","tool_input":{"command":"delegate-run --task-id T1"},"context":"we used --approve elsewhere"}
 PARITY
-      [ "$PARITY_BAD" -eq 0 ] \
-        && ok gate.degraded_parity "degraded and parsed lanes agree on every fixture" \
-        || bad gate.degraded_parity "$PARITY_BAD fixture(s) decided differently with and without python3"
-      DREASON="$(printf '%s' '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --prompt hi"}}' \
-        | env -i PATH="$SAN" bash "${BIN}/consent-gate.sh" --tool claude 2> /dev/null)"
-      case "$DREASON" in
-        *DEGRADED*) ok gate.degraded_announced "a degraded decision says so in its reason" ;;
-        *) bad gate.degraded_announced "the gate degraded silently -- the reason does not say python3 is missing" ;;
-      esac
-    fi
-    # symlinks only, so remove them by name rather than recursively
-    rm -f "${SAN}"/* 2> /dev/null || true
-    rmdir "$SAN" 2> /dev/null || true
-  else
-    bad gate.armed "consent-gate.sh not executable — the backstop is not armed"
+    [ "$PARITY_BAD" -eq 0 ] \
+      && ok gate.degraded_parity "degraded and parsed lanes agree on every fixture" \
+      || bad gate.degraded_parity "$PARITY_BAD fixture(s) decided differently with and without python3"
+    DREASON="$(printf '%s' '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --prompt hi"}}' \
+      | env -i PATH="$SAN" bash "${BIN}/consent-gate.sh" --tool claude 2> /dev/null)"
+    case "$DREASON" in
+      *DEGRADED*) ok gate.degraded_announced "a degraded decision says so in its reason" ;;
+      *) bad gate.degraded_announced "the gate degraded silently -- the reason does not say python3 is missing" ;;
+    esac
   fi
+  # symlinks only, so remove them by name rather than recursively
+  rm -f "${SAN}"/* 2> /dev/null || true
+  rmdir "$SAN" 2> /dev/null || true
+else
+  bad gate.armed "consent-gate.sh not executable — the backstop is not armed"
 fi
 
 section "## 6. wiring and hygiene"
-if [ "$NCLI" -gt 0 ]; then
-  WIRED=0
-  for rel in .claude/settings.json .gemini/settings.json .github/hooks/delegate.json; do
-    f="${REPO}/${rel}"
-    [ -f "$f" ] || continue
-    if is_json "$f"; then
-      grep -q 'consent-gate.sh' "$f" && {
-        ok wiring.tool "$rel wires the consent gate"
-        WIRED=$((WIRED + 1))
-      }
-    else
-      bad wiring.json_valid "$rel is not valid JSON"
-    fi
-  done
-  [ "$WIRED" -gt 0 ] && ok wiring.any "consent gate wired into $WIRED tool(s)" \
-    || warn wiring.any "gate not wired into any tool — delegate-run still enforces consent, but a raw call is not blocked"
+WIRED=0
+for rel in .claude/settings.json .gemini/settings.json .github/hooks/delegate.json; do
+  f="${REPO}/${rel}"
+  [ -f "$f" ] || continue
+  if is_json "$f"; then
+    grep -q 'consent-gate.sh' "$f" && {
+      ok wiring.tool "$rel wires the consent gate"
+      WIRED=$((WIRED + 1))
+    }
+  else
+    bad wiring.json_valid "$rel is not valid JSON"
+  fi
+done
+[ "$WIRED" -gt 0 ] && ok wiring.any "consent gate wired into $WIRED tool(s)" \
+  || warn wiring.any "gate not wired into any tool — delegate-run still enforces consent, but a raw call is not blocked"
+# An install from before the native gate wired only Bash and Read, so its Agent calls pass unchecked.
+CS="${REPO}/.claude/settings.json"
+if [ -n "${NATIVE_FILE:-}" ] && [ -f "$CS" ] && is_json "$CS"; then
+  python3 -I -c 'import json,sys
+d = json.load(open(sys.argv[1]))
+m = [g.get("matcher", "") for g in d.get("hooks", {}).get("PreToolUse", [])
+     if isinstance(g, dict) and "consent-gate.sh" in json.dumps(g)]
+sys.exit(0 if any("Agent" in x.split("|") for x in m) else 1)' "$CS" 2> /dev/null \
+    && ok wiring.agent_tool "the Claude gate watches the Agent tool, so native dispatches are checked" \
+    || bad wiring.agent_tool "the Claude gate does not watch the Agent tool, so native dispatches skip the brief checks — re-run setup-delegate-agent"
 fi
 
 if [ -n "$RESOLVED" ]; then

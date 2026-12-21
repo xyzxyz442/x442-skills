@@ -120,14 +120,17 @@ For a `cli` agent, that installs five pieces, all visible in
 
 Setup also installs `.agents/delegate/worker.md` and its stamp `.agents/delegate/.version` for every
 roster, and these two files are committed. Every brief names `worker.md` as the first file a worker
-reads. The dispatcher, the adapters, the `delegate-to-agent` broker agent and the consent gate
-install only when a `cli` agent resolves.
+reads. The adapters, the wrapper and the `delegate-to-agent` broker agent install only when a
+`cli` agent resolves. The consent gate, `delegate-run` and the resolver install for every roster.
 
-A roster of native agents alone installs only the worker rules file and the routing block. Setup
-checks that each native agent's file exists in `~/.claude/agents/` or in the repo's
+Setup checks that each native agent's file exists in `~/.claude/agents/` or in the repo's
 `.claude/agents/`, and stops with exit 78 if one is missing. A native agent is dispatched with the
 `Agent` tool and the agent file named in the roster. It is always same-party. `delegate-run`
 refuses it with exit 77 `misrouted`.
+
+On Claude Code the gate watches the `Agent` tool. A call can name a native agent from the roster.
+Then the gate runs `delegate-run --check` on the prompt and on the first four files it names. It denies the call when the brief names a never-delegate path, is marked
+`sensitivity: restricted`, or carries a credential. The reason names the rule, never the value.
 
 Before applying, **the setup skill names every third-party agent and waits.** That is not
 ceremony. A third-party agent means source code reaches someone who cannot already see it, which
