@@ -449,11 +449,9 @@ done
 # An install from before the native gate wired only Bash and Read, so its Agent calls pass unchecked.
 CS="${REPO}/.claude/settings.json"
 if [ -n "${NATIVE_FILE:-}" ] && [ -f "$CS" ] && is_json "$CS"; then
-  python3 -I -c 'import json,sys
-d = json.load(open(sys.argv[1]))
-m = [g.get("matcher", "") for g in d.get("hooks", {}).get("PreToolUse", [])
-     if isinstance(g, dict) and "consent-gate.sh" in json.dumps(g)]
-sys.exit(0 if any("Agent" in x.split("|") for x in m) else 1)' "$CS" 2> /dev/null \
+  # A read, not a merge: jq exits 0 only when a consent-gate group lists Agent in its matcher.
+  jq -e '[.hooks.PreToolUse[]? | objects | select(tostring | contains("consent-gate.sh"))
+          | (.matcher // "") | split("|") | index("Agent")] | any' "$CS" > /dev/null 2>&1 \
     && ok wiring.agent_tool "the Claude gate watches the Agent tool, so native dispatches are checked" \
     || bad wiring.agent_tool "the Claude gate does not watch the Agent tool, so native dispatches skip the brief checks — re-run setup-delegate-agent"
 fi
