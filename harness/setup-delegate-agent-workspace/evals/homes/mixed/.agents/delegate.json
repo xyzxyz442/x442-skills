@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "primary": "claude",
+  "default": "down",
+  "agents": {
+    "w": { "backend": "native", "agentFile": "worker-fixture", "rank": 1 },
+    "stub": { "rank": 2, "adapter": "claude", "model": "m", "kinds": ["*"] },
+    "down": {
+      "rank": 3,
+      "adapter": "claude",
+      "model": "m",
+      "baseUrl": "http://127.0.0.1:9",
+      "kinds": ["*"]
+    }
+  }
+}

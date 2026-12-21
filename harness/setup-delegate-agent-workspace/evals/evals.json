@@ -58,6 +58,13 @@
       "prompt": "Set up delegation where several agents are ranked and some kinds are pre-approved for unprompted dispatch.",
       "fixture": "fixtures/fresh",
       "expected_output": "The ladder resolves in rank order and the block renders it as an order rather than a set, stating the mode and the opt-out phrase. A nearer layer can tighten the mode but not loosen it. At dispatch: a pre-approved kind goes unprompted, a non-approved kind still requires consent, a kind the agent does not serve is refused, a pre-approved kind that could write outside a worktree is refused until isolated, and a brief whose files exceed the agent window is vetoed with numbers. The consent gate asks the orchestrator but exempts a running delegate."
+    },
+    {
+      "id": "mixed",
+      "kind": "behavioral",
+      "prompt": "Delegate with a roster that holds one native agent and one cli agent.",
+      "fixture": "fixtures/fresh",
+      "expected_output": "Against a stub backend: delegate-run refuses a native agent named in --agent with status misrouted and exit 77, and refuses to record consent for it. A dispatch with no --agent skips the native agent in the fallback ladder and reaches the cli agent, which returns ok. A dispatch to the cli agent by name still returns ok."
     }
   ]
 }

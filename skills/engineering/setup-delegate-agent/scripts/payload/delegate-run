@@ -207,6 +207,16 @@ RESOLVED="$(python3 "$RESOLVER" --scope "$PWD" 2> /dev/null)" \
 A="$(printf '%s' "$RESOLVED" | jq -c --arg n "$AGENT" '.agents[] | select(.name==$n)')"
 [ -n "$A" ] || die "agent '$AGENT' is not permitted in this scope" 78
 
+# A native agent is a Claude Code agent file. The orchestrator spawns it with the Agent tool, so no
+# adapter can run it. Refuse before consent is recorded or checked: a consent record for an agent
+# this script can never dispatch to would only look like a grant.
+if [ "$(printf '%s' "$A" | jq -r '.backend // "cli"')" = "native" ]; then
+  emit --arg a "$AGENT" \
+    '{status:"misrouted", agent:$a,
+      reason:"native agent — dispatch it with the Agent tool, not delegate-run"}'
+  exit 77
+fi
+
 # Reachability failover, and ONLY reachability. If the chosen agent's endpoint does not answer,
 # walk down the ladder to the next permitted agent. A poor result never triggers this: retrying
 # elsewhere would move work across a party boundary that a policy deliberately drew, which is
@@ -227,6 +237,7 @@ if [ -z "$AGENT_EXPLICIT" ] && ! reachable "$A"; then
     [ "$_cand" = "$AGENT" ] && continue
     _A="$(printf '%s' "$RESOLVED" | jq -c --arg n "$_cand" '.agents[] | select(.name==$n)')"
     [ -n "$_A" ] || continue
+    [ "$(printf '%s' "$_A" | jq -r '.backend // "cli"')" = "native" ] && continue # no endpoint to answer
     if reachable "$_A"; then
       FAILED_OVER="$AGENT"
       AGENT="$_cand"

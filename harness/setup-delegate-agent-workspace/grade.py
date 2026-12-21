@@ -36,7 +36,11 @@ HOMES = HERE / "evals/homes"
 # NOTE: these directory names must not match the repo .gitignore. A fixture named "local" was
 # silently swallowed by the `[Ll]ocal` pattern inherited from the Visual Studio template — the
 # harness passed here and would have failed on a fresh clone.
-HOME_FOR = {"third-party": "third-party", "tier-routing": "tiered"}
+HOME_FOR = {
+    "third-party": "third-party",
+    "tier-routing": "tiered",
+    "mixed": "mixed",
+}
 
 
 # The HOME layer must live OUTSIDE any git work tree, because the resolver refuses to let a
@@ -113,6 +117,8 @@ def _grade(target, eval_id):
         return _grade_committed(target, eval_id)
     if eval_id == "tier-routing":
         return _grade_tiers(target, eval_id)
+    if eval_id == "mixed":
+        return _grade_mixed(target, eval_id)
 
     proc = _install(target, eval_id)
     exps = [
@@ -563,6 +569,132 @@ def _grade_tiers(target, eval_id):
             "a running delegate is exempt from the gate",
             probe({"DELEGATE_DEPTH": "1"}) == "allow",
             "allow expected",
+        )
+    )
+    return exps
+
+
+def _grade_mixed(target, eval_id):
+    """One native and two cli agents: a native agent is refused, and the cli path is unchanged."""
+    proc = _install(target, eval_id)
+    exps = [
+        gc.expectation(
+            "installer exits 0",
+            proc.returncode == 0,
+            (proc.stderr or proc.stdout or "")[-200:] or "no output",
+        )
+    ]
+    run = target / ".agents/bin/delegate-run"
+
+    # Point the cli agent at the stub, in a HOME-layer copy outside the target git repo.
+    tmp_home = Path(tempfile.mkdtemp(prefix="x442-mixed-home-")) / "home"
+    shutil.copytree(Path(_home(eval_id)), tmp_home)
+    man = tmp_home / ".agents/delegate.json"
+    cfg = json.loads(man.read_text())
+    cfg["agents"]["stub"]["command"] = str(STUBS / "stub-agent")
+    man.write_text(json.dumps(cfg, indent=2) + "\n")
+
+    def d(args):
+        p = _run(
+            ["bash", str(run), *args],
+            target,
+            eval_id,
+            {"STUB_MODE": "ok", "DELEGATE_HOME": str(tmp_home)},
+        )
+        out = (p.stdout or "").strip().splitlines()
+        line = out[-1] if out else (p.stderr or "").strip()
+        try:
+            return json.loads(line), p.returncode, line
+        except Exception:
+            return {}, p.returncode, line
+
+    # Record consent for the cli agent first, so a refusal below cannot be a missing-consent exit.
+    out, _, line = d(
+        [
+            "--agent",
+            "stub",
+            "--approve",
+            "t1",
+            "--class",
+            "formatting",
+            "--allow",
+            "Read",
+        ]
+    )
+    exps.append(
+        gc.expectation(
+            "consent for the cli agent is recorded",
+            out.get("status") == "approved",
+            line[:140],
+        )
+    )
+
+    out, rc, line = d(
+        ["--agent", "w", "--prompt", "x", "--approved", "t1", "--allow", "Read"]
+    )
+    exps.append(
+        gc.expectation(
+            "a native agent named in --agent is refused as misrouted, exit 77",
+            rc == 77
+            and out.get("status") == "misrouted"
+            and out.get("agent") == "w"
+            and "Agent tool" in out.get("reason", ""),
+            f"exit {rc}: {line[:160]}",
+        )
+    )
+
+    out, rc, line = d(
+        ["--agent", "w", "--approve", "t-native", "--class", "formatting"]
+    )
+    exps.append(
+        gc.expectation(
+            "consent for a native agent is refused the same way",
+            rc == 77 and out.get("status") == "misrouted",
+            f"exit {rc}: {line[:160]}",
+        )
+    )
+    approvals = target / ".agents/delegate/approvals"
+    have = (
+        sorted(p.name for p in approvals.glob("*.json")) if approvals.is_dir() else []
+    )
+    exps.append(
+        gc.expectation(
+            "no approval file is written for the native agent",
+            have == ["t1.json"],
+            f"approvals on file: {have}",
+        )
+    )
+
+    # The default agent ("down") is unreachable, so the ladder is walked: "w" ranks first but is
+    # native, so it must be skipped and the dispatch lands on the cli stub.
+    out, _, line = d(
+        ["--prompt", "rename things", "--approved", "t1", "--allow", "Read"]
+    )
+    exps.append(
+        gc.expectation(
+            "a dispatch with no --agent skips the native agent and reaches the cli stub",
+            out.get("status") == "ok" and out.get("agent") == "stub",
+            line[:160],
+        )
+    )
+
+    out, _, line = d(
+        [
+            "--agent",
+            "stub",
+            "--prompt",
+            "rename things",
+            "--approved",
+            "t1",
+            "--allow",
+            "Read",
+        ]
+    )
+    exps.append(
+        gc.expectation(
+            "an explicit cli agent still dispatches",
+            out.get("status") == "ok",
+            line[:140],
         )
     )
     return exps
