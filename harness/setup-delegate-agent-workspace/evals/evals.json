@@ -1,7 +1,7 @@
 {
   "skill_name": "x442-setup-delegate-agent",
-  "skill_path": "skills/personal/setup-delegate-agent",
-  "verify_script": "skills/personal/setup-delegate-agent/scripts/verify-delegate-agent.sh",
+  "skill_path": "skills/engineering/setup-delegate-agent",
+  "verify_script": "skills/engineering/setup-delegate-agent/scripts/verify-delegate-agent.sh",
   "evals": [
     {
       "id": "fresh",
@@ -58,6 +58,20 @@
       "prompt": "Set up delegation where several agents are ranked and some kinds are pre-approved for unprompted dispatch.",
       "fixture": "fixtures/fresh",
       "expected_output": "The ladder resolves in rank order and the block renders it as an order rather than a set, stating the mode and the opt-out phrase. A nearer layer can tighten the mode but not loosen it. At dispatch: a pre-approved kind goes unprompted, a non-approved kind still requires consent, a kind the agent does not serve is refused, a pre-approved kind that could write outside a worktree is refused until isolated, and a brief whose files exceed the agent window is vetoed with numbers. The consent gate asks the orchestrator but exempts a running delegate."
+    },
+    {
+      "id": "mixed",
+      "kind": "behavioral",
+      "prompt": "Delegate with a roster that holds one native agent and one cli agent.",
+      "fixture": "fixtures/fresh",
+      "expected_output": "Against a stub backend: delegate-run refuses a native agent named in --agent with status misrouted and exit 77, and refuses to record consent for it. A dispatch with no --agent skips the native agent in the fallback ladder and reaches the cli agent, which returns ok. A dispatch to the cli agent by name still returns ok."
+    },
+    {
+      "id": "native-only",
+      "kind": "post-state",
+      "prompt": "Set up delegation. The only agent is a native one, so no cli wrapper is needed.",
+      "fixture": "fixtures/fresh",
+      "expected_output": "No cli wrapper or adapters are installed. The consent gate, delegate-run and the resolver are installed, and the Claude hook watches the Agent tool. An Agent dispatch to the native agent is denied when its brief names a never-delegate path, is marked restricted, or carries a credential, and the reason names the rule, never the value. A clean brief, and a subagent outside the roster, are allowed. The worker rules file lands at .agents/delegate/worker.md and matches the asset. The AGENTS.md block lists the native agent with its backend. The verifier reports 0 failed, and a second install leaves the tree clean. With the agent file missing, the installer exits 78 and names it."
     }
   ]
 }

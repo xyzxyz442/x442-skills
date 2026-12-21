@@ -7,6 +7,10 @@
 # AGENTS.md routing block from whatever .agents/delegate.json resolves to. It never invents an
 # agent; declaring one is register-delegate-agents' job.
 #
+# The cli wrapper, adapters and broker serve cli agents only. Every roster gets the worker rules
+# file, the AGENTS.md block, and the consent gate with the dispatcher and resolver it calls: the gate
+# runs the brief checks on a native dispatch too. The installer checks that each agent file exists.
+#
 # Idempotent: byte-compares before writing, so a second run leaves `git status` clean. Writes only
 # inside <repo>. bash 3.2 compatible, which is what macOS ships.
 
@@ -66,34 +70,54 @@ RESOLVED="$(cd "$REPO" && python3 "$RESOLVER" --scope "$REPO" 2> /dev/null)" || 
 }
 NAGENTS="$(printf '%s' "$RESOLVED" | jq '.agents | length')"
 [ "$NAGENTS" -gt 0 ] || die "the cascade resolves zero agents in this scope — nothing to wire" 78
+NCLI="$(printf '%s' "$RESOLVED" | jq '[.agents[] | select(.backend == "cli")] | length')"
+
+# A native agent runs from a Claude Code agent file. A block that names a file nobody can find is a
+# route that fails on first use, so stop before writing. The home layer is the resolver's own.
+AGENT_HOME="${DELEGATE_HOME:-$HOME}"
+for af in $(printf '%s' "$RESOLVED" | jq -r '.agents[] | select(.backend == "native") | .agent_file'); do
+  [ -f "${AGENT_HOME}/.claude/agents/${af}.md" ] || [ -f "${REPO}/.claude/agents/${af}.md" ] \
+    || die "agent file ${af}.md not found in ${AGENT_HOME}/.claude/agents/ or ${REPO}/.claude/agents/ — create it, then re-run" 78
+done
 
 if [ "$DRY" -eq 1 ]; then
-  printf '%s' "$RESOLVED" | jq -c '{primary, default, agents:[.agents[]|{name,adapter,party}], never:(.never_delegate|length)}'
+  printf '%s' "$RESOLVED" | jq -c '{primary, default, agents:[.agents[]|{name,backend,adapter,party}], never:(.never_delegate|length)}'
   echo "would wire tools: $TOOLS"
   exit 0
 fi
 
 echo "wiring $REPO ($NAGENTS agent(s), default: $(printf '%s' "$RESOLVED" | jq -r '.default // "none"'))"
 
+# The worker rules file and its stamp install for every roster: each brief names it as the first
+# file to read, native or cli. The stamp sits next to it so a native-only install carries one too.
+install_file "${ASSETS}/worker.md" "${REPO}/.agents/delegate/worker.md"
+install_file "${SKILL}/scripts/payload.version" "${REPO}/.agents/delegate/.version"
+
+# The gate checks every dispatch, native or cli, so it installs for every roster. It calls the
+# resolver to read the roster and delegate-run --check to run the brief checks.
 BIN="${REPO}/.agents/bin"
-install_file "${PAYLOAD}/delegate-agent" "${BIN}/delegate-agent"
 install_file "${PAYLOAD}/delegate-run" "${BIN}/delegate-run"
 install_file "${PAYLOAD}/consent-gate.sh" "${BIN}/consent-gate.sh"
 # One source of truth: the verifier reads the skill's copy, the runtime reads this one, and the
 # byte-compare is what keeps them from drifting apart.
 install_file "$RESOLVER" "${BIN}/resolve-backends.py"
-for a in "${PAYLOAD}"/adapters/*.sh; do
-  install_file "$a" "${BIN}/adapters/$(basename "$a")"
-done
-# Payload stamp: what version of the .agents/bin machinery this install carries. Committed with the
-# payload so a teammate's checkout carries it too, and readable with `cat` — a reader with nothing
-# but bash can still tell an installed payload from what the skill now ships.
+# Payload stamp: what version of the .agents/bin machinery this install carries. Committed with
+# the payload so a teammate's checkout carries it too, and readable with `cat` — a reader with
+# nothing but bash can still tell an installed payload from what the skill now ships.
 install_file "${SKILL}/scripts/payload.version" "${BIN}/.version"
-chmod +x "${BIN}/delegate-agent" "${BIN}/delegate-run" "${BIN}/consent-gate.sh" "${BIN}"/adapters/*.sh
-install_file "${ASSETS}/delegate-to-agent.md" "${REPO}/.claude/agents/delegate-to-agent.md"
+chmod +x "${BIN}/delegate-run" "${BIN}/consent-gate.sh"
+if [ "$NCLI" -gt 0 ]; then
+  install_file "${PAYLOAD}/delegate-agent" "${BIN}/delegate-agent"
+  for a in "${PAYLOAD}"/adapters/*.sh; do
+    install_file "$a" "${BIN}/adapters/$(basename "$a")"
+  done
+  chmod +x "${BIN}/delegate-agent" "${BIN}"/adapters/*.sh
+  # The broker serves a cli dispatch, so it installs with the cli machinery and no earlier.
+  install_file "${ASSETS}/delegate-to-agent.md" "${REPO}/.claude/agents/delegate-to-agent.md"
+fi
 
 python3 -I - "$REPO/AGENTS.md" "$ASSETS/agents-delegate.md" "$RESOLVED" "${SKILL}/scripts/manifest" << 'PY'
-import json, pathlib, sys
+import json, pathlib, re, sys
 
 # The splice itself lives in manifest/splice.py so it can carry a --selftest: it used to
 # be eight lines here and silently dropped the blank line between this block and a
@@ -108,12 +132,17 @@ agents = r["agents"]
 
 order = {n: i for i, n in enumerate(r.get("prefer", []))}
 agents = sorted(agents, key=lambda a: order.get(a["name"], 999))
-rows = ["| # | Agent | Adapter | Model | Context | Party | Good for |",
-        "| --- | --- | --- | --- | --- | --- | --- |"]
+rows = ["| # | Agent | Backend | Adapter | Model | Context | Party | Good for |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |"]
 for i, a in enumerate(agents, 1):
     ctx = f"{round(a['context'] / 1000)}k" if a.get("context") else "—"
     kinds = ", ".join(f"`{k}`" for k in a.get("kinds", [])) or "—"
-    rows.append(f"| {i} | `{a['name']}` | `{a['adapter']}` | `{a['model']}` | {ctx} "
+    # A native agent has no adapter, and its model may be unset: the agent file decides.
+    adapter = f"`{a['adapter']}`" if a.get("adapter") else "—"
+    model = f"`{a['model']}`" if a.get("model") else "—"
+    # The agent file is the dispatch handle of a native agent, so the roster names it.
+    backend = f"native (`{a['agent_file']}`)" if a.get("backend") == "native" else "cli"
+    rows.append(f"| {i} | `{a['name']}` | {backend} | {adapter} | {model} | {ctx} "
                 f"| **{a['party']}** | {kinds} |")
 roster = "\n".join(rows)
 
@@ -124,6 +153,9 @@ if mode == "auto":
     mode_note = (f"Auto mode dispatches **without asking** only for pre-approved kinds ({listed}), "
                  f"and only when the dispatch is read-only or worktree-isolated. Everything else "
                  f"still prompts.")
+    if any(a.get("backend") == "native" for a in agents):
+        mode_note += (" Only the cli dispatcher enforces the read-only or worktree rule. For a "
+                      "native agent, you apply it yourself before you dispatch.")
 elif mode == "off":
     mode_note = "**Delegation is disabled in this scope.** Do the work here."
 else:
@@ -162,6 +194,13 @@ block = (block
          .replace("PLACEHOLDER_DECISION", decision)
          .replace("PLACEHOLDER_NEVER", never_txt))
 
+# The cli dispatch example, and the sentences that explain it, exist for the dispatcher. A roster
+# with no cli agent has no dispatcher to describe, so those spans are cut out whole.
+if any(a.get("backend") == "cli" for a in agents):
+    block = re.sub(r"<!-- cli:(begin|end) -->\n\n", "", block)
+else:
+    block = re.sub(r"<!-- cli:begin -->\n\n.*?<!-- cli:end -->\n\n", "", block, flags=re.S)
+
 text = agents_md.read_text() if agents_md.exists() else ""
 try:
     new = splice(text, block)
@@ -174,6 +213,7 @@ else:
     print("  = AGENTS.md delegate block up to date")
 PY
 
+# The consent gate guards delegate-run and, on Claude, the Agent tool a native dispatch uses.
 OLDIFS="$IFS"
 IFS=','
 for t in $TOOLS; do
@@ -189,8 +229,27 @@ IFS="$OLDIFS"
 
 GI="${REPO}/.gitignore"
 touch "$GI"
-for entry in ".agents/delegate/" ".delegate-agent/"; do
-  grep -qxF "$entry" "$GI" 2> /dev/null || {
+# worker.md and its stamp live in .agents/delegate/ and are committed, while briefs and results
+# there are not. Git cannot re-include a file under an excluded directory, so the entry ignores the
+# directory's contents and re-includes the two files. An older install wrote the plain directory
+# line; rewrite it in place, because left behind it would still exclude the whole directory.
+# The old line may carry a CRLF ending or a leading slash, and git still reads both as the whole
+# directory, so the match strips a trailing carriage return and accepts the slash form.
+gi_has() { # a whole line, ignoring a trailing carriage return
+  awk -v want="$1" '{ sub(/\r$/, "") } $0 == want { found = 1 } END { exit !found }' "$GI"
+}
+if gi_has ".agents/delegate/" || gi_has "/.agents/delegate/"; then
+  GI_TMP="$(mktemp "${GI}.XXXXXX")"
+  awk '{ line = $0; cr = ""; if (sub(/\r$/, "", line)) cr = "\r" }
+    line == ".agents/delegate/" || line == "/.agents/delegate/" {
+      print ".agents/delegate/*" cr; print "!.agents/delegate/worker.md" cr; print "!.agents/delegate/.version" cr; next }
+    { print }' "$GI" > "$GI_TMP"
+  chmod 644 "$GI_TMP"
+  mv "$GI_TMP" "$GI"
+  echo "  ~ .gitignore .agents/delegate/ now re-includes worker.md and .version"
+fi
+for entry in ".agents/delegate/*" "!.agents/delegate/worker.md" "!.agents/delegate/.version" ".delegate-agent/"; do
+  gi_has "$entry" || {
     printf '%s\n' "$entry" >> "$GI"
     echo "  + .gitignore $entry"
   }
@@ -200,5 +259,5 @@ echo
 THIRD="$(printf '%s' "$RESOLVED" | jq -r '[.agents[]|select(.party=="third-party")|.name]|join(", ")')"
 [ -n "$THIRD" ] && echo "NOTE: third-party agent(s) permitted here: ${THIRD} — code sent to them leaves this machine."
 command -v trivy > /dev/null 2>&1 \
-  || echo "WARNING: trivy is not installed. Dispatches fail closed without it (brew install trivy)."
+  || echo "WARNING: trivy is not installed. Dispatches fail closed without it, native ones included (brew install trivy)."
 exit 0

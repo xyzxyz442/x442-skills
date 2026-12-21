@@ -1,22 +1,26 @@
 ---
 name: x442-setup-delegate-agent
 description: >-
-  Use when a repo should be able to hand mechanical work to a cheaper agent running as a separate
+  Use when a repo should be able to hand mechanical work to a cheaper agent, native or a separate
   CLI process — "set up delegation here", "wire up the local LLM for this project", or any mention
-  of dispatching bulk work to a sub-agent. Detects the .agents/delegate.json cascade, installs a
-  bounded dispatcher with a consent gate and credential scanning, and renders an AGENTS.md routing
-  block from the agents that repo actually permits. Idempotent. Chains after
-  register-delegate-agents, which declares the agents, and before run-delegate-agent.
+  of dispatching bulk work to a sub-agent. Detects the .agents/delegate.json cascade, installs the
+  worker rules file, and only for a cli agent a bounded dispatcher with a consent gate and
+  credential scanning. Renders an AGENTS.md routing block from the agents that repo permits.
+  Idempotent. Chains after register-delegate-agents and before run-delegate-agent.
 ---
 
 # setup-delegate-agent
 
-Wires a repo so mechanical work can be dispatched to a cheaper agent in a **separate CLI process**,
-while this session stays on the model you are talking to.
+Wires a repo so mechanical work can be dispatched to a cheaper agent, while this session stays on
+the model you are talking to. An agent has one of two backends:
 
-The separate process is the mechanism, not an implementation detail. An agent CLI resolves one
-endpoint per process — subagent frontmatter, model pickers, and env overrides all resolve _within_
-it — so a second tier needs a second process with a different environment.
+- **`native`** — an agent file the primary assistant runs itself. It needs no machine setup, so the
+  suite installs on any machine that has the agent file.
+- **`cli`** — a **separate CLI process**. This is the default when an agent declares no backend.
+
+For a `cli` agent the separate process is the mechanism, not an implementation detail. An agent CLI
+resolves one endpoint per process — subagent frontmatter, model pickers, and env overrides all
+resolve _within_ it — so a second tier needs a second process with a different environment.
 
 This skill installs machinery and reacts to configuration. It never invents an agent; declaring one
 is [register-delegate-agents](../register-delegate-agents/SKILL.md)' job.
@@ -25,15 +29,35 @@ is [register-delegate-agents](../register-delegate-agents/SKILL.md)' job.
 
 1. **The cascade** — `.agents/delegate.json` at every ancestor directory decides which agents this
    repo may use. Managed by `register-delegate-agents`.
-2. **The dispatcher** (`.agents/bin/delegate-run`) — records consent, scans for credentials, runs
+2. **The worker rules file** (`.agents/delegate/worker.md`) and its stamp
+   (`.agents/delegate/.version`) — installed for every roster and committed. Every brief names
+   the file as the first file a worker reads.
+3. **The routing block** in `AGENTS.md` — tells every agent in the repo what is worth delegating,
+   which agents exist, and which of them are third-party. It shows a native dispatch line always.
+   It shows the `delegate-run` example only when a `cli` agent resolves.
+
+The next two parts install for every roster, with the resolver (`.agents/bin/resolve-backends.py`)
+and the stamp `.agents/bin/.version`.
+
+4. **The dispatcher** (`.agents/bin/delegate-run`) — records consent, scans for credentials, runs
    the agent headless under hard caps, and prints one line of JSON. Everything verbose stays on
-   disk.
-3. **The adapters** (`.agents/bin/adapters/`) — one per agent CLI, translating dispatch intent into
-   that CLI's flags.
-4. **The consent gate** — a `PreToolUse` hook that refuses a dispatch which skipped the gate, and
-   gates reads of credential-shaped paths.
-5. **The routing block** in `AGENTS.md` — tells every agent in the repo what is worth delegating,
-   which agents exist, and which of them are third-party.
+   disk. It refuses a native agent with exit 77 `misrouted`, because the primary assistant runs
+   that agent, not the dispatcher. Its failover ladder skips native agents. Its check mode,
+   `delegate-run --check --agent NAME --task FILE`, runs only the brief checks — the
+   never-delegate paths, the `sensitivity: restricted` stop and the credential scan — and
+   dispatches nothing.
+5. **The consent gate** — a `PreToolUse` hook. It refuses a dispatch that skipped the gate, and
+   it gates reads of credential-shaped paths. On Claude Code it also watches the `Agent` tool. For
+   a call to a native agent from the roster, it runs `delegate-run --check`. The check covers the
+   prompt and the first four files that the prompt names. A failed check denies the call. A
+   subagent outside the roster is not gated.
+
+The last two parts install **only when a `cli` agent resolves**.
+
+6. **The adapters** (`.agents/bin/adapters/`) and the wrapper `.agents/bin/delegate-agent` — one
+   adapter per agent CLI, translating dispatch intent into that CLI's flags.
+7. **The `delegate-to-agent` broker agent** (`.claude/agents/delegate-to-agent.md`) — the agent
+   that runs `delegate-run` for a `cli` dispatch.
 
 ### Per-tool support
 
@@ -52,14 +76,17 @@ is [register-delegate-agents](../register-delegate-agents/SKILL.md)' job.
 4. The cascade resolves at least one agent in this scope. If it resolves none, run
    `register-delegate-agents` first — wiring a block that advertises no route, or a route that
    fails on first use, is worse than not wiring one.
+5. Each native agent's agent file exists as `NAME.md` in `~/.claude/agents/` or in
+   `REPO/.claude/agents/`. If one is missing, setup stops with exit 78 and names the file. Create
+   the file, then run setup again.
 
 If any fails, report it and stop. Do not partially apply.
 
 ## Prerequisites & platform support
 
-**`trivy` is required at dispatch time.** Credential scanning is fail-closed: a scanner that cannot
-run is indistinguishable from a clean scan, and that is exactly the case that leaks. Without it
-every dispatch refuses.
+**`trivy` is required at dispatch time, for every agent.** Credential scanning is fail-closed: a
+scanner that cannot run is indistinguishable from a clean scan, and that is exactly the case that
+leaks. Without it every `delegate-run` dispatch refuses, and the gate denies every native dispatch.
 
 ```bash
 brew install trivy
@@ -82,7 +109,7 @@ REPO="$(git rev-parse --show-toplevel)"
 
 ```bash
 python3 "$SKILL/scripts/manifest/resolve.py" --scope "$REPO" \
-  | jq '{primary, default, agents: [.agents[] | {name, adapter, party}], errors}'
+  | jq '{primary, default, agents: [.agents[] | {name, backend, adapter, agent_file, party}], errors}'
 ```
 
 If it resolves nothing, stop and run `register-delegate-agents`.
@@ -91,7 +118,8 @@ If it resolves nothing, stop and run `register-delegate-agents`.
 
 **Name every third-party agent and wait.** A third-party agent means source code reaches someone
 who cannot already see it. That single fact inverts what the routing block says about sensitive
-work, so it is not a detail to apply silently.
+work, so it is not a detail to apply silently. A native agent is always same-party, because the
+primary assistant runs it.
 
 ### 4. Apply
 
@@ -100,7 +128,12 @@ bash "$SKILL/scripts/setup-delegate-agent.sh" "$REPO" --tools claude
 ```
 
 `--tools` takes a comma-separated list (`claude,gemini,copilot`). Add `--dry-run` first to see what
-would be wired without touching anything.
+would be wired without touching anything. A native agent is a Claude Code agent file, so only the
+Claude gate watches the `Agent` tool.
+
+Setup also writes `.agents/delegate/*` to `.gitignore`, with the two committed files
+(`worker.md` and `.version`) re-included. An older install wrote the line `.agents/delegate/`.
+Setup rewrites that line, because it would still exclude both files.
 
 ### 5. Verify it fires
 
@@ -114,8 +147,8 @@ anything reports `[FAIL]`, surface it and stop.
 
 ### 6. Report
 
-Say plainly which agents are permitted, **which are third-party**, whether `trivy` is present, and
-which tools got the consent hook.
+Say plainly which agents are permitted, with the backend of each, **which are third-party**, whether
+`trivy` is present (when a `cli` agent resolves), and which tools got the consent hook.
 
 ## The credential rule, and its honest limits
 
@@ -159,11 +192,25 @@ command can still print one by accident — and if it does, it is on disk perman
   interpreter, dropping the never-delegate paths, the credential checks and the consent
   requirement in one line, for a check that is a pure-bash path regex and never needed one.
 - **Adapters never read a credential.** Whatever the CLI already uses is that CLI's business.
+- **A native-only install has no cli machinery.** It carries `.agents/delegate/worker.md`, its
+  `.version` stamp, the `AGENTS.md` block, the consent gate, `delegate-run` and the resolver. It
+  has no adapters, no wrapper and no broker. A second run leaves `git status` clean, as it does for
+  a `cli` install.
+- **The native gate checks text, not intent.** It reads the prompt and the first four files the
+  prompt names, up to 1 MB each. The credential scan and the restricted stop read all of that
+  text. The never-delegate floor reads only the prompt, the named paths and the named `.md` files.
+  A source file that reads `process.env` is not a brief. Write a brief passed by path as `.md`: a
+  `.txt` or `.yaml` brief gets the credential scan but not the never-delegate floor.
+- **What the native gate does not see.** A fifth named file, a path with a space, and a file named
+  only inside another file are not read. A follow-up message to a running agent is not checked. An
+  agent the cascade does not resolve in this scope is not gated. Without `python3` the gate cannot
+  tell agents apart, so it asks on every `Agent` call. It cannot enforce an allowlist either: the
+  agent file's tool list is the allowlist.
 - Bundled files: `scripts/setup-delegate-agent.sh`, `scripts/verify-delegate-agent.sh`,
   `scripts/merge-consent-hook.py` (the settings-file merge, `--selftest`-able),
   `scripts/manifest/{resolve.py,splice.py}`,
   `scripts/payload/{delegate-agent,delegate-run,consent-gate.sh}`,
   `scripts/payload/adapters/{claude,codex,copilot,gemini}.sh`,
-  `assets/{agents-delegate.md,delegate-to-agent.md}`, `references/backend-shims.md`.
+  `assets/{agents-delegate.md,delegate-to-agent.md,worker.md}`, `references/backend-shims.md`.
 
 Day-to-day discipline lives in [run-delegate-agent](../run-delegate-agent/SKILL.md).

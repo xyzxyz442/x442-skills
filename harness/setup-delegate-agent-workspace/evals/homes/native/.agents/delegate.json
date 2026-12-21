@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "primary": "claude",
+  "default": "w",
+  "agents": {
+    "w": { "backend": "native", "agentFile": "worker-fixture", "rank": 1 }
+  }
+}

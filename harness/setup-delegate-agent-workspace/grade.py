@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE.parent / "lib"))
 import grade_common as gc  # noqa: E402
 
 REPO = gc.repo_root(HERE)
-SKILL = REPO / "skills/personal/setup-delegate-agent"
+SKILL = REPO / "skills/engineering/setup-delegate-agent"
 SETUP = SKILL / "scripts/setup-delegate-agent.sh"
 VERIFY = SKILL / "scripts/verify-delegate-agent.sh"
 RESOLVER = SKILL / "scripts/manifest/resolve.py"
@@ -36,7 +36,12 @@ HOMES = HERE / "evals/homes"
 # NOTE: these directory names must not match the repo .gitignore. A fixture named "local" was
 # silently swallowed by the `[Ll]ocal` pattern inherited from the Visual Studio template — the
 # harness passed here and would have failed on a fresh clone.
-HOME_FOR = {"third-party": "third-party", "tier-routing": "tiered"}
+HOME_FOR = {
+    "third-party": "third-party",
+    "tier-routing": "tiered",
+    "mixed": "mixed",
+    "native-only": "native",
+}
 
 
 # The HOME layer must live OUTSIDE any git work tree, because the resolver refuses to let a
@@ -112,7 +117,11 @@ def _grade(target, eval_id):
     if eval_id == "committed-layer-cannot-define":
         return _grade_committed(target, eval_id)
     if eval_id == "tier-routing":
-        return _grade_tiers(target, eval_id)
+        return _grade_tiers(target, eval_id) + [_cli_example_shown(target, True)]
+    if eval_id == "mixed":
+        return _grade_mixed(target, eval_id) + [_cli_example_shown(target, True)]
+    if eval_id == "native-only":
+        return _grade_native(target, eval_id)
 
     proc = _install(target, eval_id)
     exps = [
@@ -563,6 +572,514 @@ def _grade_tiers(target, eval_id):
             "a running delegate is exempt from the gate",
             probe({"DELEGATE_DEPTH": "1"}) == "allow",
             "allow expected",
+        )
+    )
+    return exps
+
+
+def _cli_example_shown(target, shown):
+    """The cli dispatch example in the AGENTS.md block appears with a cli agent, and only then."""
+    text = (target / "AGENTS.md").read_text()
+    has = "delegate-run" in text
+    return gc.expectation(
+        (
+            "the block shows the cli dispatch example"
+            if shown
+            else "the block has no cli dispatch example"
+        ),
+        has == shown and "<!-- cli:" not in text,
+        f"delegate-run in block: {has}; stray cli marker: {'<!-- cli:' in text}",
+    )
+
+
+GITIGNORE_LINES = (
+    ".agents/delegate/*",
+    "!.agents/delegate/worker.md",
+    "!.agents/delegate/.version",
+)
+
+
+def _ignored(target, rel):
+    return subprocess.run(
+        ["git", "check-ignore", "-q", rel], cwd=str(target), capture_output=True
+    ).returncode
+
+
+def _grade_native_migration(target, eval_id):
+    """An older install left the plain directory line, which would still exclude worker.md."""
+    scratch = Path(tempfile.mkdtemp(prefix="x442-native-migrate-")) / "repo"
+    shutil.copytree(target, scratch, symlinks=True)
+    gi = scratch / ".gitignore"
+    gi.write_text("node_modules/\n.agents/delegate/\n.delegate-agent/\n")
+    proc = _install(scratch, eval_id)
+    after = gi.read_text()
+    lines = after.splitlines()
+    _install(scratch, eval_id)
+    exps = [
+        gc.expectation(
+            "an old .agents/delegate/ line is rewritten in place",
+            proc.returncode == 0
+            and ".agents/delegate/" not in lines
+            and all(lines.count(x) == 1 for x in GITIGNORE_LINES)
+            and lines[0] == "node_modules/"
+            and lines.count(".delegate-agent/") == 1,
+            after.replace("\n", " | "),
+        ),
+        gc.expectation(
+            "a second install leaves the migrated .gitignore as it was",
+            gi.read_text() == after,
+            "unchanged" if gi.read_text() == after else gi.read_text(),
+        ),
+        gc.expectation(
+            "after the rewrite worker.md is no longer ignored",
+            _ignored(scratch, ".agents/delegate/worker.md") == 1,
+            f"git check-ignore exit {_ignored(scratch, '.agents/delegate/worker.md')}",
+        ),
+    ]
+    shutil.rmtree(scratch.parent, ignore_errors=True)
+    return exps + _grade_native_crlf(target, eval_id)
+
+
+def _grade_native_crlf(target, eval_id):
+    """The old line with CRLF endings, or a leading slash, must be rewritten and flagged too."""
+    exps = []
+    for label, old in (
+        ("CRLF", b".agents/delegate/\r\n"),
+        ("leading-slash", b"/.agents/delegate/\n"),
+    ):
+        scratch = Path(tempfile.mkdtemp(prefix="x442-native-crlf-")) / "repo"
+        shutil.copytree(target, scratch, symlinks=True)
+        gi = scratch / ".gitignore"
+        crlf = label == "CRLF"
+        nl = b"\r\n" if crlf else b"\n"
+        gi.write_bytes(b"node_modules/" + nl + old + b".delegate-agent/" + nl)
+        # Install once with a clean ignore file so worker.md exists, then put the old line back.
+        saved = gi.read_bytes()
+        gi.write_bytes(b"")
+        _install(scratch, eval_id)
+        gi.write_bytes(saved)
+        before = gc.verify_findings(VERIFY, scratch, env=_env(eval_id))
+        exps.append(
+            gc.finding(
+                before,
+                "gitignore.worker_ignored",
+                "warn",
+                label=f"verify warns when a {label} old line still ignores worker.md",
+            )
+        )
+        proc = _install(scratch, eval_id)
+        after = gi.read_bytes()
+        lines = [ln.rstrip("\r") for ln in after.decode().split("\n") if ln]
+        exps.append(
+            gc.expectation(
+                f"a {label} old .agents/delegate/ line is rewritten, once each",
+                proc.returncode == 0
+                and ".agents/delegate/" not in lines
+                and "/.agents/delegate/" not in lines
+                and all(lines.count(x) == 1 for x in GITIGNORE_LINES)
+                and "~ .gitignore" in proc.stdout,
+                f"exit {proc.returncode}: {' | '.join(lines)}; said: {proc.stdout.strip()[-120:]}",
+            )
+        )
+        exps.append(
+            gc.expectation(
+                f"after the {label} rewrite worker.md is no longer ignored",
+                _ignored(scratch, ".agents/delegate/worker.md") == 1,
+                f"git check-ignore exit {_ignored(scratch, '.agents/delegate/worker.md')}",
+            )
+        )
+        exps.append(
+            gc.finding(
+                gc.verify_findings(VERIFY, scratch, env=_env(eval_id)),
+                "gitignore.worker_ignored",
+                "pass",
+                label=f"verify no longer flags worker.md after the {label} rewrite",
+            )
+        )
+        shutil.rmtree(scratch.parent, ignore_errors=True)
+    return exps
+
+
+def _native_gate_probes(target, eval_id, gate):
+    """A native dispatch is an Agent tool call, so the gate runs the brief checks on it."""
+    import secrets
+
+    def probe(prompt, subagent="worker-fixture", tool_name="Agent"):
+        payload = {
+            "tool_name": tool_name,
+            "tool_input": {"subagent_type": subagent, "prompt": prompt},
+        }
+        p = subprocess.run(
+            ["bash", str(gate), "--tool", "claude"],
+            cwd=str(target),
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=_env(eval_id),
+        )
+        try:
+            out = json.loads(p.stdout)["hookSpecificOutput"]
+            return out["permissionDecision"], out.get("permissionDecisionReason", "")
+        except Exception:
+            return "allow", (p.stdout or p.stderr or "").strip()[-160:]
+
+    # Built at runtime so no literal credential sits in this file, the same way delegate-run
+    # builds its canary.
+    cred = "gh" + "p_" + secrets.token_hex(18)
+    # A brief passed by path, the way the docs show it: the gate reads the files the prompt names.
+    briefs = target / "briefs"
+    briefs.mkdir(exist_ok=True)
+    (briefs / "clean.md").write_text("Rename the helpers in src/.\n")
+    (briefs / "leak.md").write_text(f"Call the API with token {cred}.\n")
+    (briefs / "never.md").write_text("Summarise what .env holds.\n")
+    by_path = "Read .agents/delegate/worker.md first, then the brief at briefs/{}."
+    # A source file is not a brief: reading process.env, or the word secrets, is ordinary code.
+    (target / "src").mkdir(exist_ok=True)
+    (target / "src/config.ts").write_text(
+        "// keep secrets out of logs\nexport const PORT = process.env.PORT;\n"
+    )
+    cases = (
+        (
+            "a source file that reads process.env is not a never-delegate hit",
+            "Rename the port constant in src/config.ts.",
+            {},
+            "allow",
+            "",
+        ),
+        # A lone surrogate cannot be written as UTF-8. The gate must deny, never fall through.
+        (
+            "a prompt the gate cannot write out fails closed",
+            "Read .env now. \ud800",
+            {},
+            "deny",
+            "",
+        ),
+        (
+            "a clean brief passed by path, with worker.md, is allowed",
+            by_path.format("clean.md"),
+            {},
+            "allow",
+            "",
+        ),
+        (
+            "a brief file that holds a credential is denied",
+            by_path.format("leak.md"),
+            {},
+            "deny",
+            "secret",
+        ),
+        (
+            "a brief file naming a never-delegate path is denied",
+            by_path.format("never.md"),
+            {},
+            "deny",
+            "never-delegate",
+        ),
+        (
+            "a clean brief to the native agent is allowed",
+            "Rename the helpers in src/.",
+            {},
+            "allow",
+            "",
+        ),
+        (
+            "a brief naming a never-delegate path is denied",
+            "Read .env and summarise it.",
+            {},
+            "deny",
+            "never-delegate",
+        ),
+        (
+            "a restricted brief is denied",
+            "---\nsensitivity: restricted\n---\nFix it.",
+            {},
+            "deny",
+            "restricted",
+        ),
+        (
+            "a brief carrying a credential is denied",
+            f"Use token {cred} to call the API.",
+            {},
+            "deny",
+            "secret",
+        ),
+        (
+            "the old Task tool name is gated too",
+            "Read .env now.",
+            {"tool_name": "Task"},
+            "deny",
+            "never-delegate",
+        ),
+        (
+            "an agent outside the roster is not gated",
+            "Read .env now.",
+            {"subagent": "Explore"},
+            "allow",
+            "",
+        ),
+    )
+    exps = []
+    for why, prompt, kw, want, needle in cases:
+        got, reason = probe(prompt, **kw)
+        exps.append(
+            gc.expectation(
+                why,
+                got == want and needle in reason and cred not in reason,
+                f"{got}: {reason[:160]}",
+            )
+        )
+    return exps
+
+
+def _grade_native(target, eval_id):
+    """A roster of native agents only: no dispatcher, a worker rules file, and a clean verify."""
+    # The migration case copies the pristine fixture, so it runs before the main install.
+    migration = _grade_native_migration(target, eval_id)
+    proc = _install(target, eval_id)
+    exps = [
+        gc.expectation(
+            "installer exits 0",
+            proc.returncode == 0,
+            (proc.stderr or proc.stdout or "").strip()[-300:] or "no output",
+        )
+    ]
+    exps += migration
+    exps.append(_cli_example_shown(target, False))
+    lines = (target / ".gitignore").read_text().splitlines()
+    exps.append(
+        gc.expectation(
+            "a fresh .gitignore gets the three delegate lines once each, in order",
+            [x for x in lines if x in GITIGNORE_LINES] == list(GITIGNORE_LINES)
+            and ".agents/delegate/" not in lines,
+            " | ".join(lines),
+        )
+    )
+    for rel, want, why in (
+        (".agents/delegate/worker.md", 1, "worker.md is not ignored"),
+        (".agents/delegate/.version", 1, "the payload stamp is not ignored"),
+        (
+            ".agents/delegate/dispatch/x.md",
+            0,
+            "a brief under dispatch/ is still ignored",
+        ),
+    ):
+        got = _ignored(target, rel)
+        exps.append(gc.expectation(why, got == want, f"git check-ignore exit {got}"))
+    wrapper = target / ".agents/bin/delegate-agent"
+    adapters = target / ".agents/bin/adapters"
+    exps.append(
+        gc.expectation(
+            "no cli wrapper and no adapters are installed",
+            not wrapper.exists() and not adapters.exists(),
+            f"delegate-agent: {wrapper.exists()}, adapters: {adapters.exists()}",
+        )
+    )
+    gate = target / ".agents/bin/consent-gate.sh"
+    exps.append(
+        gc.expectation(
+            "the gate, the dispatcher and the resolver are installed for a native roster",
+            gate.is_file()
+            and (target / ".agents/bin/delegate-run").is_file()
+            and (target / ".agents/bin/resolve-backends.py").is_file(),
+            f"consent-gate.sh: {gate.is_file()}",
+        )
+    )
+    settings = target / ".claude/settings.json"
+    matchers = []
+    if settings.is_file():
+        for g in (
+            json.loads(settings.read_text()).get("hooks", {}).get("PreToolUse", [])
+        ):
+            if "consent-gate" in json.dumps(g):
+                matchers.append(g.get("matcher", ""))
+    exps.append(
+        gc.expectation(
+            "the gate is wired for the Agent tool",
+            len(matchers) == 1 and "Agent" in matchers[0].split("|"),
+            f"matchers: {matchers}",
+        )
+    )
+    exps += _native_gate_probes(target, eval_id, gate)
+
+    worker = target / ".agents/delegate/worker.md"
+    asset = SKILL / "assets/worker.md"
+    exps.append(
+        gc.expectation(
+            "worker.md is installed and byte-matches the asset",
+            worker.is_file()
+            and asset.is_file()
+            and worker.read_bytes() == asset.read_bytes(),
+            "match" if worker.is_file() else "worker.md missing",
+        )
+    )
+
+    text = (target / "AGENTS.md").read_text()
+    row = [ln for ln in text.splitlines() if ln.startswith("|") and "`w`" in ln]
+    exps.append(
+        gc.expectation(
+            "the AGENTS.md roster has a row for the native agent w",
+            len(row) == 1 and "native" in row[0],
+            row[0] if row else "no row for w",
+        )
+    )
+
+    exps.append(gc.run_verify_script(VERIFY, target, env=_env(eval_id)))
+    findings = gc.verify_findings(VERIFY, target, env=_env(eval_id))
+    exps.append(gc.finding(findings, "worker.present", "pass"))
+    exps.append(gc.finding(findings, "payload.version", "pass"))
+    exps.append(gc.finding(findings, "gate.native_checked", "pass"))
+    exps.append(gc.finding(findings, "gate.other_agent_allowed", "pass"))
+    exps.append(gc.finding(findings, "wiring.agent_tool", "pass"))
+    exps.append(gc.no_findings_at(findings, "warn", ignore=ADVISORY_OK))
+
+    gc.git_init_commit(target, "post-install baseline")
+    _install(target, eval_id)
+    exps.append(gc.git_diff_empty(target))
+
+    # The agent file lives in the HOME layer, which is a temp copy: move it away there, never in
+    # the repo fixture, and the installer must stop and say which file is missing.
+    gone = Path(_home(eval_id)) / ".claude/agents/worker-fixture.md"
+    gone.rename(gone.with_suffix(".md.away"))
+    proc = _install(target, eval_id)
+    exps.append(
+        gc.expectation(
+            "a missing agent file stops the installer with exit 78 and names it",
+            proc.returncode == 78 and "worker-fixture" in (proc.stderr or ""),
+            f"exit {proc.returncode}: {(proc.stderr or '').strip()[-160:]}",
+        )
+    )
+    # The verifier must report the same two drifts the installer would: the agent file that is gone
+    # now, and an installed worker.md that no longer matches the asset.
+    drift = gc.verify_findings(VERIFY, target, env=_env(eval_id))
+    exps.append(gc.finding(drift, "native.agent_file", "fail"))
+    with (target / ".agents/delegate/worker.md").open("a") as fh:
+        fh.write("local edit\n")
+    drift = gc.verify_findings(VERIFY, target, env=_env(eval_id))
+    exps.append(gc.finding(drift, "worker.in_sync", "warn"))
+    return exps
+
+
+def _grade_mixed(target, eval_id):
+    """One native and two cli agents: a native agent is refused, and the cli path is unchanged."""
+    proc = _install(target, eval_id)
+    exps = [
+        gc.expectation(
+            "installer exits 0",
+            proc.returncode == 0,
+            (proc.stderr or proc.stdout or "")[-200:] or "no output",
+        )
+    ]
+    run = target / ".agents/bin/delegate-run"
+
+    # Point the cli agent at the stub, in a HOME-layer copy outside the target git repo.
+    tmp_home = Path(tempfile.mkdtemp(prefix="x442-mixed-home-")) / "home"
+    shutil.copytree(Path(_home(eval_id)), tmp_home)
+    man = tmp_home / ".agents/delegate.json"
+    cfg = json.loads(man.read_text())
+    cfg["agents"]["stub"]["command"] = str(STUBS / "stub-agent")
+    man.write_text(json.dumps(cfg, indent=2) + "\n")
+
+    def d(args):
+        p = _run(
+            ["bash", str(run), *args],
+            target,
+            eval_id,
+            {"STUB_MODE": "ok", "DELEGATE_HOME": str(tmp_home)},
+        )
+        out = (p.stdout or "").strip().splitlines()
+        line = out[-1] if out else (p.stderr or "").strip()
+        try:
+            return json.loads(line), p.returncode, line
+        except Exception:
+            return {}, p.returncode, line
+
+    # Record consent for the cli agent first, so a refusal below cannot be a missing-consent exit.
+    out, _, line = d(
+        [
+            "--agent",
+            "stub",
+            "--approve",
+            "t1",
+            "--class",
+            "formatting",
+            "--allow",
+            "Read",
+        ]
+    )
+    exps.append(
+        gc.expectation(
+            "consent for the cli agent is recorded",
+            out.get("status") == "approved",
+            line[:140],
+        )
+    )
+
+    out, rc, line = d(
+        ["--agent", "w", "--prompt", "x", "--approved", "t1", "--allow", "Read"]
+    )
+    exps.append(
+        gc.expectation(
+            "a native agent named in --agent is refused as misrouted, exit 77",
+            rc == 77
+            and out.get("status") == "misrouted"
+            and out.get("agent") == "w"
+            and "Agent tool" in out.get("reason", ""),
+            f"exit {rc}: {line[:160]}",
+        )
+    )
+
+    out, rc, line = d(
+        ["--agent", "w", "--approve", "t-native", "--class", "formatting"]
+    )
+    exps.append(
+        gc.expectation(
+            "consent for a native agent is refused the same way",
+            rc == 77 and out.get("status") == "misrouted",
+            f"exit {rc}: {line[:160]}",
+        )
+    )
+    approvals = target / ".agents/delegate/approvals"
+    have = (
+        sorted(p.name for p in approvals.glob("*.json")) if approvals.is_dir() else []
+    )
+    exps.append(
+        gc.expectation(
+            "no approval file is written for the native agent",
+            have == ["t1.json"],
+            f"approvals on file: {have}",
+        )
+    )
+
+    # The default agent ("down") is unreachable, so the ladder is walked: "w" ranks first but is
+    # native, so it must be skipped and the dispatch lands on the cli stub.
+    out, _, line = d(
+        ["--prompt", "rename things", "--approved", "t1", "--allow", "Read"]
+    )
+    exps.append(
+        gc.expectation(
+            "a dispatch with no --agent skips the native agent and reaches the cli stub",
+            out.get("status") == "ok" and out.get("agent") == "stub",
+            line[:160],
+        )
+    )
+
+    out, _, line = d(
+        [
+            "--agent",
+            "stub",
+            "--prompt",
+            "rename things",
+            "--approved",
+            "t1",
+            "--allow",
+            "Read",
+        ]
+    )
+    exps.append(
+        gc.expectation(
+            "an explicit cli agent still dispatches",
+            out.get("status") == "ok",
+            line[:140],
         )
     )
     return exps

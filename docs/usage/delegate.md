@@ -1,11 +1,17 @@
 # Delegate — sending bulk work to a cheaper agent
 
-To **delegate** is to hand one scoped piece of work to a cheaper agent running as a **separate CLI
-process**, while your session stays on the model you are talking to. The point is to spend this
-session's context and quota on judgment, and let something cheaper do the bulk.
+To **delegate** is to hand one scoped piece of work to a cheaper agent, while your session stays on
+the model you are talking to. The point is to spend this session's context and quota on judgment,
+and let something cheaper do the bulk.
 
-The separate process is the mechanism, not a detail. An agent CLI resolves one endpoint per
-process — subagent frontmatter, model pickers and environment overrides all resolve _inside_ it — so
+An agent has one of two backends. A **native** agent is an agent file that your primary assistant
+runs itself, so it needs no machine setup. A **cli** agent is a **separate CLI process**, and it is
+the default when an agent declares no backend. The rest of this guide describes the `cli` backend
+unless it says otherwise.
+
+For a `cli` agent, the separate process is the mechanism, not a detail. An agent CLI resolves one
+endpoint per process — subagent frontmatter, model pickers and environment overrides all resolve
+_inside_ it — so
 a second tier needs a second process with a different environment. Everything else in the suite
 exists to make that second process safe to talk to: who may receive the work, whether you agreed to
 send it, and what is allowed to come back.
@@ -20,8 +26,8 @@ Two diagrams give the shape of it:
   classes an agent can sit in.
 
 The suite is three skills, met in order: declare the agents, wire a repo, then run dispatches. It
-is a **personal** suite — it depends on what one machine can reach — so the link scripts skip it
-unless you pass `--personal`. All three are `experimental`.
+lives in `skills/engineering/`, so the link scripts install it by default. All three are
+`beta`.
 
 ---
 
@@ -64,7 +70,7 @@ To adopt a CLI you already run under its own config dir, point at the directory 
 is restated and nothing can drift. Never pass a token on the command line; it lands in your shell
 history.
 
-Declaration is [`register-delegate-agents`](../../skills/personal/register-delegate-agents/SKILL.md).
+Declaration is [`register-delegate-agents`](../../skills/engineering/register-delegate-agents/SKILL.md).
 
 ### Where an agent may be defined
 
@@ -97,7 +103,8 @@ bash "$SKILL/scripts/setup-delegate-agent.sh" "$REPO" --tools claude
 bash "$SKILL/scripts/verify-delegate-agent.sh" "$REPO"
 ```
 
-That installs five pieces, all visible in [the topology](diagrams/delegate-topology.html):
+For a `cli` agent, that installs five pieces, all visible in
+[the topology](diagrams/delegate-topology.html):
 
 1. **The dispatcher**, `.agents/bin/delegate-run` — records consent, scans for credentials, runs the
    agent headless under hard caps, and prints **one line of JSON**. Everything verbose stays on disk
@@ -111,11 +118,25 @@ That installs five pieces, all visible in [the topology](diagrams/delegate-topol
 5. **Credential scanning** through `trivy`, which is required. The scan is fail-closed: a scanner
    that cannot run looks exactly like a clean scan, so without `trivy` every dispatch refuses.
 
+Setup also installs `.agents/delegate/worker.md` and its stamp `.agents/delegate/.version` for every
+roster, and these two files are committed. Every brief names `worker.md` as the first file a worker
+reads. The adapters, the wrapper and the `delegate-to-agent` broker agent install only when a
+`cli` agent resolves. The consent gate, `delegate-run` and the resolver install for every roster.
+
+Setup checks that each native agent's file exists in `~/.claude/agents/` or in the repo's
+`.claude/agents/`, and stops with exit 78 if one is missing. A native agent is dispatched with the
+`Agent` tool and the agent file named in the roster. It is always same-party. `delegate-run`
+refuses it with exit 77 `misrouted`.
+
+On Claude Code the gate watches the `Agent` tool. A call can name a native agent from the roster.
+Then the gate runs `delegate-run --check` on the prompt and on the first four files it names. It denies the call when the brief names a never-delegate path, is marked
+`sensitivity: restricted`, or carries a credential. The reason names the rule, never the value.
+
 Before applying, **the setup skill names every third-party agent and waits.** That is not
 ceremony. A third-party agent means source code reaches someone who cannot already see it, which
 inverts what the routing block says about sensitive work.
 
-Wiring is [`setup-delegate-agent`](../../skills/personal/setup-delegate-agent/SKILL.md). Re-running
+Wiring is [`setup-delegate-agent`](../../skills/engineering/setup-delegate-agent/SKILL.md). Re-running
 it after the roster changes rewrites the managed block in place and leaves `git status` clean when
 nothing changed.
 
@@ -140,7 +161,7 @@ resolves to `third-party`: guessing downward is the only mistake here with real 
 
 A codemod across forty files, docstrings for a module, a pile of CI logs to triage. This is the
 loop in [the dispatch lifecycle](diagrams/delegate-dispatch.html), and
-[`run-delegate-agent`](../../skills/personal/run-delegate-agent/SKILL.md) is its discipline.
+[`run-delegate-agent`](../../skills/engineering/run-delegate-agent/SKILL.md) is its discipline.
 
 ### Assess, then ask — with the reasoning
 
@@ -259,7 +280,8 @@ one task mean it was misrouted, not under-explained — keep it.
 ### When the endpoint does not answer
 
 If the chosen agent is unreachable and you did not name it explicitly, the dispatcher walks down the
-rank order to the next permitted agent that answers. It fails over **only on reachability** — a poor
+rank order to the next permitted `cli` agent that answers. The ladder skips native agents. It fails
+over **only on reachability** — a poor
 result never triggers it, because retrying elsewhere would move work across a party boundary a
 policy deliberately drew. And since the approval names the agent, a failover bounces for
 re-approval rather than proceeding quietly.
@@ -349,11 +371,11 @@ into a deliberate act. The real boundary is the tool allowlist and the worktree.
 
 ## The pieces, and which skill owns each
 
-| Piece                                        | Skill                                                                                 |
-| -------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Declare agents, narrow per repo, set primary | [`register-delegate-agents`](../../skills/personal/register-delegate-agents/SKILL.md) |
-| Install dispatcher, adapters, gate, routing  | [`setup-delegate-agent`](../../skills/personal/setup-delegate-agent/SKILL.md)         |
-| Assess, ask, brief, dispatch, verify, report | [`run-delegate-agent`](../../skills/personal/run-delegate-agent/SKILL.md)             |
+| Piece                                        | Skill                                                                                    |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Declare agents, narrow per repo, set primary | [`register-delegate-agents`](../../skills/engineering/register-delegate-agents/SKILL.md) |
+| Install worker rules, routing, dispatcher    | [`setup-delegate-agent`](../../skills/engineering/setup-delegate-agent/SKILL.md)         |
+| Assess, ask, brief, dispatch, verify, report | [`run-delegate-agent`](../../skills/engineering/run-delegate-agent/SKILL.md)             |
 
 ## When it misbehaves
 
@@ -372,8 +394,10 @@ which file, and any capability warnings:
 python3 "$SKILL/scripts/register-delegate-agents.py" list --scope .
 ```
 
-Three states that look like bugs and are not:
+Four states that look like bugs and are not:
 
+- **Setup stops with exit 78 and names an agent file.** A native agent in the roster has no file in
+  `~/.claude/agents/` or in the repo's `.claude/agents/`. Create the file, then run setup again.
 - **Every dispatch is `blocked` with "secret scanner unavailable".** `trivy` is missing. That is the
   fail-closed contract working.
 - **A run "succeeds" with `blocked` naming a tool call rendered as text.** Either the model lacks
@@ -383,4 +407,4 @@ Three states that look like bugs and are not:
 - **A 400 from a translating gateway.** Claude Code speaks a richer protocol than most
   non-Anthropic backends accept, and each mismatch has a known environment-variable shim. Turn one
   on when you have the error that justifies it, not before — see
-  [backend shims](../../skills/personal/setup-delegate-agent/references/backend-shims.md).
+  [backend shims](../../skills/engineering/setup-delegate-agent/references/backend-shims.md).

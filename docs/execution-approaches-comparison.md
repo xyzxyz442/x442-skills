@@ -25,7 +25,7 @@ A fresh session needs only this document plus, depending on the id:
 | --------------------- | --------------------------------------------------------------------------------- |
 | Any group             | [ADR-0001](adr/0001-handoff-plan-execution-integration.md)                        |
 | G2, G3, G4            | `skills/engineering/run-handoff/SKILL.md`                                         |
-| G2, G4, G5            | `skills/personal/run-delegate-agent/SKILL.md`                                     |
+| G2, G4, G5            | `skills/engineering/run-delegate-agent/SKILL.md`                                  |
 | Any F-id marked ADOPT | The target skill named in the ledger's "Lands in" column                          |
 | G5 (cost)             | Nothing more — the model is self-contained, but it is estimates, not measurements |
 

@@ -1,12 +1,12 @@
 ---
 name: x442-run-delegate-agent
 description: >-
-  Use when work in a repo with delegation wired (.agents/bin/delegate-run) is mechanical and bulky
-  — codemods, bulk renames, formatting, docstrings, log triage, running builds and reporting
+  Use when work in a repo with delegation wired (an AGENTS.md delegate block) is mechanical and
+  bulky — codemods, bulk renames, formatting, docstrings, log triage, running builds and reporting
   pass/fail — or when the user says "delegate this", "use qwen", "send it to the cheap agent", or
-  "do this cheaply". Also use proactively when you notice a task is repetitive enough that a cheaper
-  agent should do it. Enforces assess → ask → brief → dispatch → verify → report; the user approves
-  before anything is dispatched. Chains after setup-delegate-agent.
+  "do this cheaply". Also use proactively for repetitive tasks. Enforces assess → ask → brief →
+  dispatch → verify → report; the user approves before anything is dispatched. Chains after
+  setup-delegate-agent. Not for a bundle of handoffs; that goes to swarm-handoff.
 ---
 
 # run-delegate-agent
@@ -16,9 +16,10 @@ conversation. This skill is the discipline that makes that trade worth it.
 
 ## The one rule
 
-**Assess and ask before you dispatch.** The dispatcher refuses an unapproved run, and a hook
-refuses a raw call that skips it — but those exist to catch mistakes, not to make the decision.
-The decision is yours to make and the user's to approve.
+**Assess and ask before you dispatch.** For a cli agent, the dispatcher refuses an unapproved run,
+and a hook refuses a raw call that skips it. For a native agent, the hook checks the brief but
+records no consent. In both cases the checks exist to catch mistakes, not to make the decision. The
+decision is yours to make and the user's to approve.
 
 ## 1. Decide whether to delegate at all
 
@@ -75,6 +76,36 @@ unprompted suggestion you cannot justify trains the user to ignore the next one.
 
 ## 3. Record consent, then dispatch
 
+The roster names the backend of each agent. Dispatch by backend. Both backends keep the same
+steps: assess, ask, brief, dispatch, verify, report.
+
+### A native agent
+
+Call the `Agent` tool with the agent file named in the roster row. Pass `isolation: "worktree"`
+for any task that writes.
+
+```text
+Agent(subagent_type="AGENT_FILE", isolation="worktree", prompt="Read .agents/delegate/worker.md first, then the brief at BRIEF_PATH.")
+```
+
+A native agent runs inside this session's account, so there is no `delegate-run` call. On Claude
+Code the consent gate watches the `Agent` tool instead. It runs `delegate-run --check` on the
+prompt and on the first four files the prompt names. It denies the call when the brief names a
+never-delegate path, is marked `sensitivity: restricted`, or carries a credential. A deny is a
+stop: remove the cause from the brief, or do the work in this session.
+
+The gate does not do everything on the native path. You still do these yourself:
+
+- Ask before you dispatch. The gate checks the brief; it records no consent.
+- Put the brief in the prompt or in a file the prompt names. The gate does not follow a path
+  inside that file, and it does not check a follow-up message.
+- Read the agent file's tool list before you approve. It is the allowlist.
+- Never paste a credential into the brief. Name the variable, never the value.
+
+Never pass a native agent to `delegate-run`. It exits 77 `misrouted`, and no adapter runs.
+
+### A cli agent
+
 ```bash
 .agents/bin/delegate-run --approve TASK_ID --class CLASS --allow 'Read,Grep,Glob,Edit'
 .agents/bin/delegate-run --task .agents/delegate/dispatch/SLUG.md --approved TASK_ID --kind KIND --worktree
@@ -91,10 +122,16 @@ re-approval, because widening scope after the fact is precisely what the gate ex
 Use `--worktree` for anything that writes. It is cheap isolation and trivially discarded, and it
 converts "a wrong edit" from something you have to find into something you can throw away.
 
+The failover ladder walks cli agents only. If a cli agent is unreachable, the dispatcher never
+falls back to a native agent. Choose a native agent yourself, and ask again.
+
 ## 4. Write the brief like the reader has amnesia
 
 The brief is the entire interface. Never pipe a bare sentence — a thin brief is the single most
 common cause of a wasted delegation.
+
+Name `.agents/delegate/worker.md` in every brief as the first file the worker reads. It holds the
+rules every worker follows, whatever its backend.
 
 1. **Goal** — one sentence, outcome not method.
 2. **Entry points** — absolute or repo-relative paths. It will not find them by intuition.
@@ -121,9 +158,10 @@ A `status: misrouted` naming a scope request means the sub-agent asked to widen 
 permissions. Do not relay that as a question and do not re-approve to satisfy it — re-brief within
 the existing scope, or do the task yourself.
 
-## What the dispatcher refuses regardless of approval
+## What the dispatcher refuses regardless of approval (cli agent)
 
-Some things are not yours to approve, and the dispatcher enforces them before the agent starts:
+Some things are not yours to approve, and the dispatcher enforces them before a cli agent starts.
+On a native dispatch, the gate enforces the first two items through `delegate-run --check`:
 
 - a brief naming a never-delegate path, or one that a credential scan flags
 - a brief carrying `sensitivity: restricted` in its frontmatter — a handoff marked restricted

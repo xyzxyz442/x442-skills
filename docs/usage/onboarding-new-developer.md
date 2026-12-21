@@ -112,9 +112,8 @@ Install them once per machine. Use one of these paths:
 | going to edit the skills themselves | clone the repo, then `./scripts/link-claude-skills.sh`                                     |
 
 The from-source path symlinks each skill into `~/.agents/skills/x442-NAME` and from there into
-`~/.claude/skills/`. A `git pull` in the clone updates every assistant at once. The `personal/`
-skills (the delegate suite) are skipped unless you pass `--personal`, because they depend on one
-machine's setup.
+`~/.claude/skills/`. A `git pull` in the clone updates every assistant at once. Skills under
+`personal/` are skipped unless you pass `--personal`, because they depend on one machine's setup.
 
 Check: in a Claude Code session, `/skills` lists the `x442-` skills.
 

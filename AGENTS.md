@@ -87,16 +87,15 @@ One line per skill, by category. A skill is `beta` unless marked. The
   - `check-skill` — a no-LLM lint for skills and docs.
   - `setup-skill-routing` — render the skills routing map for each repo.
   - `audit-skills` — snapshot, diff and gate installed skills, plus the upstream watch.
+  - `register-delegate-agents` — declare which agents a repo may delegate to.
+  - `setup-delegate-agent` — install the dispatcher, consent gate and routing block.
+  - `run-delegate-agent` — assess, ask, brief, dispatch, verify and report.
 - `sdlc`
   - `debug` — find a bug's cause and prove the fix.
   - `review-handoff` — review a change against its handoff as the spec.
   - `retro` — group repeated mistakes and propose a fix for each.
 - `productivity`
   - `release-announcement` — turn a release into an announcement for its channel.
-- `personal` (`experimental`)
-  - `register-delegate-agents` — declare which agents a repo may delegate to.
-  - `setup-delegate-agent` — install the dispatcher, consent gate and routing block.
-  - `run-delegate-agent` — assess, ask, brief, dispatch, verify and report.
 
 **New to a suite?** The [usage guides](docs/usage/README.md) are the layer above `SKILL.md` — what
 a suite is for, what a real run looks like, and which situations it answers. The

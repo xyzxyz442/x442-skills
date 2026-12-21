@@ -19,14 +19,8 @@ person cloning this repo could not use it without setting that up first.
 
 ## Skills in this category
 
-| Skill                      | Status         | Purpose                                                                                                                                                                                  |
-| -------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register-delegate-agents` | `experimental` | Manage the `.agents/delegate.json` cascade — declare agents in an uncommittable layer, narrow per repo, set the primary. Chains before `setup-delegate-agent`.                           |
-| `setup-delegate-agent`     | `experimental` | Install the dispatcher, adapters, consent gate and credential scanning, and render an `AGENTS.md` routing block from the agents a repo permits. Chains after `register-delegate-agents`. |
-| `run-delegate-agent`       | `experimental` | The assess → ask → brief → dispatch → verify → report discipline over an installed setup. Chains after `setup-delegate-agent`.                                                           |
-
-Full per-skill detail (prerequisites, verification harness, status meanings) lives in the
-[skills catalog](../README.md).
+None now. The delegate suite moved to [engineering](../engineering/README.md).
+Full per-skill detail lives in the [skills catalog](../README.md).
 
 ## Authoring conventions
 

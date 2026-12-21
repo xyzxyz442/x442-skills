@@ -30,6 +30,13 @@ EVENT = {
     "copilot": ("preToolUse", ".github/hooks/delegate.json"),
 }
 MATCHER = "Bash|Read"
+# A native dispatch is Claude's Agent tool (Task is its older name), and the gate checks its brief.
+# A native agent is a Claude Code agent file, so only Claude's matcher needs the extra tools.
+MATCHER_FOR = {"claude": "Bash|Read|Agent|Task"}
+
+
+def matcher(tool: str) -> str:
+    return MATCHER_FOR.get(tool, MATCHER)
 
 
 def command(tool: str) -> str:
@@ -87,7 +94,7 @@ def wire(repo: pathlib.Path, tool: str) -> str:
             )
     hooks = data.setdefault("hooks", {}) if tool != "copilot" else data
     ours = {
-        "matcher": MATCHER,
+        "matcher": matcher(tool),
         "hooks": [{"type": "command", "command": command(tool)}],
     }
     hooks[event] = replace_managed(hooks.get(event, []), ours)
@@ -145,7 +152,7 @@ def _selftest() -> int:
 
     theirs = {"matcher": "Bash", "hooks": [{"type": "command", "command": "bash x.sh"}]}
     mine = {
-        "matcher": MATCHER,
+        "matcher": matcher("claude"),
         "hooks": [{"type": "command", "command": command("claude")}],
     }
     assert replace_managed([theirs], mine) == [theirs, mine], "a first install appends"
@@ -191,6 +198,13 @@ def _selftest() -> int:
             assert (
                 sum(is_managed(g) for g in groups) == 1
             ), f"{tool}: exactly one gate, never two"
+            got = [g["matcher"] for g in groups if is_managed(g)][0]
+            assert got == matcher(
+                tool
+            ), f"{tool}: the gate carries its own matcher, got {got}"
+            assert ("Agent" in got.split("|")) == (
+                tool == "claude"
+            ), f"{tool}: only Claude's gate watches the Agent tool"
 
             # Another installer appends after ours; our next run must not jump the queue.
             groups.append(
@@ -202,6 +216,17 @@ def _selftest() -> int:
             assert (
                 path.read_text() == reordered
             ), f"{tool}: a re-run must not reorder groups another installer placed around ours"
+
+        # An install from before the Agent matcher carries "Bash|Read"; a re-run upgrades it in place.
+        cpath = repo / ".claude/settings.json"
+        old = json.loads(cpath.read_text())
+        for g in old["hooks"]["PreToolUse"]:
+            if is_managed(g):
+                g["matcher"] = MATCHER
+        cpath.write_text(json.dumps(old, indent=2) + "\n")
+        assert wire(repo, "claude").startswith("  +"), "an old matcher is rewritten"
+        upgraded = json.loads(cpath.read_text())["hooks"]["PreToolUse"]
+        assert [g["matcher"] for g in upgraded if is_managed(g)] == [matcher("claude")]
 
         bad = repo / ".gemini/settings.json"
         bad.write_text("{not json")

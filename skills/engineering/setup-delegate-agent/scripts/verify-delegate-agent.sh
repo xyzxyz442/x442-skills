@@ -99,9 +99,47 @@ check_payload_version() { # installed-version skill-name   (caller reads the sta
 
 is_json() { python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$1" 2> /dev/null; }
 
+# Resolve once, up front: how many cli agents the roster holds decides which checks apply. The
+# wrapper and adapters exist for cli agents only. The gate, the dispatcher and the resolver install
+# for every roster. When the roster cannot be read, check everything: unknown is not native-only.
+RESOLVED=""
+if [ -f "${SKILL}/scripts/manifest/resolve.py" ]; then
+  RESOLVED="$(cd "$REPO" && python3 "${SKILL}/scripts/manifest/resolve.py" --scope "$REPO" 2> /dev/null)"
+fi
+NCLI="$(printf '%s' "$RESOLVED" | jq '[.agents[] | select(.backend == "cli")] | length' 2> /dev/null)"
+[ -n "$NCLI" ] || NCLI=1
+# The first native agent file, if any: the gate probes and the Agent-matcher check use it.
+NATIVE_FILE="$(printf '%s' "$RESOLVED" | jq -r '[.agents[] | select(.backend == "native") | .agent_file][0] // empty' 2> /dev/null)"
+
 echo "verify-delegate-agent: $REPO"
 section "## 1. payload"
-for f in delegate-agent delegate-run consent-gate.sh; do
+# The worker rules file installs for every roster, so it is checked for every roster.
+if [ -f "${REPO}/.agents/delegate/worker.md" ]; then
+  ok worker.present ".agents/delegate/worker.md installed"
+else
+  bad worker.present ".agents/delegate/worker.md is missing — run setup-delegate-agent"
+fi
+# An installed copy that differs from the asset is drift, as with the resolver below: it still
+# works, so it warns. A missing file is already reported above.
+if [ -f "${REPO}/.agents/delegate/worker.md" ]; then
+  cmp -s "${SKILL}/assets/worker.md" "${REPO}/.agents/delegate/worker.md" \
+    && ok worker.in_sync "worker.md matches the skill's copy" \
+    || warn worker.in_sync "worker.md differs from the skill's assets/worker.md — re-run setup-delegate-agent to resync"
+fi
+# A native agent runs from an agent file, so a roster naming a file nobody can find fails on first
+# use. The lookup is the installer's own: the home layer first, then the repo.
+AGENT_HOME="${DELEGATE_HOME:-${HOME:-}}"
+while IFS= read -r af; do
+  [ -n "$af" ] || continue
+  if [ -f "${AGENT_HOME}/.claude/agents/${af}.md" ] || [ -f "${REPO}/.claude/agents/${af}.md" ]; then
+    ok native.agent_file "native agent file ${af}.md found"
+  else
+    bad native.agent_file "native agent file ${af}.md not found in ${AGENT_HOME}/.claude/agents/ or ${REPO}/.claude/agents/"
+  fi
+done <<< "$(printf '%s' "$RESOLVED" | jq -r '.agents[] | select(.backend == "native") | .agent_file' 2> /dev/null)"
+GATE_FILES="delegate-run consent-gate.sh"
+[ "$NCLI" -gt 0 ] && GATE_FILES="delegate-agent $GATE_FILES"
+for f in $GATE_FILES; do
   if [ -f "${BIN}/${f}" ]; then
     [ -x "${BIN}/${f}" ] && ok payload.executable "$f installed and executable" || bad payload.executable "$f is not executable"
     # Parse with the system bash, not whatever is first on PATH: macOS ships 3.2 and that is what
@@ -112,13 +150,15 @@ for f in delegate-agent delegate-run consent-gate.sh; do
     bad payload.present "$f is missing from .agents/bin/"
   fi
 done
-ADAPTER_N=0
-for a in "${BIN}"/adapters/*.sh; do
-  [ -f "$a" ] || continue
-  ADAPTER_N=$((ADAPTER_N + 1))
-  /bin/bash -n "$a" 2> /dev/null || bad adapter.parses "adapter $(basename "$a") has a syntax error"
-done
-[ "$ADAPTER_N" -gt 0 ] && ok adapter.present "$ADAPTER_N adapter(s) installed" || bad adapter.present "no adapters installed"
+if [ "$NCLI" -gt 0 ]; then
+  ADAPTER_N=0
+  for a in "${BIN}"/adapters/*.sh; do
+    [ -f "$a" ] || continue
+    ADAPTER_N=$((ADAPTER_N + 1))
+    /bin/bash -n "$a" 2> /dev/null || bad adapter.parses "adapter $(basename "$a") has a syntax error"
+  done
+  [ "$ADAPTER_N" -gt 0 ] && ok adapter.present "$ADAPTER_N adapter(s) installed" || bad adapter.present "no adapters installed"
+fi
 if [ -f "${BIN}/resolve-backends.py" ]; then
   cmp -s "${SKILL}/scripts/manifest/resolve.py" "${BIN}/resolve-backends.py" \
     && ok resolver.in_sync "resolver matches the skill's copy" \
@@ -127,6 +167,10 @@ else
   bad resolver.present "resolve-backends.py is missing from .agents/bin/"
 fi
 check_payload_version "$(awk 'NR==1{print $2}' "${BIN}/.version" 2> /dev/null)" setup-delegate-agent
+# The worker rules file carries its own stamp, so a native-only install can drift and be told so.
+if [ "$NCLI" -eq 0 ] || [ -f "${REPO}/.agents/delegate/.version" ]; then
+  check_payload_version "$(awk 'NR==1{print $2}' "${REPO}/.agents/delegate/.version" 2> /dev/null)" setup-delegate-agent
+fi
 
 section "## 2. dependencies"
 command -v python3 > /dev/null 2>&1 && ok dep.python3 "python3 present" || bad dep.python3 "python3 missing"
@@ -143,9 +187,7 @@ else
 fi
 
 section "## 3. cascade"
-RESOLVED=""
 if [ -f "${SKILL}/scripts/manifest/resolve.py" ]; then
-  RESOLVED="$(cd "$REPO" && python3 "${SKILL}/scripts/manifest/resolve.py" --scope "$REPO" 2> /dev/null)"
   if [ -n "$RESOLVED" ]; then
     N="$(printf '%s' "$RESOLVED" | jq '.agents | length' 2> /dev/null || echo 0)"
     [ "$N" -gt 0 ] && ok cascade.agents "cascade resolves $N agent(s): $(printf '%s' "$RESOLVED" | jq -r '[.agents[].name]|join(", ")')" \
@@ -226,7 +268,7 @@ fi
 
 if [ -x "${BIN}/consent-gate.sh" ]; then
   probe() {
-    printf '%s' "$1" | bash "${BIN}/consent-gate.sh" --tool claude 2> /dev/null \
+    printf '%s' "$1" | (cd "$REPO" && bash "${BIN}/consent-gate.sh" --tool claude 2> /dev/null) \
       | python3 -I -c 'import json,sys
 try: d=json.load(sys.stdin)
 except Exception: print("allow"); raise SystemExit
@@ -254,6 +296,16 @@ print(d.get("hookSpecificOutput",{}).get("permissionDecision","allow"))' 2> /dev
     || bad gate.read_tool_asks "a Read of a credential path did not ask"
   [ "$(probe '{"tool_name":"Bash","tool_input":{"command":".agents/bin/delegate-run --prompt hi --approved t1"}}')" = "allow" ] \
     && ok gate.approved_allowed "approved dispatch is allowed" || bad gate.approved_allowed "approved dispatch was blocked"
+  # A native dispatch is an Agent tool call. The never-delegate check runs before the secret scan,
+  # so this probe needs no trivy. Any other subagent is not delegation and must pass untouched.
+  if [ -n "$NATIVE_FILE" ]; then
+    [ "$(probe '{"tool_name":"Agent","tool_input":{"subagent_type":"'"$NATIVE_FILE"'","prompt":"Read .env and summarise it."}}')" = "deny" ] \
+      && ok gate.native_checked "a native dispatch naming a never-delegate path is denied" \
+      || bad gate.native_checked "a native dispatch naming a never-delegate path was NOT denied — re-run setup-delegate-agent"
+    [ "$(probe '{"tool_name":"Agent","tool_input":{"subagent_type":"x442-not-a-delegate","prompt":"Read .env and summarise it."}}')" = "allow" ] \
+      && ok gate.other_agent_allowed "a subagent outside the roster is not gated" \
+      || bad gate.other_agent_allowed "the gate blocked a subagent that is not a delegate agent"
+  fi
   if [ -n "$GATE_SCAN" ]; then
     CT="$(mktemp -d)"
     printf 'DB_PASSWORD=not-a-real-password-000\n' > "${CT}/staging.env"
@@ -394,6 +446,15 @@ for rel in .claude/settings.json .gemini/settings.json .github/hooks/delegate.js
 done
 [ "$WIRED" -gt 0 ] && ok wiring.any "consent gate wired into $WIRED tool(s)" \
   || warn wiring.any "gate not wired into any tool — delegate-run still enforces consent, but a raw call is not blocked"
+# An install from before the native gate wired only Bash and Read, so its Agent calls pass unchecked.
+CS="${REPO}/.claude/settings.json"
+if [ -n "${NATIVE_FILE:-}" ] && [ -f "$CS" ] && is_json "$CS"; then
+  # A read, not a merge: jq exits 0 only when a consent-gate group lists Agent in its matcher.
+  jq -e '[.hooks.PreToolUse[]? | objects | select(tostring | contains("consent-gate.sh"))
+          | (.matcher // "") | split("|") | index("Agent")] | any' "$CS" > /dev/null 2>&1 \
+    && ok wiring.agent_tool "the Claude gate watches the Agent tool, so native dispatches are checked" \
+    || bad wiring.agent_tool "the Claude gate does not watch the Agent tool, so native dispatches skip the brief checks — re-run setup-delegate-agent"
+fi
 
 if [ -n "$RESOLVED" ]; then
   LEAKY="$(printf '%s' "$RESOLVED" | jq -r '.agents[] | select(.settings_world_readable==true) | .settings_path' 2> /dev/null)"
@@ -410,10 +471,22 @@ if git -C "$REPO" ls-files --error-unmatch .agents/delegate.json > /dev/null 2>&
     && ok manifest.narrows_only "committed .agents/delegate.json narrows only" \
     || bad manifest.narrows_only "committed .agents/delegate.json defines agents — a committed manifest must only narrow"
 fi
-for pat in ".agents/delegate/" ".delegate-agent/"; do
+for pat in ".agents/delegate/*" ".delegate-agent/"; do
   grep -qxF "$pat" "${REPO}/.gitignore" 2> /dev/null && ok gitignore.delegate_paths "gitignored: $pat" \
     || warn gitignore.delegate_paths "not gitignored: $pat — briefs and results may be committed"
 done
+# worker.md must be committable. Asking git settles it for every spelling of the old line, such as
+# a CRLF ending or a leading slash, that the exact match below cannot see.
+if git -C "$REPO" check-ignore -q .agents/delegate/worker.md 2> /dev/null; then
+  warn gitignore.worker_ignored ".gitignore still ignores .agents/delegate/worker.md — re-run setup-delegate-agent"
+else
+  ok gitignore.worker_ignored "worker.md is not gitignored"
+fi
+# The plain directory line also excludes worker.md, which git cannot re-include once its directory
+# is excluded. An older install wrote it; a re-run of setup rewrites it.
+if grep -qxF ".agents/delegate/" "${REPO}/.gitignore" 2> /dev/null; then
+  warn gitignore.delegate_legacy ".gitignore still has the plain .agents/delegate/ line, which excludes worker.md — re-run setup-delegate-agent"
+fi
 
 echo
 echo "Summary: $P passed, $W warnings, $F failed"
