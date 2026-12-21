@@ -117,9 +117,9 @@ def _grade(target, eval_id):
     if eval_id == "committed-layer-cannot-define":
         return _grade_committed(target, eval_id)
     if eval_id == "tier-routing":
-        return _grade_tiers(target, eval_id)
+        return _grade_tiers(target, eval_id) + [_cli_example_shown(target, True)]
     if eval_id == "mixed":
-        return _grade_mixed(target, eval_id)
+        return _grade_mixed(target, eval_id) + [_cli_example_shown(target, True)]
     if eval_id == "native-only":
         return _grade_native(target, eval_id)
 
@@ -577,8 +577,73 @@ def _grade_tiers(target, eval_id):
     return exps
 
 
+def _cli_example_shown(target, shown):
+    """The cli dispatch example in the AGENTS.md block appears with a cli agent, and only then."""
+    text = (target / "AGENTS.md").read_text()
+    has = "delegate-run" in text
+    return gc.expectation(
+        (
+            "the block shows the cli dispatch example"
+            if shown
+            else "the block has no cli dispatch example"
+        ),
+        has == shown and "<!-- cli:" not in text,
+        f"delegate-run in block: {has}; stray cli marker: {'<!-- cli:' in text}",
+    )
+
+
+GITIGNORE_LINES = (
+    ".agents/delegate/*",
+    "!.agents/delegate/worker.md",
+    "!.agents/delegate/.version",
+)
+
+
+def _ignored(target, rel):
+    return subprocess.run(
+        ["git", "check-ignore", "-q", rel], cwd=str(target), capture_output=True
+    ).returncode
+
+
+def _grade_native_migration(target, eval_id):
+    """An older install left the plain directory line, which would still exclude worker.md."""
+    scratch = Path(tempfile.mkdtemp(prefix="x442-native-migrate-")) / "repo"
+    shutil.copytree(target, scratch, symlinks=True)
+    gi = scratch / ".gitignore"
+    gi.write_text("node_modules/\n.agents/delegate/\n.delegate-agent/\n")
+    proc = _install(scratch, eval_id)
+    after = gi.read_text()
+    lines = after.splitlines()
+    _install(scratch, eval_id)
+    exps = [
+        gc.expectation(
+            "an old .agents/delegate/ line is rewritten in place",
+            proc.returncode == 0
+            and ".agents/delegate/" not in lines
+            and all(lines.count(x) == 1 for x in GITIGNORE_LINES)
+            and lines[0] == "node_modules/"
+            and lines.count(".delegate-agent/") == 1,
+            after.replace("\n", " | "),
+        ),
+        gc.expectation(
+            "a second install leaves the migrated .gitignore as it was",
+            gi.read_text() == after,
+            "unchanged" if gi.read_text() == after else gi.read_text(),
+        ),
+        gc.expectation(
+            "after the rewrite worker.md is no longer ignored",
+            _ignored(scratch, ".agents/delegate/worker.md") == 1,
+            f"git check-ignore exit {_ignored(scratch, '.agents/delegate/worker.md')}",
+        ),
+    ]
+    shutil.rmtree(scratch.parent, ignore_errors=True)
+    return exps
+
+
 def _grade_native(target, eval_id):
     """A roster of native agents only: no dispatcher, a worker rules file, and a clean verify."""
+    # The migration case copies the pristine fixture, so it runs before the main install.
+    migration = _grade_native_migration(target, eval_id)
     proc = _install(target, eval_id)
     exps = [
         gc.expectation(
@@ -587,6 +652,28 @@ def _grade_native(target, eval_id):
             (proc.stderr or proc.stdout or "").strip()[-300:] or "no output",
         )
     ]
+    exps += migration
+    exps.append(_cli_example_shown(target, False))
+    lines = (target / ".gitignore").read_text().splitlines()
+    exps.append(
+        gc.expectation(
+            "a fresh .gitignore gets the three delegate lines once each, in order",
+            [x for x in lines if x in GITIGNORE_LINES] == list(GITIGNORE_LINES)
+            and ".agents/delegate/" not in lines,
+            " | ".join(lines),
+        )
+    )
+    for rel, want, why in (
+        (".agents/delegate/worker.md", 1, "worker.md is not ignored"),
+        (".agents/delegate/.version", 1, "the payload stamp is not ignored"),
+        (
+            ".agents/delegate/dispatch/x.md",
+            0,
+            "a brief under dispatch/ is still ignored",
+        ),
+    ):
+        got = _ignored(target, rel)
+        exps.append(gc.expectation(why, got == want, f"git check-ignore exit {got}"))
     run = target / ".agents/bin/delegate-run"
     adapters = target / ".agents/bin/adapters"
     exps.append(

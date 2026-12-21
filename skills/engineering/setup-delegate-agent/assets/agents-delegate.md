@@ -12,7 +12,13 @@ Agents in this scope, **tried in this order** —
 PLACEHOLDER_ROSTER
 
 A native agent is dispatched with the `Agent` tool and the agent file named in its roster row.
+
+<!-- cli:begin -->
+
 A cli agent is dispatched with `delegate-run`, as shown below.
+
+<!-- cli:end -->
+
 Every brief names `.agents/delegate/worker.md` as the first file to read.
 
 PLACEHOLDER_PARTY_NOTE
@@ -35,6 +41,8 @@ Route by what the work _is_, not by how big it feels:
 | Novel architecture, ambiguous requirements, security review             | **keep it here**   |
 | Touches PLACEHOLDER_NEVER                                               | **never delegate** |
 
+<!-- cli:begin -->
+
 Never-delegate paths are refused by the dispatcher regardless of approval, and both the brief and
 the returned result are scanned for credentials before they move. A secret that reaches this
 session's transcript cannot be removed afterwards, so the gate is prevention, not cleanup.
@@ -50,13 +58,19 @@ Declare `--kind` on every dispatch. It is validated against what the agent is fo
 task bounces instead of running somewhere it was never assessed for — and "why did this go there"
 has a written answer afterwards.
 
+<!-- cli:end -->
+
 Say **"don't delegate"** (or "do it yourself", "keep this here") to suppress delegation entirely
 for a request. That overrides everything below, including auto mode.
+
+<!-- cli:begin -->
 
 One line of JSON comes back. Read `.result`; open `.raw` or `.log` only when triaging a failure —
 that is the output you delegated in order not to read. A `status: question` means the sub-agent
 needs something you know: answer with `--resume SESSION_ID --prompt "your answer"`, and escalate to
 the user only if you genuinely do not know either.
+
+<!-- cli:end -->
 
 Full discipline — the assessment rubric, how to write a brief, and the failure-mode table — lives
 in the `run-delegate-agent` skill. Load it before your first dispatch.

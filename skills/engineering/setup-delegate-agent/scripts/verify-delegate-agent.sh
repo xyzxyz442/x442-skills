@@ -434,10 +434,15 @@ if git -C "$REPO" ls-files --error-unmatch .agents/delegate.json > /dev/null 2>&
     && ok manifest.narrows_only "committed .agents/delegate.json narrows only" \
     || bad manifest.narrows_only "committed .agents/delegate.json defines agents — a committed manifest must only narrow"
 fi
-for pat in ".agents/delegate/" ".delegate-agent/"; do
+for pat in ".agents/delegate/*" ".delegate-agent/"; do
   grep -qxF "$pat" "${REPO}/.gitignore" 2> /dev/null && ok gitignore.delegate_paths "gitignored: $pat" \
     || warn gitignore.delegate_paths "not gitignored: $pat — briefs and results may be committed"
 done
+# The plain directory line also excludes worker.md, which git cannot re-include once its directory
+# is excluded. An older install wrote it; a re-run of setup rewrites it.
+if grep -qxF ".agents/delegate/" "${REPO}/.gitignore" 2> /dev/null; then
+  warn gitignore.delegate_legacy ".gitignore still has the plain .agents/delegate/ line, which excludes worker.md — re-run setup-delegate-agent"
+fi
 
 echo
 echo "Summary: $P passed, $W warnings, $F failed"

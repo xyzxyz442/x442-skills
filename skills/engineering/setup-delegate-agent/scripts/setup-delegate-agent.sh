@@ -113,7 +113,7 @@ if [ "$NCLI" -gt 0 ]; then
 fi
 
 python3 -I - "$REPO/AGENTS.md" "$ASSETS/agents-delegate.md" "$RESOLVED" "${SKILL}/scripts/manifest" << 'PY'
-import json, pathlib, sys
+import json, pathlib, re, sys
 
 # The splice itself lives in manifest/splice.py so it can carry a --selftest: it used to
 # be eight lines here and silently dropped the blank line between this block and a
@@ -187,6 +187,13 @@ block = (block
          .replace("PLACEHOLDER_DECISION", decision)
          .replace("PLACEHOLDER_NEVER", never_txt))
 
+# The cli dispatch example, and the sentences that explain it, exist for the dispatcher. A roster
+# with no cli agent has no dispatcher to describe, so those spans are cut out whole.
+if any(a.get("backend") == "cli" for a in agents):
+    block = re.sub(r"<!-- cli:(begin|end) -->\n\n", "", block)
+else:
+    block = re.sub(r"<!-- cli:begin -->\n\n.*?<!-- cli:end -->\n\n", "", block, flags=re.S)
+
 text = agents_md.read_text() if agents_md.exists() else ""
 try:
     new = splice(text, block)
@@ -217,7 +224,18 @@ fi
 
 GI="${REPO}/.gitignore"
 touch "$GI"
-for entry in ".agents/delegate/" ".delegate-agent/"; do
+# worker.md and its stamp live in .agents/delegate/ and are committed, while briefs and results
+# there are not. Git cannot re-include a file under an excluded directory, so the entry ignores the
+# directory's contents and re-includes the two files. An older install wrote the plain directory
+# line; rewrite it in place, because left behind it would still exclude the whole directory.
+if grep -qxF ".agents/delegate/" "$GI" 2> /dev/null; then
+  GI_TMP="$(mktemp "${GI}.XXXXXX")"
+  awk '$0 == ".agents/delegate/" { print ".agents/delegate/*"; print "!.agents/delegate/worker.md"; print "!.agents/delegate/.version"; next } { print }' "$GI" > "$GI_TMP"
+  chmod 644 "$GI_TMP"
+  mv "$GI_TMP" "$GI"
+  echo "  ~ .gitignore .agents/delegate/ now re-includes worker.md and .version"
+fi
+for entry in ".agents/delegate/*" "!.agents/delegate/worker.md" "!.agents/delegate/.version" ".delegate-agent/"; do
   grep -qxF "$entry" "$GI" 2> /dev/null || {
     printf '%s\n' "$entry" >> "$GI"
     echo "  + .gitignore $entry"
