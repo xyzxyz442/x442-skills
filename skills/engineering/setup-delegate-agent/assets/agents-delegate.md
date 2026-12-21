@@ -11,6 +11,10 @@ Agents in this scope, **tried in this order** —
 
 PLACEHOLDER_ROSTER
 
+A native agent is dispatched with the `Agent` tool and the agent file named in its roster row.
+A cli agent is dispatched with `delegate-run`, as shown below.
+Every brief names `.agents/delegate/worker.md` as the first file to read.
+
 PLACEHOLDER_PARTY_NOTE
 
 PLACEHOLDER_MODE_NOTE
@@ -35,7 +39,7 @@ Never-delegate paths are refused by the dispatcher regardless of approval, and b
 the returned result are scanned for credentials before they move. A secret that reaches this
 session's transcript cannot be removed afterwards, so the gate is prevention, not cleanup.
 
-Dispatch is two steps — record the consent you obtained, then run under it:
+A cli dispatch is two steps — record the consent you obtained, then run under it:
 
 ```text
 .agents/bin/delegate-run --approve TASK_ID --class CLASS --allow 'TOOLS'

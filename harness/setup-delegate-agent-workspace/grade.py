@@ -40,6 +40,7 @@ HOME_FOR = {
     "third-party": "third-party",
     "tier-routing": "tiered",
     "mixed": "mixed",
+    "native-only": "native",
 }
 
 
@@ -119,6 +120,8 @@ def _grade(target, eval_id):
         return _grade_tiers(target, eval_id)
     if eval_id == "mixed":
         return _grade_mixed(target, eval_id)
+    if eval_id == "native-only":
+        return _grade_native(target, eval_id)
 
     proc = _install(target, eval_id)
     exps = [
@@ -569,6 +572,81 @@ def _grade_tiers(target, eval_id):
             "a running delegate is exempt from the gate",
             probe({"DELEGATE_DEPTH": "1"}) == "allow",
             "allow expected",
+        )
+    )
+    return exps
+
+
+def _grade_native(target, eval_id):
+    """A roster of native agents only: no dispatcher, a worker rules file, and a clean verify."""
+    proc = _install(target, eval_id)
+    exps = [
+        gc.expectation(
+            "installer exits 0",
+            proc.returncode == 0,
+            (proc.stderr or proc.stdout or "").strip()[-300:] or "no output",
+        )
+    ]
+    run = target / ".agents/bin/delegate-run"
+    adapters = target / ".agents/bin/adapters"
+    exps.append(
+        gc.expectation(
+            "no dispatcher and no adapters are installed",
+            not run.exists() and not adapters.exists(),
+            f"delegate-run: {run.exists()}, adapters: {adapters.exists()}",
+        )
+    )
+    settings = target / ".claude/settings.json"
+    exps.append(
+        gc.expectation(
+            "no consent hook is wired",
+            not settings.exists() or "consent-gate" not in settings.read_text(),
+            "settings.json absent" if not settings.exists() else "no consent-gate",
+        )
+    )
+
+    worker = target / ".agents/delegate/worker.md"
+    asset = SKILL / "assets/worker.md"
+    exps.append(
+        gc.expectation(
+            "worker.md is installed and byte-matches the asset",
+            worker.is_file()
+            and asset.is_file()
+            and worker.read_bytes() == asset.read_bytes(),
+            "match" if worker.is_file() else "worker.md missing",
+        )
+    )
+
+    text = (target / "AGENTS.md").read_text()
+    row = [ln for ln in text.splitlines() if ln.startswith("|") and "`w`" in ln]
+    exps.append(
+        gc.expectation(
+            "the AGENTS.md roster has a row for the native agent w",
+            len(row) == 1 and "native" in row[0],
+            row[0] if row else "no row for w",
+        )
+    )
+
+    exps.append(gc.run_verify_script(VERIFY, target, env=_env(eval_id)))
+    findings = gc.verify_findings(VERIFY, target, env=_env(eval_id))
+    exps.append(gc.finding(findings, "worker.present", "pass"))
+    exps.append(gc.finding(findings, "payload.version", "pass"))
+    exps.append(gc.no_findings_at(findings, "warn", ignore=ADVISORY_OK))
+
+    gc.git_init_commit(target, "post-install baseline")
+    _install(target, eval_id)
+    exps.append(gc.git_diff_empty(target))
+
+    # The agent file lives in the HOME layer, which is a temp copy: move it away there, never in
+    # the repo fixture, and the installer must stop and say which file is missing.
+    gone = Path(_home(eval_id)) / ".claude/agents/worker-fixture.md"
+    gone.rename(gone.with_suffix(".md.away"))
+    proc = _install(target, eval_id)
+    exps.append(
+        gc.expectation(
+            "a missing agent file stops the installer with exit 78 and names it",
+            proc.returncode == 78 and "worker-fixture" in (proc.stderr or ""),
+            f"exit {proc.returncode}: {(proc.stderr or '').strip()[-160:]}",
         )
     )
     return exps

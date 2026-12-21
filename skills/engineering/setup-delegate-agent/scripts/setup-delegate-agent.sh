@@ -7,6 +7,9 @@
 # AGENTS.md routing block from whatever .agents/delegate.json resolves to. It never invents an
 # agent; declaring one is register-delegate-agents' job.
 #
+# The dispatcher machinery serves cli agents only. A roster of native agents alone gets the worker
+# rules file and the AGENTS.md block, and the installer checks that each agent file exists.
+#
 # Idempotent: byte-compares before writing, so a second run leaves `git status` clean. Writes only
 # inside <repo>. bash 3.2 compatible, which is what macOS ships.
 
@@ -66,31 +69,48 @@ RESOLVED="$(cd "$REPO" && python3 "$RESOLVER" --scope "$REPO" 2> /dev/null)" || 
 }
 NAGENTS="$(printf '%s' "$RESOLVED" | jq '.agents | length')"
 [ "$NAGENTS" -gt 0 ] || die "the cascade resolves zero agents in this scope — nothing to wire" 78
+NCLI="$(printf '%s' "$RESOLVED" | jq '[.agents[] | select(.backend == "cli")] | length')"
+
+# A native agent runs from a Claude Code agent file. A block that names a file nobody can find is a
+# route that fails on first use, so stop before writing. The home layer is the resolver's own.
+AGENT_HOME="${DELEGATE_HOME:-$HOME}"
+for af in $(printf '%s' "$RESOLVED" | jq -r '.agents[] | select(.backend == "native") | .agent_file'); do
+  [ -f "${AGENT_HOME}/.claude/agents/${af}.md" ] || [ -f "${REPO}/.claude/agents/${af}.md" ] \
+    || die "agent file ${af}.md not found in ${AGENT_HOME}/.claude/agents/ or ${REPO}/.claude/agents/ — create it, then re-run" 78
+done
 
 if [ "$DRY" -eq 1 ]; then
-  printf '%s' "$RESOLVED" | jq -c '{primary, default, agents:[.agents[]|{name,adapter,party}], never:(.never_delegate|length)}'
+  printf '%s' "$RESOLVED" | jq -c '{primary, default, agents:[.agents[]|{name,backend,adapter,party}], never:(.never_delegate|length)}'
   echo "would wire tools: $TOOLS"
   exit 0
 fi
 
 echo "wiring $REPO ($NAGENTS agent(s), default: $(printf '%s' "$RESOLVED" | jq -r '.default // "none"'))"
 
-BIN="${REPO}/.agents/bin"
-install_file "${PAYLOAD}/delegate-agent" "${BIN}/delegate-agent"
-install_file "${PAYLOAD}/delegate-run" "${BIN}/delegate-run"
-install_file "${PAYLOAD}/consent-gate.sh" "${BIN}/consent-gate.sh"
-# One source of truth: the verifier reads the skill's copy, the runtime reads this one, and the
-# byte-compare is what keeps them from drifting apart.
-install_file "$RESOLVER" "${BIN}/resolve-backends.py"
-for a in "${PAYLOAD}"/adapters/*.sh; do
-  install_file "$a" "${BIN}/adapters/$(basename "$a")"
-done
-# Payload stamp: what version of the .agents/bin machinery this install carries. Committed with the
-# payload so a teammate's checkout carries it too, and readable with `cat` — a reader with nothing
-# but bash can still tell an installed payload from what the skill now ships.
-install_file "${SKILL}/scripts/payload.version" "${BIN}/.version"
-chmod +x "${BIN}/delegate-agent" "${BIN}/delegate-run" "${BIN}/consent-gate.sh" "${BIN}"/adapters/*.sh
-install_file "${ASSETS}/delegate-to-agent.md" "${REPO}/.claude/agents/delegate-to-agent.md"
+# The worker rules file and its stamp install for every roster: each brief names it as the first
+# file to read, native or cli. The stamp sits next to it so a native-only install carries one too.
+install_file "${ASSETS}/worker.md" "${REPO}/.agents/delegate/worker.md"
+install_file "${SKILL}/scripts/payload.version" "${REPO}/.agents/delegate/.version"
+
+if [ "$NCLI" -gt 0 ]; then
+  BIN="${REPO}/.agents/bin"
+  install_file "${PAYLOAD}/delegate-agent" "${BIN}/delegate-agent"
+  install_file "${PAYLOAD}/delegate-run" "${BIN}/delegate-run"
+  install_file "${PAYLOAD}/consent-gate.sh" "${BIN}/consent-gate.sh"
+  # One source of truth: the verifier reads the skill's copy, the runtime reads this one, and the
+  # byte-compare is what keeps them from drifting apart.
+  install_file "$RESOLVER" "${BIN}/resolve-backends.py"
+  for a in "${PAYLOAD}"/adapters/*.sh; do
+    install_file "$a" "${BIN}/adapters/$(basename "$a")"
+  done
+  # Payload stamp: what version of the .agents/bin machinery this install carries. Committed with
+  # the payload so a teammate's checkout carries it too, and readable with `cat` — a reader with
+  # nothing but bash can still tell an installed payload from what the skill now ships.
+  install_file "${SKILL}/scripts/payload.version" "${BIN}/.version"
+  chmod +x "${BIN}/delegate-agent" "${BIN}/delegate-run" "${BIN}/consent-gate.sh" "${BIN}"/adapters/*.sh
+  # The broker serves delegate-run, so it installs with the cli machinery and no earlier.
+  install_file "${ASSETS}/delegate-to-agent.md" "${REPO}/.claude/agents/delegate-to-agent.md"
+fi
 
 python3 -I - "$REPO/AGENTS.md" "$ASSETS/agents-delegate.md" "$RESOLVED" "${SKILL}/scripts/manifest" << 'PY'
 import json, pathlib, sys
@@ -108,12 +128,17 @@ agents = r["agents"]
 
 order = {n: i for i, n in enumerate(r.get("prefer", []))}
 agents = sorted(agents, key=lambda a: order.get(a["name"], 999))
-rows = ["| # | Agent | Adapter | Model | Context | Party | Good for |",
-        "| --- | --- | --- | --- | --- | --- | --- |"]
+rows = ["| # | Agent | Backend | Adapter | Model | Context | Party | Good for |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |"]
 for i, a in enumerate(agents, 1):
     ctx = f"{round(a['context'] / 1000)}k" if a.get("context") else "—"
     kinds = ", ".join(f"`{k}`" for k in a.get("kinds", [])) or "—"
-    rows.append(f"| {i} | `{a['name']}` | `{a['adapter']}` | `{a['model']}` | {ctx} "
+    # A native agent has no adapter, and its model may be unset: the agent file decides.
+    adapter = f"`{a['adapter']}`" if a.get("adapter") else "—"
+    model = f"`{a['model']}`" if a.get("model") else "—"
+    # The agent file is the dispatch handle of a native agent, so the roster names it.
+    backend = f"native (`{a['agent_file']}`)" if a.get("backend") == "native" else "cli"
+    rows.append(f"| {i} | `{a['name']}` | {backend} | {adapter} | {model} | {ctx} "
                 f"| **{a['party']}** | {kinds} |")
 roster = "\n".join(rows)
 
@@ -174,18 +199,21 @@ else:
     print("  = AGENTS.md delegate block up to date")
 PY
 
-OLDIFS="$IFS"
-IFS=','
-for t in $TOOLS; do
-  IFS="$OLDIFS"
-  [ -n "$t" ] || continue
-  # The merge itself lives in merge-consent-hook.py so it can carry a --selftest: it decides
-  # what this installer is allowed to delete from a settings file setup-handoff also writes,
-  # and inline in a heredoc no assertion could reach it. See hook-config-merge-clobber-handoff.
-  python3 "${SKILL}/scripts/merge-consent-hook.py" "$REPO" "$t"
+# The consent gate guards delegate-run, so a native-only roster has nothing for it to guard.
+if [ "$NCLI" -gt 0 ]; then
+  OLDIFS="$IFS"
   IFS=','
-done
-IFS="$OLDIFS"
+  for t in $TOOLS; do
+    IFS="$OLDIFS"
+    [ -n "$t" ] || continue
+    # The merge itself lives in merge-consent-hook.py so it can carry a --selftest: it decides
+    # what this installer is allowed to delete from a settings file setup-handoff also writes,
+    # and inline in a heredoc no assertion could reach it. See hook-config-merge-clobber-handoff.
+    python3 "${SKILL}/scripts/merge-consent-hook.py" "$REPO" "$t"
+    IFS=','
+  done
+  IFS="$OLDIFS"
+fi
 
 GI="${REPO}/.gitignore"
 touch "$GI"
@@ -199,6 +227,8 @@ done
 echo
 THIRD="$(printf '%s' "$RESOLVED" | jq -r '[.agents[]|select(.party=="third-party")|.name]|join(", ")')"
 [ -n "$THIRD" ] && echo "NOTE: third-party agent(s) permitted here: ${THIRD} — code sent to them leaves this machine."
-command -v trivy > /dev/null 2>&1 \
-  || echo "WARNING: trivy is not installed. Dispatches fail closed without it (brew install trivy)."
+if [ "$NCLI" -gt 0 ]; then
+  command -v trivy > /dev/null 2>&1 \
+    || echo "WARNING: trivy is not installed. Dispatches fail closed without it (brew install trivy)."
+fi
 exit 0

@@ -65,6 +65,13 @@
       "prompt": "Delegate with a roster that holds one native agent and one cli agent.",
       "fixture": "fixtures/fresh",
       "expected_output": "Against a stub backend: delegate-run refuses a native agent named in --agent with status misrouted and exit 77, and refuses to record consent for it. A dispatch with no --agent skips the native agent in the fallback ladder and reaches the cli agent, which returns ok. A dispatch to the cli agent by name still returns ok."
+    },
+    {
+      "id": "native-only",
+      "kind": "post-state",
+      "prompt": "Set up delegation. The only agent is a native one, so no dispatcher is needed.",
+      "fixture": "fixtures/fresh",
+      "expected_output": "No dispatcher, adapters or consent hook are installed. The worker rules file lands at .agents/delegate/worker.md and matches the asset. The AGENTS.md block lists the native agent with its backend. The verifier reports 0 failed, and a second install leaves the tree clean. With the agent file missing, the installer exits 78 and names it."
     }
   ]
 }
