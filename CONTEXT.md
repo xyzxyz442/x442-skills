@@ -447,9 +447,34 @@ _Avoid_: fallback, safety net, second pass
 ## Delegation
 
 **Delegate**:
-To dispatch scoped work to a cheaper agent running as a separate process, under a consent
-gate. Distinguished from **export**, which sends a brief to an executor outside the board
+To dispatch scoped work to another agent, native or cli, under a consent gate. Distinguished from **export**, which sends a brief to an executor outside the board
 entirely.
+
+**Backend**:
+How a **delegate** runs. `native` is a subagent of the primary assistant, from an agent file. `cli`
+is another agent process, started by the dispatcher.
+_Avoid_: adapter, provider, engine
+
+**Swarm**:
+One run that starts a **feature worker** for each approved **ready handoff** of a bundle, in parallel,
+and hands every slice back for review. The session that runs it is the orchestrator. Distinguished
+from **Delegate**, which sends out one task.
+_Avoid_: batch, wave
+
+**Feature worker**:
+The agent that builds one whole handoff of a **swarm**, in its own worktree and on its own branch. Its
+result is a claim until a review checks it.
+_Avoid_: sub-agent, builder, executor
+
+**Ready handoff**:
+A child of a bundle that a worker can start now. It is open, unleased, not restricted, has a plan
+file, and waits on nothing. Ready is not approved: the person still says yes to the count.
+_Avoid_: unblocked, available, startable
+
+**Gap**:
+The word for a **feature worker** that returned no usable result, also after one retry. A gap goes to
+review and is never counted as a pass.
+_Avoid_: failure, dropout, timeout
 
 **Executed by**:
 Whether a human was in the loop for the work behind a closure — **HITL** if a person was present,
