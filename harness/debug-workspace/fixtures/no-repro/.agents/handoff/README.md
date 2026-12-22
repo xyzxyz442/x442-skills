@@ -201,7 +201,7 @@ the first reason that applies, in this order:
 
 1. No doc has its id, or the doc is a bundle or a standalone doc.
 2. Its `status` is not `open`, or it waits for a review.
-3. It is `sensitivity: restricted`.
+3. Its `sensitivity` is anything but `normal`.
 4. It has no `plan:`, or the plan file does not exist.
 5. A `depends_on` entry has not landed.
 6. Somebody holds a live lease on it. Your own lease counts too.
@@ -210,7 +210,8 @@ the first reason that applies, in this order:
 A ready child also shows the number of `### Task` headings in its plan, and a call estimate of
 `tasks × 3 + 1`. A plan with no such heading shows `unknown`. The plan is read from the board's
 repository. On a board with a repository of its own, it is read from the checkout you run the
-command in. The command writes nothing and starts nothing, and it exits 0 whenever it can read the
+command in. Like every read, it never contacts the remote, so a lease taken on another machine shows only after
+a fetch. `claim` and `export` do check the remote. The command writes nothing and starts nothing, and it exits 0 whenever it can read the
 bundle. `--json` prints `{"bundle", "children": [{"id", "ready", "reason", "severity", "plan",
 "tasks", "calls"}]}`, with `null` for a value that is not known. `tasks` and `calls` are given for a
 ready child only.

@@ -229,7 +229,8 @@ handoff ready <parent> --json     # the same, for a tool to read
 
 A child is ready when it is open, unleased and not restricted, its plan file exists, and every
 `depends_on` entry has landed. A child that was exported and has no result yet is in flight, so it
-is not ready. The estimate is `tasks × 3 + 1` LLM calls. `ready` starts nothing, and its estimate is
+is not ready. It reads this clone only, so a lease taken on another machine shows after a
+fetch; `claim` still checks the remote. The estimate is `tasks × 3 + 1` LLM calls. `ready` starts nothing, and its estimate is
 not an approval: ask the person before you start several workers.
 
 Then fill the doc (`.agents/handoff/<id>.md`): **Context** (symptom → root cause), **Where**

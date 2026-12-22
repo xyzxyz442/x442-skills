@@ -7923,7 +7923,7 @@ plan_tasks() { # path -> integer
 # The first reason a fan-out may not start this child now; empty when it may. The order runs from
 # what the doc IS to what is happening to it, so the reason names the thing to fix first.
 not_ready_reason() { # doc-path id -> reason, or nothing
-  local f="$1" id="$2" st plan dep kind owner exp
+  local f="$1" id="$2" st rv sens plan dep kind owner exp
   is_orchestrator "$f" && {
     printf 'a bundle — run handoff ready %s' "$id"
     return
@@ -7937,14 +7937,32 @@ not_ready_reason() { # doc-path id -> reason, or nothing
     printf 'status is %s' "${st:-not set}"
     return
   }
-  [ "$(meta "$f" review)" = "pending" ] && {
-    printf 'awaiting review'
-    return
-  }
-  is_restricted "$f" && {
-    printf 'restricted — work on it in a session'
-    return
-  }
+  # Both fields fail closed: only a value known to be safe passes. A hand-edited `restricted # note`
+  # reads as normal through doc_sensitivity, and here that would offer the doc to a worker.
+  rv="$(meta "$f" review)"
+  case "$rv" in
+    '' | done) ;;
+    pending)
+      printf 'awaiting review'
+      return
+      ;;
+    *)
+      printf 'review is %s, not done' "$rv"
+      return
+      ;;
+  esac
+  sens="$(meta "$f" sensitivity)"
+  case "$sens" in
+    '' | normal) ;;
+    restricted)
+      printf 'restricted — work on it in a session'
+      return
+      ;;
+    *)
+      printf 'sensitivity is %s, not normal' "$sens"
+      return
+      ;;
+  esac
   plan="$(meta "$f" plan)"
   [ -n "$plan" ] || {
     printf 'no plan'

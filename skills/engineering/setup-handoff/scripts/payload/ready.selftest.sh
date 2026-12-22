@@ -171,3 +171,26 @@ rd_load
 chk "a second export clears the old result date" "" "$(meta "$RDB/rd-again-handoff.md" result_at)"
 chk "and the child is in flight" "in flight — exported $(date '+%Y-%m-%d'), no result" "$(rd_why rd-again)"
 chk "who reported the first result is kept" "Alice" "$(meta "$RDB/rd-again-handoff.md" result_from)"
+
+# A hand-edited value with trailing text is not an exact match. The CLI reads such a sensitivity as
+# normal, so ready accepts only the values it knows to be safe and refuses the rest.
+printf '\nready fails closed on a sensitivity or review value it does not know\n'
+rd_new rd-odd --title "Odd values" --plan "$RDP"
+hb "$RD" children add rd-suite rd-odd > /dev/null
+rd_set() { # key value -> write the raw line into rd-odd's frontmatter, with no trimming
+  set_field "$RDB/rd-odd-handoff.md" "$1" "$2"
+  rd_load
+}
+rd_set sensitivity "normal"
+chk "normal is ready" "null" "$(rd_why rd-odd)"
+rd_set sensitivity "restricted  "
+chk "restricted with trailing spaces is not ready" "false" "$(rd_get rd-odd-handoff ready)"
+rd_set sensitivity "restricted # do not send"
+chk "restricted with a comment is not ready" "sensitivity is restricted # do not send, not normal" "$(rd_why rd-odd)"
+rd_set sensitivity "Restricted"
+chk "restricted in another case is not ready" "false" "$(rd_get rd-odd-handoff ready)"
+rd_set sensitivity "normal"
+rd_set review "pending "
+chk "a pending review with a trailing space is not ready" "false" "$(rd_get rd-odd-handoff ready)"
+rd_set review "done"
+chk "a review that is done does not block" "null" "$(rd_why rd-odd)"
