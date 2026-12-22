@@ -193,7 +193,27 @@ therefore reads `MISSING` for the bundle's whole life — is not a failure mode 
 ./handoff children auth-suite                  # print the table without writing anything
 ./handoff children add auth-suite audit-logs   # grow the bundle (the child need not exist yet)
 ./handoff children rm auth-suite token-refresh # prune it
+./handoff ready auth-suite                     # which children a worker could start now
 ```
+
+`ready <bundle> [--json]` lists each child as ready or not ready. A child that is not ready shows
+the first reason that applies, in this order:
+
+1. No doc has its id, or the doc is a bundle or a standalone doc.
+2. Its `status` is not `open`, or it waits for a review.
+3. It is `sensitivity: restricted`.
+4. It has no `plan:`, or the plan file does not exist.
+5. A `depends_on` entry has not landed.
+6. Somebody holds a live lease on it. Your own lease counts too.
+7. It is **in flight**: it was exported and no result came back.
+
+A ready child also shows the number of `### Task` headings in its plan, and a call estimate of
+`tasks × 3 + 1`. A plan with no such heading shows `unknown`. The plan is read from the board's
+repository. On a board with a repository of its own, it is read from the checkout you run the
+command in. The command writes nothing and starts nothing, and it exits 0 whenever it can read the
+bundle. `--json` prints `{"bundle", "children": [{"id", "ready", "reason", "severity", "plan",
+"tasks", "calls"}]}`, with `null` for a value that is not known. `tasks` and `calls` are given for a
+ready child only.
 
 `import` copies a file in (never moves it), normalizing its frontmatter (`id/title/type/status/
 created/updated`); if the source has no YAML frontmatter, a fresh block is prepended above the

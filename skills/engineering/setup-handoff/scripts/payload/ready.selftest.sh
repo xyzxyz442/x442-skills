@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# `handoff ready` cases: each reason a child of a bundle is not ready, the call estimate, and the
+# promise that the command writes nothing.
+# Not run on its own — handoff.selftest.sh sources it, so it uses that suite's frozen payload
+# ($SRC), its helpers (mkboard, hb, chk, chk_contains, now) and its pass/fail counters.
+# Run: bash handoff.selftest.sh
+[ -n "${SRC:-}" ] && declare -F mkboard > /dev/null || {
+  echo "ready.selftest.sh is sourced by handoff.selftest.sh — run that instead." >&2
+  exit 2
+}
+
+RD="$(mkboard)"
+RDB="$RD/.agents/handoff"
+RDP=docs/plans/two.md
+mkdir -p "$RD/docs/plans"
+printf '# plan\n\n### Task 1: One\n\n### Task 2: Two\n' > "$RD/$RDP"
+printf '# plan with no task heading\n' > "$RD/docs/plans/none.md"
+
+# stdout only: a warning on stderr must not land inside the JSON.
+rd_load() { RDJ="$(cd "$RD" && ./.agents/handoff/handoff ready rd-suite --json 2> /dev/null)"; }
+rd_get() { # child-id field... -> the values joined by spaces, as JSON spells them
+  printf '%s' "$RDJ" | python3 -I -c 'import json, sys
+rows = {c["id"]: c for c in json.loads(sys.stdin.buffer.read().decode("utf-8"))["children"]}
+vals = [rows[sys.argv[1]][k] for k in sys.argv[2:]]
+out = " ".join(v if isinstance(v, str) else json.dumps(v) for v in vals)
+sys.stdout.buffer.write(out.encode("utf-8"))' "$@" 2> /dev/null
+}
+rd_why() { rd_get "$1-handoff" reason; }
+rd_new() { hb "$RD" new "$@" > /dev/null; } # id flags...
+
+rd_new rd-ok --title "Ready one" --plan "$RDP" --severity high
+rd_new rd-nohead --title "No headings" --plan docs/plans/none.md
+rd_new rd-nest --orchestrator --children rd-ok --title "Nested"
+rd_new rd-ref --standalone --title "Reference"
+rd_new rd-blocked --title "Blocked" --plan "$RDP"
+hb "$RD" release rd-blocked --status blocked --blocked-on "external: vendor" > /dev/null
+rd_new rd-done --title "Done" --plan "$RDP"
+hb "$RD" release rd-done --status done --verified-by "file.sh:1" > /dev/null
+rd_new rd-review --title "Review" --plan "$RDP"
+hb "$RD" release rd-review --for-review "built" > /dev/null
+rd_new rd-secret --title "Restricted" --plan "$RDP" --sensitivity restricted
+rd_new rd-noplan --title "No plan"
+rd_new rd-later --title "Plan later" --plan docs/plans/later.md
+rd_new rd-dep --title "Waits" --plan "$RDP" --after rd-ok
+rd_new rd-depdone --title "Dependency landed" --plan "$RDP" --after rd-done
+rd_new rd-held --title "Held" --plan "$RDP"
+HANDOFF_SESSION_ID=sess-a hb "$RD" claim rd-held "working" > /dev/null
+rd_new rd-stale --title "Stale lease" --plan "$RDP"
+HANDOFF_SESSION_ID=sess-a hb "$RD" claim rd-stale "crashed" > /dev/null
+grep -v '^expires=' "$RDB/.locks/rd-stale-handoff/owner" > "$RDB/.locks/rd-stale-handoff/owner.t"
+printf 'expires=1\n' >> "$RDB/.locks/rd-stale-handoff/owner.t"
+mv "$RDB/.locks/rd-stale-handoff/owner.t" "$RDB/.locks/rd-stale-handoff/owner"
+rd_new rd-flight --title "In flight" --plan "$RDP"
+hb "$RD" export rd-flight --to worker-a --no-claim > /dev/null
+rd_new rd-suite --orchestrator --title "Suite" --children \
+  rd-ok,rd-nohead,rd-gone,rd-nest,rd-ref,rd-blocked,rd-done,rd-review,rd-secret,rd-noplan,rd-later,rd-dep,rd-depdone,rd-held,rd-stale,rd-flight
+
+printf '\nready names each child ready, or the first reason it is not\n'
+rd_load
+chk "a ready child has no reason" "true null" "$(rd_get rd-ok-handoff ready reason)"
+chk "its estimate is tasks x 3 + 1" "2 7" "$(rd_get rd-ok-handoff tasks calls)"
+chk "its severity and plan are reported" "high $RDP" "$(rd_get rd-ok-handoff severity plan)"
+chk "a missing child is named" "MISSING — no doc has this id" "$(rd_why rd-gone)"
+chk "a nested bundle is not ready" "a bundle — run handoff ready rd-nest-handoff" "$(rd_why rd-nest)"
+chk "a standalone child is not ready" "a standalone doc, not work" "$(rd_why rd-ref)"
+chk "a blocked child is not ready" "status is blocked" "$(rd_why rd-blocked)"
+chk "a done child is not ready" "status is done" "$(rd_why rd-done)"
+chk "a child in review is not ready" "awaiting review" "$(rd_why rd-review)"
+chk "a restricted child is not ready" "restricted — work on it in a session" "$(rd_why rd-secret)"
+chk "a child with no plan is not ready" "no plan" "$(rd_why rd-noplan)"
+chk "an absent plan file is named" "plan file not found: docs/plans/later.md" "$(rd_why rd-later)"
+chk "an open dependency is named" "waits on rd-ok-handoff (open) — Ready one" "$(rd_why rd-dep)"
+chk "a done dependency does not block" "null" "$(rd_why rd-depdone)"
+chk "a live lease blocks" "leased by test (sess-a)" "$(rd_why rd-held)"
+chk "an expired lease does not block" "null" "$(rd_why rd-stale)"
+chk "an export with no result is in flight" "in flight — exported $(date '+%Y-%m-%d'), no result" "$(rd_why rd-flight)"
+chk "a not-ready child carries no estimate" "false null null" "$(rd_get rd-dep-handoff ready tasks calls)"
+chk "a lease this session holds blocks too" "leased by test (sess-a)" \
+  "$(HANDOFF_SESSION_ID=sess-a rd_load && rd_why rd-held)"
+
+printf '\nready shows unknown, never 0, for a plan with no task heading\n'
+chk "the child is ready with no estimate" "true null null" "$(rd_get rd-nohead-handoff ready tasks calls)"
+RDT="$(hb "$RD" ready rd-suite)"
+chk "its table row says unknown twice" "rd-nohead-handoff yes unknown unknown" \
+  "$(printf '%s\n' "$RDT" | awk '$1 == "rd-nohead-handoff" { print $1, $2, $3, $4 }')"
+chk "a ready table row has the estimate" "rd-ok-handoff yes 2 7" \
+  "$(printf '%s\n' "$RDT" | awk '$1 == "rd-ok-handoff" { print $1, $2, $3, $4 }')"
+chk "the table starts with the count" "Bundle rd-suite-handoff — 4 ready of 16" "$(printf '%s\n' "$RDT" | sed -n 1p)"
+chk_contains "the table gives a not-ready reason" "$(printf '%s\n' "$RDT" | grep '^rd-noplan-handoff ')" "no plan"
+chk_contains "the table says what the calls are" "$RDT" "Calls are an estimate: tasks × 3 + 1."
+
+printf '\nplan_tasks counts headings outside code fences\n'
+cat > "$RD/fences.md" << 'DOCEOF'
+### Task 1: Real
+
+```text
+### Task 90: fenced
+```
+
+````markdown
+### Task 91: in the outer fence
+```bash
+### Task 92: in the inner fence
+```
+### Task 93: still in the outer fence
+````
+
+~~~
+### Task 94: tilde fence
+```
+### Task 95: a backtick line does not close a tilde fence
+~~~
+
+### Task 2: Real too
+#### Task 96: a deeper heading
+### Tasks overview
+DOCEOF
+chk "only the two real headings count" "2" "$(plan_tasks "$RD/fences.md")"
+chk "a plan with none counts 0" "0" "$(plan_tasks "$RD/docs/plans/none.md")"
+
+printf '\nready finds the plan from any folder and on a dedicated board\n'
+chk "a subfolder gives the same answer" "$RDT" "$(cd "$RD/docs/plans" && "$RDB/handoff" ready rd-suite 2>&1)"
+RDD="$(mktemp -d)" # a dedicated board: its folder is its own git root and holds no plan
+git -C "$RDD" init -q
+mkdir -p "$RDD/scripts" "$RDD/templates" "$RDD/archive"
+cp "$SRC/handoff" "$RDD/handoff"
+cp "$SRC/config.sh" "$RDD/scripts/config.sh"
+cp "$TPL"/handoff-*-template.md "$RDD/templates/"
+rd_ded() { (cd "$RD/docs" && HANDOFF_BOARD_PATH="$RDD" bash "$RDD/handoff" "$@") 2>&1; }
+rd_ded new dd-a --title "Dedicated" --plan "$RDP" > /dev/null
+rd_ded new dd-suite --orchestrator --children dd-a --title "Dedicated suite" > /dev/null
+chk "a plan is read from the caller's checkout" "dd-a-handoff yes 2 7" \
+  "$(rd_ded ready dd-suite | awk '$1 == "dd-a-handoff" { print $1, $2, $3, $4 }')"
+
+printf '\nready is read-only and refuses a bad call\n'
+rd_sums() { (cd "$RDB" && find . -type f | LC_ALL=C sort | while IFS= read -r one; do cksum "$one"; done); }
+RDS="$(rd_sums)"
+RDRC=0
+hb "$RD" ready rd-suite > /dev/null || RDRC=$?
+hb "$RD" ready rd-suite --json > /dev/null || RDRC=$?
+chk "it exits 0 on a bundle it can read" "0" "$RDRC"
+chk "no file on the board changed" "$RDS" "$(rd_sums)"
+chk_contains "a coordination doc is not a bundle" "$(hb "$RD" ready rd-ok)" "rd-ok-handoff is not a bundle"
+chk_contains "an unknown id is named" "$(hb "$RD" ready rd-nothing)" "no such handoff: rd-nothing-handoff"
+chk_contains "no id gives the usage" "$(hb "$RD" ready)" "usage: handoff ready"
+chk_contains "two ids give the usage" "$(hb "$RD" ready rd-suite rd-nest)" "usage: handoff ready"
+chk_contains "an unknown flag is refused" "$(hb "$RD" ready rd-suite --bogusflag)" "unknown flag: --bogusflag"
+# A hand-edited value is untrusted text: a quote and a backslash must not break the JSON.
+awk '/^plan: / { print "plan: docs/a\"b\\c.md"; next } { print }' "$RDB/rd-later-handoff.md" > "$RDB/rd-later.t"
+cat "$RDB/rd-later.t" > "$RDB/rd-later-handoff.md"
+rm -f "$RDB/rd-later.t"
+rd_load
+chk "a quote in a plan path keeps the JSON valid" 'docs/a"b\c.md' "$(rd_get rd-later-handoff plan)"

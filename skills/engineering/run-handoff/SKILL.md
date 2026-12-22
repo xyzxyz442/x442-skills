@@ -220,6 +220,18 @@ handoff children add <parent> <child>      # grow the bundle (the child need not
 handoff children rm  <parent> <child>      # prune it
 ```
 
+To see which children can start now, ask the board instead of opening each doc:
+
+```text
+handoff ready <parent>            # ready or not, the first reason, and a call estimate
+handoff ready <parent> --json     # the same, for a tool to read
+```
+
+A child is ready when it is open, unleased and not restricted, its plan file exists, and every
+`depends_on` entry has landed. A child that was exported and has no result yet is in flight, so it
+is not ready. The estimate is `tasks × 3 + 1` LLM calls. `ready` starts nothing, and its estimate is
+not an approval: ask the person before you start several workers.
+
 Then fill the doc (`.agents/handoff/<id>.md`): **Context** (symptom → root cause), **Where**
 (concrete `file:line` in the target repo — read the code, do not guess), **Verify** (how the next
 agent confirms it against the _live_ code), **Decisions**, **Suggested skills** (which skills the
