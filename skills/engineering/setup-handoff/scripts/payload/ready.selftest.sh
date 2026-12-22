@@ -194,3 +194,73 @@ rd_set review "pending "
 chk "a pending review with a trailing space is not ready" "false" "$(rd_get rd-odd-handoff ready)"
 rd_set review "done"
 chk "a review that is done does not block" "null" "$(rd_why rd-odd)"
+
+# Review findings on `ready`: each state below needs a hand edit or an odd title, so the CLI never
+# writes it, but the board is a folder of text files and anyone can.
+# A board of its own: `ready` walks the whole bundle on each read, and the one above is long.
+RD="$(mkboard)"
+RDB="$RD/.agents/handoff"
+mkdir -p "$RD/docs/plans"
+printf '# plan\n\n### Task 1: One\n' > "$RD/$RDP"
+rd_new rd-ok --title "Ready one" --plan "$RDP"
+rd_new rd-suite --orchestrator --title "Suite" --children rd-ok
+printf '\nready refuses a hand-edited plan path that new --plan refuses\n'
+rd_new rd-shape --title "Plan shape" --plan "$RDP"
+hb "$RD" children add rd-suite rd-shape > /dev/null
+rd_plan() { # value -> write it raw into rd-shape's plan field
+  set_field "$RDB/rd-shape-handoff.md" plan "$1"
+  rd_load
+}
+RDOUT="plan is not a relative path inside the repository"
+rd_plan "docs/../$RDP"
+chk "a .. segment is not ready, though the file exists" "$RDOUT: docs/../$RDP" "$(rd_why rd-shape)"
+rd_plan "/$RDP"
+chk "a leading / is not ready" "$RDOUT: /$RDP" "$(rd_why rd-shape)"
+cp "$RD/$RDP" "$RD/docs/plans/two..v2.md"
+rd_plan "docs/plans/two..v2.md"
+chk "two dots inside a file name are fine" "null" "$(rd_why rd-shape)"
+
+printf '\nan open doc moved into archive/ by hand has not landed\n'
+rd_new rd-moved --title "Moved" --plan "$RDP"
+rd_new rd-waits --title "Waits on it" --plan "$RDP" --after rd-moved
+hb "$RD" children add rd-suite rd-moved rd-waits > /dev/null
+mv "$RDB/rd-moved-handoff.md" "$RDB/archive/rd-moved-handoff.md"
+rd_load
+chk "the archived child is not ready" "status is open, but the doc is in archive/" "$(rd_why rd-moved)"
+chk "a child that depends on it waits" "waits on rd-moved-handoff (open, in archive/) — Moved" "$(rd_why rd-waits)"
+chk_contains "claim warns about it too" "$(HANDOFF_SESSION_ID=sess-a hb "$RD" claim rd-waits "go")" \
+  "  - rd-moved-handoff (open, in archive/) — Moved"
+HANDOFF_SESSION_ID=sess-a hb "$RD" release rd-waits --status open > /dev/null
+hb "$RD" release rd-moved --status open > /dev/null
+rd_load
+chk "a release to open brings it back, and it is ready" "null" "$(rd_why rd-moved)"
+
+printf '\na control byte in a field reaches the reader as text\n'
+rd_new rd-ctl --title "Unit"$'\037'"separator" --plan "$RDP"
+rd_new rd-ctldep --title "Waits on the odd title" --plan "$RDP" --after rd-ctl
+hb "$RD" children add rd-suite rd-ctl rd-ctldep > /dev/null
+rd_load
+chk "--json stays valid and keeps the byte" "waits on rd-ctl-handoff (open) — Unit"$'\037'"separator" \
+  "$(rd_why rd-ctldep)"
+chk "the table keeps the text after it" "1" \
+  "$(hb "$RD" ready rd-suite | grep -c '^rd-ctldep-handoff .*separator$')"
+
+printf '\na child listed twice is one child\n'
+rd_new rd-noplan --title "No plan"
+rd_new rd-twice --orchestrator --title "Twice" --children rd-ok,rd-noplan
+set_field "$RDB/rd-twice-handoff.md" children "[rd-ok-handoff, rd-noplan-handoff, rd-ok, rd-ok-handoff]"
+RDT="$(hb "$RD" ready rd-twice)"
+chk "ready counts it once" "Bundle rd-twice-handoff — 1 ready of 2" "$(printf '%s\n' "$RDT" | sed -n 1p)"
+chk "ready shows it once" "1" "$(printf '%s\n' "$RDT" | grep -c '^rd-ok-handoff ')"
+chk_contains "the children table counts it once" "$(hb "$RD" children rd-twice)" "**0/2 done.**"
+cp "$SRC/hooks.sh" "$RDB/scripts/hooks.sh"
+chk_contains "the session banner counts it once" \
+  "$(cd "$RD" && printf '{}' | bash "$RDB/scripts/hooks.sh" --kind sessionstart --tool claude --project-dir "$RD" 2>&1)" "(0/2 done)"
+
+# The title is another person's text. Before `ready`, this warning went through printf %b, which
+# turned a typed backslash-n into a line break, so a title could write its own line of output.
+printf '\nthe claim warning prints a backslash in a title as written\n'
+rd_new rd-slash --title 'Path C:\new\table' --plan "$RDP"
+rd_new rd-slashdep --title "After it" --plan "$RDP" --after rd-slash
+chk_contains "no escape is expanded" "$(HANDOFF_SESSION_ID=sess-a hb "$RD" claim rd-slashdep "go")" \
+  "\\new\\table"

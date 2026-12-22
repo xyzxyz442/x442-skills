@@ -1201,8 +1201,8 @@ is_orchestrator() { [ "$(doc_type "$1")" = "orchestrator" ]; }
 # an index whose progress is DERIVED from its children every time it is read. Nothing about child
 # status is stored on the orchestrator — a stored count would desync the moment a child closed
 # without the parent being updated, which is exactly the rot this doc is meant to prevent.
-children_of() { # path -> newline-separated child ids (canonicalized)
-  local raw c
+children_of() { # path -> newline-separated child ids (canonicalized, each one once)
+  local raw c seen=","
   raw="$(meta "$1" children)"
   raw="${raw#[}"
   raw="${raw%]}"
@@ -1214,8 +1214,11 @@ children_of() { # path -> newline-separated child ids (canonicalized)
   for c in $raw; do
     c="$(printf '%s' "$c" | tr -d '"[:space:]')"
     [ -n "$c" ] || continue
-    resolve_id "$c" || continue
-    printf '\n'
+    c="$(resolve_id "$c")" || continue
+    # A hand-edited roster can name a child twice, under one spelling or two. It is still one child.
+    case "$seen" in *",$c,"*) continue ;; esac
+    seen="$seen$c,"
+    printf '%s\n' "$c"
   done
 }
 
@@ -1712,6 +1715,14 @@ path_field_bad_char() { # value -> the character class on stdout; 0 = a refused 
     *$'\t'*) echo "a tab" ;;
     *$'\n'*) echo "a line break" ;;
     *) return 1 ;;
+  esac
+}
+
+# The shape of a plan path: relative to the repository, with no `..` segment and no colon. `new`
+# refuses any other shape, and `ready` applies the same rule to a value written by hand.
+plan_in_repo() { # plan -> 0 when the shape is right
+  case "/$1/" in
+    //* | */../* | *:*) return 1 ;;
   esac
 }
 
@@ -2254,9 +2265,8 @@ cmd_new() {
     # override on the Activity log. The same gate refuses a character that breaks a table row.
     check_path_field --plan "$plan" "$force_secret"
     local plan_shown="$PATH_FIELD_SHOWN"
-    case "/$plan/" in
-      //* | */../* | *:*) die "--plan must be a relative path inside the repository, with no leading /, no .. segment and no colon (got \"$plan_shown\")" ;;
-    esac
+    plan_in_repo "$plan" \
+      || die "--plan must be a relative path inside the repository, with no leading /, no .. segment and no colon (got \"$plan_shown\")"
     # A plan is a file, and a path is read against the repository root when the board has one, so the
     # warning agrees with the index link and the export preflight. A dedicated board has no root:
     # the path is read from the current directory, which is the repository the doc is filed from.
@@ -3945,7 +3955,7 @@ release_recommit() { # subject doc
 # One line for each declared prerequisite that has not landed; no output means all have. `claim` warns
 # on it and `ready` reports the first, so the two cannot disagree on what "landed" means.
 open_dependencies() { # doc-path -> "DEP (WHY)" or "DEP (STATUS) — TITLE" per line
-  local dep df
+  local dep df st where
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue
     # dep_path ignores the group on a flat board, so a hand-edited GROUP/ID would resolve to the
@@ -3958,15 +3968,18 @@ open_dependencies() { # doc-path -> "DEP (WHY)" or "DEP (STATUS) — TITLE" per 
         }
         ;;
     esac
+    where=""
     if [ -f "$(dep_path "$dep" active)" ]; then
       df="$(dep_path "$dep" active)"
     elif [ -f "$(dep_path "$dep" archive)" ]; then
-      continue # archived means landed
+      df="$(dep_path "$dep" archive)"
+      where=", in archive/" # the folder alone proves nothing: a doc can be moved there by hand
     else
       printf '%s (not filed on this board yet)\n' "$dep"
       continue
     fi
-    [ "$(meta "$df" status)" = "done" ] || printf '%s (%s) — %s\n' "$dep" "$(meta "$df" status)" "$(meta "$df" title)"
+    st="$(meta "$df" status)"
+    [ "$st" = "done" ] || printf '%s (%s%s) — %s\n' "$dep" "${st:-no status}" "$where" "$(meta "$df" title)"
   done <<< "$(depends_of "$1")"
 }
 
@@ -7978,6 +7991,11 @@ not_ready_reason() { # doc-path id -> reason, or nothing
     printf 'status is %s' "${st:-not set}"
     return
   }
+  # `list` never reads archive/, so nobody would see the work that starts on this doc.
+  [ "$f" != "$(arch_file "$id")" ] || {
+    printf 'status is open, but the doc is in archive/'
+    return
+  }
   # Fails closed, as the sensitivity check after it does: only a value known to be safe passes.
   rv="$(meta "$f" review)"
   case "$rv" in
@@ -7998,6 +8016,10 @@ not_ready_reason() { # doc-path id -> reason, or nothing
   plan="$(meta "$f" plan)"
   [ -n "$plan" ] || {
     printf 'no plan'
+    return
+  }
+  plan_in_repo "$plan" || {
+    printf 'plan is not a relative path inside the repository: %s' "$plan"
     return
   }
   [ -f "$(plan_abs "$plan")" ] || {
@@ -8025,7 +8047,7 @@ cmd_ready() { # <bundle> [--json]
   # offline, like `show`: no lease, no sync, no index. It starts nothing, and an estimate is not an
   # approval — the session that fans out still asks the person.
   local usage="usage: handoff ready <bundle> [--json]"
-  local raw="" json=0 id f c cf why plan sev tasks calls rows="" total=0 ready=0 sep=$'\037'
+  local raw="" json=0 id f c cf why plan sev tasks calls rows="" total=0 ready=0 nl=$'\n'
   while [ $# -gt 0 ]; do
     case "$1" in
       --json) json=1 ;;
@@ -8063,16 +8085,17 @@ cmd_ready() { # <bundle> [--json]
       tasks="$(plan_tasks "$(plan_abs "$plan")")"
       if [ "${tasks:-0}" -gt 0 ]; then calls=$((tasks * 3 + 1)); else tasks=""; fi
     fi
-    rows="$rows$c$sep$why$sep$sev$sep$plan$sep$tasks$sep$calls"$'\n'
+    # One field on each line. Every field is a single line, so a line break is the one separator that
+    # a title or a path cannot hold.
+    rows="$rows$c$nl$why$nl$sev$nl$plan$nl$tasks$nl$calls$nl"
   done <<< "$(children_of "$f")"
 
   if [ "$json" = 1 ]; then
     printf '%s' "$rows" | python3 -I -c 'import json, sys
 kids = []
-for line in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
-    if not line:
-        continue
-    cid, why, sev, plan, tasks, calls = line.split("\x1f")
+rows = sys.stdin.buffer.read().decode("utf-8", "replace").split("\n")
+for i in range(0, len(rows) - 1, 6):
+    cid, why, sev, plan, tasks, calls = rows[i:i + 6]
     kids.append({"id": cid, "ready": not why, "reason": why or None, "severity": sev or None,
                  "plan": plan or None, "tasks": int(tasks) if tasks else None,
                  "calls": int(calls) if calls else None})
@@ -8082,8 +8105,8 @@ print(json.dumps({"bundle": sys.argv[1], "children": kids}, indent=2))' "$id"
   printf 'Bundle %s — %s ready of %s\n' "$id" "$ready" "$total"
   [ "$total" -gt 0 ] || return 0
   printf '%-44s %-5s %-8s %-8s %s\n' ID READY TASKS CALLS "WHY NOT"
-  while IFS="$sep" read -r c why sev plan tasks calls; do
-    [ -n "$c" ] || continue
+  while IFS= read -r c && IFS= read -r why && IFS= read -r sev && IFS= read -r plan \
+    && IFS= read -r tasks && IFS= read -r calls; do
     if [ -n "$why" ]; then
       printf '%-44s %-5s %-8s %-8s %s\n' "$c" no - - "$why"
     else

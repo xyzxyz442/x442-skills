@@ -372,7 +372,7 @@ print(v if isinstance(v, int) else 0)' "$DIR/handoff.json" 2> /dev/null)"
 }
 
 bundle_progress() { # orchestrator-path -> " (2/6 done)" or ""
-  local f="$1" raw total=0 done=0 c cf
+  local f="$1" raw total=0 done=0 c cf seen=","
   raw="$(meta "$f" children)"
   raw="${raw#"["}"
   raw="${raw%"]"}"
@@ -381,6 +381,9 @@ bundle_progress() { # orchestrator-path -> " (2/6 done)" or ""
   for c in $raw; do
     c="$(printf '%s' "$c" | tr -d '[:space:]')"
     [ -n "$c" ] || continue
+    c="${c%-handoff}-handoff"                  # a hand-edited roster may use the short id
+    case "$seen" in *",$c,"*) continue ;; esac # listed twice is one child, as children_of counts it
+    seen="$seen$c,"
     total=$((total + 1))
     cf="$(sec_dir)/$c.md"
     [ -f "$cf" ] || cf="$(sec_dir)/archive/$c.md"

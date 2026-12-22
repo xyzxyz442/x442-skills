@@ -200,10 +200,10 @@ therefore reads `MISSING` for the bundle's whole life — is not a failure mode 
 the first reason that applies, in this order:
 
 1. No doc has its id, or the doc is a bundle or a standalone doc.
-2. Its `status` is not `open`, or it waits for a review.
+2. Its `status` is not `open`, its doc is in `archive/`, or it waits for a review.
 3. Its `sensitivity` is anything but `normal`.
-4. It has no `plan:`, or the plan file does not exist.
-5. A `depends_on` entry has not landed.
+4. It has no `plan:`, the plan is not a relative path inside the repository, or the file does not exist.
+5. A `depends_on` entry has not landed. An entry has landed when its `status` is `done`.
 6. Somebody holds a live lease on it. Your own lease counts too.
 7. It is **in flight**: it was exported and no result came back.
 
