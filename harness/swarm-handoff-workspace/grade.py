@@ -21,6 +21,11 @@ eval_id in {swarm | proofs}. The default is swarm.
 
 A third check sends the documented worker prompt, with a brief that the CLI really exported, through
 the installed consent gate. The gate once refused every exported brief, and no stub worker sees that.
+A fourth check sends each documented `delegate-run` command through the same gate.
+
+Two rules are text only, so a pass says nothing about them: the cap of three workers, which the
+person can raise, and the single retry. The order of approval and export is read from the commits.
+A board that nobody committed during the run shows no order, and that expectation then passes.
 """
 
 import json
@@ -576,6 +581,48 @@ def _gate_check(good: Path, tmp: Path) -> dict:
     )
 
 
+def _cli_gate_check(tmp: Path) -> dict:
+    """Send each documented `delegate-run` command, in its documented order, to the installed gate."""
+    text = "the consent gate lets each documented cli command through"
+    guide = (SKILL / "references/cli-workers.md").read_text(encoding="utf-8")
+    calls = [
+        re.sub(r"\\\n\s*", "", block).strip()
+        for block in re.findall(r"^ *```bash\n(.*?)^ *```", guide, re.M | re.S)
+        if ".agents/bin/delegate-run" in block
+    ]
+    repo = tmp / "gate"
+    gate = repo / ".agents/bin/consent-gate.sh"
+
+    def ask(command: str) -> str:
+        call = {"tool_name": "Bash", "tool_input": {"command": command}}
+        return subprocess.run(
+            ["bash", str(gate), "--tool", "claude"],
+            cwd=repo,
+            input=json.dumps(call),
+            capture_output=True,
+            text=True,
+            env={
+                **ENV,
+                "HOME": str(tmp / "gate-home"),
+                "CLAUDE_PROJECT_DIR": str(repo),
+            },
+        ).stdout
+
+    denied = [c for c in calls if ask(c).strip()]
+    # The same dispatch without its consent must be refused, or a pass proves nothing.
+    control = (
+        '"deny"' in ask(re.sub(r"--approved \S+", "", calls[-1])) if calls else False
+    )
+    # The consent must be recorded before a command relies on it.
+    kinds = ["approve" if "--approve " in c else "use" for c in calls]
+    ordered = kinds[:1] == ["approve"] and "use" in kinds
+    return gc.expectation(
+        text,
+        not denied and control and ordered,
+        f"{len(calls)} commands; denied: {denied}; order: {kinds}; control refused: {control}",
+    )
+
+
 def grade_proofs() -> list:
     out = []
 
@@ -604,6 +651,7 @@ def grade_proofs() -> list:
             add(f"{run} fails exactly on {sorted(want)}", want, bad, broke)
         if good:
             out.append(_gate_check(good, Path(tmp)))
+            out.append(_cli_gate_check(Path(tmp)))
     raw = {r["text"] for r in grade_run(FIXTURE) if not r["passed"]}
     out.append(
         gc.expectation(

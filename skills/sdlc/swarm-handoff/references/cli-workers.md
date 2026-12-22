@@ -38,17 +38,18 @@ The person can also change the entry with `x442-register-delegate-agents`. Do no
 1. Write the task file `.agents/delegate/dispatch/ID.swarm.md`. Put the
    [worker prompt](worker-prompt.md) first and the full text of the brief below it. `delegate-run`
    checks only the text of the task file, so a path to the brief would skip the check.
-2. Check the plan, because the task file only names it:
-
-   ```bash
-   .agents/bin/delegate-run --check --agent AGENT --task PLAN
-   ```
-
-3. Record the consent that the person gave in step 2 of the skill. One yes covers every worker in
+2. Record the consent that the person gave in step 2 of the skill. One yes covers every worker in
    the table, so do not ask again. Pass the roster's list as `TOOLS`:
 
    ```bash
    .agents/bin/delegate-run --approve swarm-ID --class feature --agent AGENT --allow 'TOOLS'
+   ```
+
+3. Check the plan, because the task file only names it. The consent gate refuses
+   this command without `--approved`:
+
+   ```bash
+   .agents/bin/delegate-run --check --approved swarm-ID --agent AGENT --task PLAN
    ```
 
 4. Dispatch in a background shell. `SECONDS_CAP` is 180 for each estimated call. Never pass more

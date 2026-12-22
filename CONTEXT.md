@@ -468,7 +468,8 @@ _Avoid_: sub-agent, builder, executor
 
 **Ready handoff**:
 A child of a bundle that a worker can start now. It is open, unleased, not restricted, has a plan
-file, and waits on nothing. Ready is not approved: the person still says yes to the count.
+file, and waits on nothing. It is not in flight and not in review. Ready is not approved: the person
+still says yes to the count.
 _Avoid_: unblocked, available, startable
 
 **Gap**:

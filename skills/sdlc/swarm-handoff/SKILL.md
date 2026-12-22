@@ -31,7 +31,7 @@ that is not on the board. File the slices first with
 - **A worker's claim is a claim.** The swarm never releases a handoff as `done`, never merges, and
   never pushes a branch.
 - **A gap is never a pass.**
-- **No automatic next wave.** The person starts the next swarm after the review and the merge.
+- **No automatic next swarm.** The person starts the next swarm after the review and the merge.
 
 ## Before you start
 
@@ -62,7 +62,8 @@ dependency, so `depends_on` needs no other check. When two children name the sam
 `## Where`, say so: the second merge will conflict.
 
 A worker builds from its plan with `superpowers:subagent-driven-development`. That needs the `Agent`
-tool and the superpowers plugin. Without them, the flow is `superpowers:executing-plans`.
+tool and the superpowers plugin. Without them, the flow is `superpowers:executing-plans`. Every
+worker needs `Read`, `Edit`, `Write` and `Bash`, so check the `tools:` line of a native agent file.
 
 Done when each chosen child has an agent, a backend, a flow and a base commit.
 
@@ -143,6 +144,10 @@ Do this for each worker when it ends. Do not read its log.
    - `WORKTREE/.agents/swarm/ID.brief.md` exists and `result_status` is set;
    - its Evidence part holds text, not only the template comment;
    - for `done` or `partial`, `git log BASE..feature/ID` lists a commit.
+
+   When `git log BASE..feature/ID -- .agents/swarm` lists a commit, the worker committed its brief.
+   Say so in the release note, because a merge would bring the file along.
+
 3. Copy the usable brief over the exported brief, then import it:
 
    ```bash
@@ -161,9 +166,9 @@ Do this for each worker when it ends. Do not read its log.
 | `blocked`                                                      | BLOCKED |
 | no usable return, or a refused `import`, after the one retry   | GAP     |
 
-**One retry, and only for a missing return.** ISSUES and BLOCKED go to review as they are. Start a
-fresh worker with the same brief, the first worker's final message, and the branch `feature/ID-2`.
-Its base is the tip of `feature/ID` when that branch has commits. Else its base is the same base
+**One retry, and only for a missing return or a refused `import`.** ISSUES and BLOCKED go to review
+as they are. Start a fresh worker with the same brief, the first worker's final message, and the
+branch `feature/ID-2`. Its base is the tip of `feature/ID` when that branch has commits. Else its base is the same base
 commit. Then look for `feature/ID-2` in the check above. A second miss is a GAP. Do not import it,
 and do not fill the brief for the worker.
 
@@ -223,7 +228,7 @@ The board holds the state. Read the bundle's Activity log for the `swarm approve
 | "The brief is empty, but the commits look right." | That is a missing return. Retry once, then GAP.                  |
 | "I can fill in the Result block from the diff."   | Then nobody reported. Retry or GAP.                              |
 | "This one is clean, I can close it."              | Release it `--for-review`. The person closes it.                 |
-| "The dependency just landed, so I start more."    | That is a new wave. The person starts it.                        |
+| "The dependency just landed, so I start more."    | That is a new swarm. The person starts it.                       |
 
 ## Sources
 

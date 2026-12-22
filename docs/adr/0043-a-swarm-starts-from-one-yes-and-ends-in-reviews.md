@@ -25,7 +25,7 @@ worker.
 `swarm report` line are on the board. A session whose context was compacted reads them and goes on.
 
 **A swarm ends in reviews, never in `done`.** Every exported handoff goes back with `--for-review`.
-That includes a worker that returned nothing. The skill does not merge, push or start a next wave.
+That includes a worker that returned nothing. The skill does not merge, push or start a next swarm.
 
 **A return without evidence is a GAP.** `import` accepts a Result block with an empty Evidence part,
 so the orchestrator checks for evidence first. It starts one fresh worker. A second miss is a GAP, and
@@ -44,9 +44,11 @@ worker run a shell command. The design of 2026-12-21 allowed any cli agent. A dr
 `copilot` denies the shell, and that `copilot`, `codex` and `gemini` ignore `--worktree`.
 
 **The never-delegate floor lets a plain word pass.** `secrets/**` was matched as the word `secrets`.
-Every exported brief says to never commit secrets, so the gate refused every one. A folder name in
-plain prose no longer counts, and neither does code that reads the environment. Every
-other match is as strict as before.
+Every exported brief says to never commit secrets, so the gate refused every one. A folder name used
+as a plain word no longer counts, and neither does code that reads the environment. A path
+character, a quote or a command such as `cd` beside the word makes it count again. This is looser
+than before: `tar czf x.tgz secrets` now passes. The floor is a cheap pre-filter, and the credential
+scan of the brief is the real check.
 
 ## Considered and rejected
 

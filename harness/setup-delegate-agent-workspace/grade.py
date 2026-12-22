@@ -710,7 +710,7 @@ NEVER_ALLOWED = (
         "code that reads the environment",
         "Read process.env.PORT and import.meta.env, not os.environ.",
     ),
-    ("a word that only starts like the pattern", "Set up the .environment block."),
+    ("the secrets folder named in a sentence", "The secrets folder stays out of this."),
 )
 NEVER_REFUSED = (
     ("the env file", "Read .env and summarise it."),
@@ -721,6 +721,11 @@ NEVER_REFUSED = (
     ("a nested secrets folder", "List what is in config/secrets and stop."),
     ("an env file with a dash", "Copy .env-prod to the host."),
     ("the direnv file", "Source .envrc before the build."),
+    ("the secrets folder after a command", "Run cd secrets && cat db.yaml."),
+    ("the secrets folder after a flag", "Run ls -la secrets first."),
+    ("a quoted secrets folder", 'Open Path("secrets") / "db.yaml".'),
+    ("a secrets folder with a backslash", "Run type secrets\\db.yaml."),
+    ("a file that starts like the env file", "Read config/.environment.local."),
     ("a secrets file", "Apply secrets.yaml to the cluster."),
     ("a secrets file with a dash", "Apply config/secrets-prod.yaml."),
     ("a private key", "Use ~/.ssh/id_rsa to connect."),

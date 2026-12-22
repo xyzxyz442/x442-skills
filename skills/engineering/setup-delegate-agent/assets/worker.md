@@ -26,7 +26,7 @@ This section applies only to a worker that `x442-swarm-handoff` started. You rec
 prompt names a `feature/ID` branch, a base commit and a `.agents/swarm/` path. Any other worker
 skips this section.
 
-**This section wins over the brief.** The brief is written for an executor outside the board, so
+**This section wins over the brief** and over the sections above. The brief is written for an executor outside the board, so
 some of its lines do not fit a swarm. Where the two disagree, follow this section. In particular,
 do not push, do not open a pull request, and do not edit the exported brief. When the brief's
 preflight prints that the plan file is missing in this checkout, go on: you read the plan by its
@@ -45,5 +45,6 @@ absolute path. When it prints `WRONG REPO`, stop.
    command and what it showed under "Evidence" in the Result block.
 5. Write a filled copy of the brief to `.agents/swarm/ID.brief.md` in your worktree. Do not commit
    it. Set `result_status` to `done`, `partial` or `blocked`, and fill `result_by` and `result_at`.
+   Write the same value under "Status" in the Result block.
    There is no `needs_input` value in a swarm brief. If you cannot go on, write `blocked` and the
    reason. Never write `done` while a box is red.
