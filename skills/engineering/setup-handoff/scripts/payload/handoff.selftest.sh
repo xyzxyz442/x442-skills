@@ -4192,6 +4192,9 @@ chk_contains "a typo'd flag AFTER a valid one is refused too" \
 # `handoff ready`, in its own file for the same reason.
 # shellcheck disable=SC1091
 . "$HERE/ready.selftest.sh"
+# Hand-edited `sensitivity` values, in their own file for the same reason.
+# shellcheck disable=SC1091
+. "$HERE/sensitivity.selftest.sh"
 
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]

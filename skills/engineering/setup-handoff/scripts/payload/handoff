@@ -1892,18 +1892,59 @@ machine_refs_file() { # path
 # document about a credential exposure writes an actively false claim, and no script can tell which
 # document that is. It is set by the author, at `new` or by hand.
 VALID_SENSITIVITY="normal restricted"
-doc_sensitivity() { # path -> normal | restricted (anything unrecognized reads as normal)
-  local s
-  s="$(meta "$1" sensitivity)"
-  case " $VALID_SENSITIVITY " in *" $s "*) printf '%s' "$s" ;; *) printf 'normal' ;; esac
+# sensitivity-read:begin
+sensitivity_read() { # doc-path -> "normal", or "restricted|VALUE" with the first value that is not normal
+  # The field is written by hand, so a near miss must not send work out that its author tried to
+  # keep in. EVERY frontmatter line whose key is `sensitivity` counts, in any case, indented, quoted
+  # or with a space before the colon: `new` writes `normal`, so a line added by hand is a duplicate.
+  # A value may continue on the next lines. Case, quotes, spaces and a trailing ` # comment` do not
+  # change a value. Empty is normal, and any other value is restricted. Too strict costs one
+  # corrected line, and too loose cannot be undone. No output means the doc could not be read, and a
+  # caller must take that as restricted. `handoff` and `hooks.sh` each carry a byte-identical copy
+  # of this block, and the selftest compares them: a shared copy in config.sh would be absent on a
+  # board with an older one, and an absent check fails open.
+  awk '
+    function value(l) { sub(/(^|[ \t])#.*$/, "", l); gsub(/^[ \t]+|[ \t]+$/, "", l); return l }
+    function judge(v) {
+      if (!have) return
+      have = 0
+      v = tolower(raw)
+      gsub(/[ \t"\047]/, "", v)
+      if (v != "" && v != "normal") { print "restricted|" raw; found = 1; exit }
+    }
+    { sub(/\r$/, "") }
+    !open && /^[ \t]*$/ { next }
+    !open { open = 1; next } # the opening ---, whatever is stuck to it, as meta reads it
+    /^---[ \t]*$/ { exit }
+    tolower($0) ~ /^[ \t]*["\047]?sensitivity["\047]?[ \t]*:/ {
+      judge()
+      raw = $0
+      sub(/^[^:]*:/, "", raw)
+      raw = value(raw)
+      have = 1
+      next
+    }
+    have && (/^[ \t]+[^ \t]/ || /^-[ \t]/) { more = value($0); raw = raw (raw != "" && more != "" ? " " : "") more; next }
+    /^[ \t]*(#|$)/ { next }
+    { judge() }
+    END { if (!found) judge(); if (!found && NR) print "normal" }
+  ' "$1"
 }
-is_restricted() { [ "$(doc_sensitivity "$1")" = "restricted" ]; }
+# sensitivity-read:end
+is_restricted() { [ "$(sensitivity_read "$1")" != "normal" ]; }
+# Why a doc that does not say exactly `restricted` is handled as one, so a typo can be corrected.
+sensitivity_note() { # path -> " (…)", or nothing
+  local s
+  s="$(sensitivity_read "$1")"
+  s="${s#*|}"
+  [ "$s" = "restricted" ] || printf ' (the doc says "%s"; only normal and restricted are known, and anything else is handled as restricted)' "$s"
+}
 
 # Printed on claim, and nowhere else it would become wallpaper. It states the boundary in the same
 # breath as the handling rule, because the whole failure mode of a flag like this is somebody
 # reading it as a permission.
-restricted_banner() { # id
-  echo "🔴 RESTRICTED — $1 is marked sensitivity: restricted."
+restricted_banner() { # id doc-path
+  echo "🔴 RESTRICTED — $1 is marked sensitivity: restricted$(sensitivity_note "$2")."
   echo "    It cannot be exported as a brief and must not be handed to a delegated or external"
   echo "    agent. Do the work yourself, in this session."
   echo "    This is a HANDLING rule, not an access control — everyone with board access can read"
@@ -2456,7 +2497,7 @@ cmd_new() {
   [ -n "$(board_remote)" ] && machine_refs_file "$target"
   # Same `if` form as cmd_claim's, for the same reason — here the status is currently swallowed by
   # the two commands below, which is luck, not design.
-  if is_restricted "$target"; then restricted_banner "$id"; fi
+  if is_restricted "$target"; then restricted_banner "$id" "$target"; fi
   echo "🔒 Before committing: redact secrets/keys/passwords/PII — this doc goes into git history."
   cmd_index
 }
@@ -2870,7 +2911,7 @@ cmd_export() {
   # lease, no stamp. There is no --force for it — an override on the claim banner is a nudge, an
   # override on the outbound path is the whole control.
   is_restricted "$f" \
-    && die "$id is sensitivity: restricted — it cannot be exported as a brief or handed to an external executor. Do the work in a session with board access. (This is a handling rule; board membership is the access boundary.)"
+    && die "$id is sensitivity: restricted$(sensitivity_note "$f") — it cannot be exported as a brief or handed to an external executor. Do the work in a session with board access. (This is a handling rule; board membership is the access boundary.)"
 
   if [ "$to_issue" = 1 ]; then
     # A bundle is a shape the tracker can already express (ADR 0014 projects one as a parent issue
@@ -4062,7 +4103,7 @@ cmd_claim() {
   # doc therefore exited 1 while succeeding in every observable way, which is the worst shape a bug
   # can take here: every hook, script and CI step that checks `handoff claim`'s exit code read a
   # successful claim as a failure, and the one case that exited 0 was the restricted one.
-  if is_restricted "$doc_path"; then restricted_banner "$id"; fi
+  if is_restricted "$doc_path"; then restricted_banner "$id" "$doc_path"; fi
 }
 
 cmd_touch() {
@@ -7872,11 +7913,11 @@ cmd_show() { # <id> [--section NAME] [--path]
 
   # --path output is for a caller to consume, so the banner goes to stderr and stdout stays one line.
   if [ "$want_path" = 1 ]; then
-    if is_restricted "$f"; then restricted_banner "$id" >&2; fi
+    if is_restricted "$f"; then restricted_banner "$id" "$f" >&2; fi
     printf '%s\n' "$f"
     return 0
   fi
-  if is_restricted "$f"; then restricted_banner "$id"; fi
+  if is_restricted "$f"; then restricted_banner "$id" "$f"; fi
   if [ -n "$section" ]; then
     doc_section "$f" "$section" # an absent section prints nothing and still exits 0
   else
@@ -7923,7 +7964,7 @@ plan_tasks() { # path -> integer
 # The first reason a fan-out may not start this child now; empty when it may. The order runs from
 # what the doc IS to what is happening to it, so the reason names the thing to fix first.
 not_ready_reason() { # doc-path id -> reason, or nothing
-  local f="$1" id="$2" st rv sens plan dep kind owner exp
+  local f="$1" id="$2" st rv plan dep kind owner exp
   is_orchestrator "$f" && {
     printf 'a bundle — run handoff ready %s' "$id"
     return
@@ -7937,8 +7978,7 @@ not_ready_reason() { # doc-path id -> reason, or nothing
     printf 'status is %s' "${st:-not set}"
     return
   }
-  # Both fields fail closed: only a value known to be safe passes. A hand-edited `restricted # note`
-  # reads as normal through doc_sensitivity, and here that would offer the doc to a worker.
+  # Fails closed, as the sensitivity check after it does: only a value known to be safe passes.
   rv="$(meta "$f" review)"
   case "$rv" in
     '' | done) ;;
@@ -7951,18 +7991,10 @@ not_ready_reason() { # doc-path id -> reason, or nothing
       return
       ;;
   esac
-  sens="$(meta "$f" sensitivity)"
-  case "$sens" in
-    '' | normal) ;;
-    restricted)
-      printf 'restricted — work on it in a session'
-      return
-      ;;
-    *)
-      printf 'sensitivity is %s, not normal' "$sens"
-      return
-      ;;
-  esac
+  is_restricted "$f" && {
+    printf 'restricted — work on it in a session'
+    return
+  }
   plan="$(meta "$f" plan)"
   [ -n "$plan" ] || {
     printf 'no plan'

@@ -226,7 +226,8 @@ review. **You** still close it, with evidence you reproduced yourself — and ha
 straight back as your `--verified-by` is refused outright, because that is the executor reviewing
 itself.
 
-A handoff marked `sensitivity: restricted` never leaves. `export` refuses it with no override.
+A handoff marked `sensitivity: restricted` never leaves. `export` refuses it with no override. A value
+that the CLI does not know, such as a typo, is refused in the same way.
 
 ---
 

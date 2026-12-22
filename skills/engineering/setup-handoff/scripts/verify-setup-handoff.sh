@@ -938,6 +938,8 @@ fi
 # The sweep catches what the write path cannot: a secret pasted into a doc by hand, or committed
 # before this payload was installed. It never prints what it matched, only which rule fired.
 SECRET_RULES="$(awk "/cat << 'RULES'/{f=1;next} f&&/^RULES\$/{exit} f" "$SCRIPT_DIR/payload/handoff" 2> /dev/null)"
+# The CLI's own reader of the sensitivity field, taken from the payload, so the two cannot disagree.
+eval "$(sed -n '/^# sensitivity-read:begin/,/^# sensitivity-read:end/p' "$SCRIPT_DIR/payload/handoff")"
 NOW_S="$(date +%s)"
 while IFS= read -r doc; do
   [ -f "$doc" ] || continue
@@ -963,10 +965,11 @@ while IFS= read -r doc; do
 
   # ADR 0013 — `share` is audience. One value exists, and restricted always wins over it.
   dshare="$(fm "$doc" share)"
+  dsens="$(sensitivity_read "$doc")"
   if [ -n "$dshare" ] && [ "$darch" = 0 ]; then
     if [ "$dshare" != public ]; then
       warn doc.share.invalid "$dname: share is \"$dshare\" — the only value is public; anything else reads as not shared"
-    elif [ "$(fm "$doc" sensitivity)" = restricted ]; then
+    elif [ "$dsens" != normal ]; then
       warn doc.share.conflict "$dname: share: public on a restricted doc — restricted wins and it is never published; remove one of them"
     else
       SHARED_PUBLIC="${SHARED_PUBLIC:+$SHARED_PUBLIC, }${dname%.md}"
@@ -1019,12 +1022,14 @@ while IFS= read -r doc; do
   # `sensitivity` (ADR 0005). Absent reads as `normal` and is NOT reported — migrate deliberately
   # never backfills it, so on any board that predates this field every document would be flagged,
   # which teaches people to skip the section. Only a value that is neither of the two is a defect:
-  # a typo'd `sensitivity: restrcted` reads as normal to every gate in the CLI, silently.
-  dsens="$(fm "$doc" sensitivity)"
+  # a typo'd `sensitivity: restrcted` is handled as restricted, which its author may not expect.
   case "$dsens" in
-    "" | normal) ;;
-    restricted) SENS_RESTRICTED=$((SENS_RESTRICTED + 1)) ;;
-    *) warn doc.sensitivity.invalid "$dname: sensitivity is \"$dsens\", which is neither normal nor restricted — every gate in the CLI reads it as normal. Fix it or remove it." ;;
+    normal) ;;
+    *)
+      SENS_RESTRICTED=$((SENS_RESTRICTED + 1))
+      [ "$dsens" = "restricted|restricted" ] && [ "$(fm "$doc" sensitivity)" = restricted ] \
+        || warn doc.sensitivity.invalid "$dname: its sensitivity line is not exactly one \"sensitivity: restricted\" (it reads \"${dsens#*|}\") — the CLI handles the doc as restricted. Correct the line, or write normal."
+      ;;
   esac
 
   # Credential sweep. A FAIL, not a warning, and the only one in this advisory section: everything

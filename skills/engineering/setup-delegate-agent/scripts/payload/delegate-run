@@ -158,8 +158,10 @@ brief_checks() {
   # A restricted handoff is never dispatched (ADR 0005 in x442-skills). `handoff export` already
   # refuses to render a brief for one, so the ordinary route cannot reach here — this catches the
   # route that skips it: a board doc handed to delegation directly, or a brief written by hand.
-  # Matched on the frontmatter key, which is the one thing both artifacts carry.
-  if grep -qE '^sensitivity:[[:space:]]*restricted[[:space:]]*$' "$brief" 2> /dev/null; then
+  # Matched on the frontmatter key, which is the one thing both artifacts carry. Case, quotes, an
+  # indent and trailing text do not hide it. Another value passes here, though the board CLI refuses it:
+  # this text can hold any file the prompt names, where `sensitivity: high` is an ordinary setting.
+  if grep -qiE "^[[:space:]]*[\"']?sensitivity[\"']?[[:space:]]*:[[:space:]]*[\"']?restricted([^[:alnum:]_-]|\$)" "$brief" 2> /dev/null; then
     emit --arg id "$id" \
       '{status:"misrouted", id:$id,
         reason:"this brief is marked sensitivity: restricted — restricted work is never handed to a delegated or external agent. Do it in a session with board access."}'
