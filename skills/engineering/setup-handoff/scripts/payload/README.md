@@ -620,6 +620,10 @@ flag has nothing to apply to.
 matter. A typo such as `restrcted` still keeps the doc on the board, and the refusal quotes the
 value so that you can correct it.
 
+**Every `sensitivity` line in the frontmatter counts.** `new` writes `sensitivity: normal`, so a
+line that you add below it is a second one. The doc is `normal` only when every such line says so.
+A line also counts when its key has a capital, quotes, an indent or a space before the colon.
+
 **It is a handling flag, not an access boundary.** Board membership is the access control —
 anyone who can read the board can read a restricted document. What `restricted` changes is what
 the tooling **does** with the document:

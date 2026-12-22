@@ -811,6 +811,27 @@ def _native_gate_probes(target, eval_id, gate):
             "restricted",
         ),
         (
+            "a restricted line with a quoted key and a space is denied",
+            '---\n"Sensitivity" : restricted\n---\nFix it.',
+            {},
+            "deny",
+            "restricted",
+        ),
+        (
+            "an indented restricted line is denied",
+            "---\nsensitivity: normal\n  sensitivity: restricted\n---\nFix it.",
+            {},
+            "deny",
+            "restricted",
+        ),
+        (
+            "a sentence about restricted work is allowed",
+            "Say in the guide that sensitivity: restricted stops an export.",
+            {},
+            "allow",
+            "",
+        ),
+        (
             "another tool's sensitivity setting is allowed",
             "Tune this file.\nsensitivity: high",
             {},

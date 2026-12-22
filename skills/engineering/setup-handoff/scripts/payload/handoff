@@ -1893,35 +1893,50 @@ machine_refs_file() { # path
 # document that is. It is set by the author, at `new` or by hand.
 VALID_SENSITIVITY="normal restricted"
 # sensitivity-read:begin
-sensitivity_of() { # raw frontmatter value -> normal | restricted
-  # Empty reads as `normal`. Case, spaces and a trailing ` # comment` do not change a value. Anything
-  # else is `restricted`, because the field can be written by hand: a typo or an unknown word must
-  # not send work out that its author tried to keep in. Too strict costs one corrected line, and
-  # too loose cannot be undone. `handoff` and `hooks.sh` each carry a byte-identical copy of this
-  # block, and the selftest compares them: a shared copy in config.sh would be absent on a board
-  # with an older one, and an absent check fails open.
-  local s="$1"
-  case "$s" in
-    '' | normal)
-      printf 'normal'
-      return
-      ;;
-    restricted)
-      printf 'restricted'
-      return
-      ;;
-    '#'*) s="" ;;
-  esac
-  s="$(printf '%s' "${s%%[[:space:]]#*}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-  case "$s" in '' | normal) printf 'normal' ;; *) printf 'restricted' ;; esac
+sensitivity_read() { # doc-path -> "normal", or "restricted|VALUE" with the first value that is not normal
+  # The field is written by hand, so a near miss must not send work out that its author tried to
+  # keep in. EVERY frontmatter line whose key is `sensitivity` counts, in any case, indented, quoted
+  # or with a space before the colon: `new` writes `normal`, so a line added by hand is a duplicate.
+  # A value may continue on the next lines. Case, quotes, spaces and a trailing ` # comment` do not
+  # change a value. Empty is normal, and any other value is restricted. Too strict costs one
+  # corrected line, and too loose cannot be undone. No output means the doc could not be read, and a
+  # caller must take that as restricted. `handoff` and `hooks.sh` each carry a byte-identical copy
+  # of this block, and the selftest compares them: a shared copy in config.sh would be absent on a
+  # board with an older one, and an absent check fails open.
+  awk '
+    function value(l) { sub(/(^|[ \t])#.*$/, "", l); gsub(/^[ \t]+|[ \t]+$/, "", l); return l }
+    function judge(v) {
+      if (!have) return
+      have = 0
+      v = tolower(raw)
+      gsub(/[ \t"\047]/, "", v)
+      if (v != "" && v != "normal") { print "restricted|" raw; found = 1; exit }
+    }
+    { sub(/\r$/, "") }
+    !open && /^[ \t]*$/ { next }
+    !open { open = 1; next } # the opening ---, whatever is stuck to it, as meta reads it
+    /^---[ \t]*$/ { exit }
+    tolower($0) ~ /^[ \t]*["\047]?sensitivity["\047]?[ \t]*:/ {
+      judge()
+      raw = $0
+      sub(/^[^:]*:/, "", raw)
+      raw = value(raw)
+      have = 1
+      next
+    }
+    have && (/^[ \t]+[^ \t]/ || /^-[ \t]/) { more = value($0); raw = raw (raw != "" && more != "" ? " " : "") more; next }
+    /^[ \t]*(#|$)/ { next }
+    { judge() }
+    END { if (!found) judge(); if (!found && NR) print "normal" }
+  ' "$1"
 }
 # sensitivity-read:end
-doc_sensitivity() { sensitivity_of "$(meta "$1" sensitivity)"; } # path -> normal | restricted
-is_restricted() { [ "$(doc_sensitivity "$1")" = "restricted" ]; }
+is_restricted() { [ "$(sensitivity_read "$1")" != "normal" ]; }
 # Why a doc that does not say exactly `restricted` is handled as one, so a typo can be corrected.
 sensitivity_note() { # path -> " (…)", or nothing
   local s
-  s="$(meta "$1" sensitivity)"
+  s="$(sensitivity_read "$1")"
+  s="${s#*|}"
   [ "$s" = "restricted" ] || printf ' (the doc says "%s"; only normal and restricted are known, and anything else is handled as restricted)' "$s"
 }
 

@@ -399,27 +399,42 @@ meta() {
     | sed -e 's/^"\(.*\)"$/\1/;t' -e "s/^'\(.*\)'\$/\1/"
 }
 # sensitivity-read:begin
-sensitivity_of() { # raw frontmatter value -> normal | restricted
-  # Empty reads as `normal`. Case, spaces and a trailing ` # comment` do not change a value. Anything
-  # else is `restricted`, because the field can be written by hand: a typo or an unknown word must
-  # not send work out that its author tried to keep in. Too strict costs one corrected line, and
-  # too loose cannot be undone. `handoff` and `hooks.sh` each carry a byte-identical copy of this
-  # block, and the selftest compares them: a shared copy in config.sh would be absent on a board
-  # with an older one, and an absent check fails open.
-  local s="$1"
-  case "$s" in
-    '' | normal)
-      printf 'normal'
-      return
-      ;;
-    restricted)
-      printf 'restricted'
-      return
-      ;;
-    '#'*) s="" ;;
-  esac
-  s="$(printf '%s' "${s%%[[:space:]]#*}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-  case "$s" in '' | normal) printf 'normal' ;; *) printf 'restricted' ;; esac
+sensitivity_read() { # doc-path -> "normal", or "restricted|VALUE" with the first value that is not normal
+  # The field is written by hand, so a near miss must not send work out that its author tried to
+  # keep in. EVERY frontmatter line whose key is `sensitivity` counts, in any case, indented, quoted
+  # or with a space before the colon: `new` writes `normal`, so a line added by hand is a duplicate.
+  # A value may continue on the next lines. Case, quotes, spaces and a trailing ` # comment` do not
+  # change a value. Empty is normal, and any other value is restricted. Too strict costs one
+  # corrected line, and too loose cannot be undone. No output means the doc could not be read, and a
+  # caller must take that as restricted. `handoff` and `hooks.sh` each carry a byte-identical copy
+  # of this block, and the selftest compares them: a shared copy in config.sh would be absent on a
+  # board with an older one, and an absent check fails open.
+  awk '
+    function value(l) { sub(/(^|[ \t])#.*$/, "", l); gsub(/^[ \t]+|[ \t]+$/, "", l); return l }
+    function judge(v) {
+      if (!have) return
+      have = 0
+      v = tolower(raw)
+      gsub(/[ \t"\047]/, "", v)
+      if (v != "" && v != "normal") { print "restricted|" raw; found = 1; exit }
+    }
+    { sub(/\r$/, "") }
+    !open && /^[ \t]*$/ { next }
+    !open { open = 1; next } # the opening ---, whatever is stuck to it, as meta reads it
+    /^---[ \t]*$/ { exit }
+    tolower($0) ~ /^[ \t]*["\047]?sensitivity["\047]?[ \t]*:/ {
+      judge()
+      raw = $0
+      sub(/^[^:]*:/, "", raw)
+      raw = value(raw)
+      have = 1
+      next
+    }
+    have && (/^[ \t]+[^ \t]/ || /^-[ \t]/) { more = value($0); raw = raw (raw != "" && more != "" ? " " : "") more; next }
+    /^[ \t]*(#|$)/ { next }
+    { judge() }
+    END { if (!found) judge(); if (!found && NR) print "normal" }
+  ' "$1"
 }
 # sensitivity-read:end
 lock_session() { sed -n 's/^session=//p' "$LOCKS/$1/owner" 2> /dev/null; }
@@ -938,7 +953,7 @@ case "$KIND" in
       # already lost — `export` would refuse it, but only after the agent has planned around it.
       # The title is NOT redacted (ADR 0005): the index is what makes the work coordinable, and
       # the id discloses as much as the title does.
-      [ "$(sensitivity_of "$(meta "$f" sensitivity)")" = "restricted" ] \
+      [ "$(sensitivity_read "$f")" != "normal" ] \
         && line="$line [🔴 RESTRICTED — never export or delegate; do it in this session]"
       # Finished, not closed (ADR 0015). Both writers of `review: pending` land here — `import
       # --result` for work done off the board, `release --for-review` for a collaborator on it — and
