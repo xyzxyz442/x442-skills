@@ -1,6 +1,9 @@
 {
   "*.{json,md,yml}": ["prettier --write"],
   "*.sh": ["prettier --write"],
+  "{skills/engineering/setup-handoff/scripts/payload/{handoff,dispatcher},skills/engineering/setup-delegate-agent/scripts/payload/{delegate-run,delegate-agent},skills/engineering/setup-graph-hooks/scripts/post-commit}": [
+    "prettier --write"
+  ],
   "*.{js,cjs,mjs,ts}": ["prettier --write"],
   "*.{py,ipynb}": [
     "scripts/py-tool.sh ruff check --fix",
