@@ -135,25 +135,51 @@ _trivy_count() {
     | jq '[.Results[]?.Secrets[]?] | length' 2> /dev/null || echo 0
 }
 
+# Patterns on stdin, the text as a file. Prints the first pattern that the text names. A pattern is
+# cut at its first `*` and matched anywhere in the text, in any case, so `staging.env`, `.envrc` and
+# `.env-prod` all count as `.env`. A pattern that starts with `*` has never matched here.
+#
+# Two things are not a path. Both were refused once, and `secrets/**` then refused every brief that
+# `handoff export` writes, because its header says to never commit secrets:
+#   code that reads the environment, such as process.env or os.environ
+#   a folder name such as `secrets` that stands as a plain word, with no path character beside it
+NEVER_HIT='
+import re, sys
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+text = re.sub(r"(?<![\w/.-])(?:process|import\.meta|Deno|Bun)\.env(?![\w-])", " ", text)
+text = re.sub(r"\.environ(?:ment)?(?![\w-])", " ", text)
+for pat in sys.stdin.read().splitlines():
+    head = pat.split("*")[0]
+    name = head.rstrip("/")
+    if not name:
+        continue
+    want = re.escape(name)
+    if head.endswith("/") and re.fullmatch(r"\w+", name):
+        want = r"(?<=[\w/.-])" + want + "|" + want + r"(?=[\w/-]|\.\w)"
+    if re.search(want, text, re.I):
+        print(pat)
+        break
+'
+
 # brief_checks FILE ID [NEVER_FILE] — the three checks every brief passes before it leaves, cli or
 # native. The never-delegate floor reads NEVER_FILE when given, else FILE. Each refusal prints one
 # JSON line and exits: 77 for a misroute, 78 from the secret scan. Returns 0 when the brief is
 # clear. Reads RESOLVED, so call it after the cascade resolves.
 brief_checks() {
-  local brief="$1" id="$2" never="${3:-$1}" pat frag
+  local brief="$1" id="$2" never="${3:-$1}" pat
   # The never-delegate floor: a cheap path pre-filter over the brief. Not a classifier — it catches
   # "go read .env and tell me the key" and nothing subtler. The content scan below is the real check.
-  while IFS= read -r pat; do
-    [ -n "$pat" ] || continue
-    frag="${pat%%\**}"
-    frag="${frag%/}"
-    [ -n "$frag" ] || continue
-    if grep -qiF -- "$frag" "$never" 2> /dev/null; then
-      emit --arg id "$id" --arg p "$pat" \
-        '{status:"misrouted", id:$id, pattern:$p, reason:("brief references a never-delegate path: " + $p)}'
-      exit 77
-    fi
-  done <<< "$(printf '%s' "$RESOLVED" | jq -r '.never_delegate[]')"
+  # A floor that could not run has checked nothing, so it refuses.
+  pat="$(printf '%s' "$RESOLVED" | jq -r '.never_delegate[]' | python3 -I -c "$NEVER_HIT" "$never" 2> /dev/null)" || {
+    emit --arg id "$id" \
+      '{status:"misrouted", id:$id, reason:"the never-delegate paths could not be checked, so this brief is not dispatched"}'
+    exit 77
+  }
+  if [ -n "$pat" ]; then
+    emit --arg id "$id" --arg p "$pat" \
+      '{status:"misrouted", id:$id, pattern:$p, reason:("brief references a never-delegate path: " + $p)}'
+    exit 77
+  fi
 
   # A restricted handoff is never dispatched (ADR 0005 in x442-skills). `handoff export` already
   # refuses to render a brief for one, so the ordinary route cannot reach here — this catches the

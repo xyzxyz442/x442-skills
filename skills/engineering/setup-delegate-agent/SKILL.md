@@ -172,7 +172,8 @@ command can still print one by accident — and if it does, it is on disk perman
 - **Idempotent.** Every file is byte-compared before writing, so a second run leaves `git status`
   clean. Re-running after the roster changes rewrites the managed block in place.
 - **Path rules are a pre-filter, not a classifier.** `neverDelegate` catches the obvious reach for
-  a known credential file. Content scanning is the real check, and even that has gaps — trivy's
+  a known credential file. A pattern is matched anywhere in the text. Two things do not count: code
+  such as `process.env`, and a folder name such as `secrets` in plain prose. Content scanning is the real check, and even that has gaps — trivy's
   default ruleset does not flag bare AWS access-key pairs.
 - **Detection converges on the shared engine.** Where `secret-scan` resolves through the
   `.claude` cascade, the gate uses it and sees file contents; where it does not, the gate falls
