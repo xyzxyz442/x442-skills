@@ -3377,6 +3377,9 @@ export_one() {               # id doc to outdir branch do_claim force-secret-rea
 
   set_field "$f" delegated_to "${to:-unassigned}"
   set_field "$f" delegated_at "$(today)"
+  # A result date from an earlier export would read as this executor's answer, and `ready` would
+  # offer the doc to a second worker. Only the date goes: `result_from` still guards a close.
+  drop_field "$f" result_at
   # A standalone shared board (no repo of its own — see register-cross-repo-handoff) runs with
   # REPO_DIR empty. Without this guard, "${dest#"$REPO_DIR"/}" degrades to "${dest#/}", which only
   # strips the leading slash off an absolute path — storing something no reader can resolve.
@@ -3898,8 +3901,10 @@ release_recommit() { # subject doc
   board_git commit --quiet -m "$(carried_message "$1")"
 }
 
-warn_open_dependencies() { # doc-path id
-  local f="$1" id="$2" dep df open=""
+# One line for each declared prerequisite that has not landed; no output means all have. `claim` warns
+# on it and `ready` reports the first, so the two cannot disagree on what "landed" means.
+open_dependencies() { # doc-path -> "DEP (WHY)" or "DEP (STATUS) — TITLE" per line
+  local dep df
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue
     # dep_path ignores the group on a flat board, so a hand-edited GROUP/ID would resolve to the
@@ -3907,7 +3912,7 @@ warn_open_dependencies() { # doc-path id
     case "$dep" in
       */*)
         board_is_grouped || {
-          open="$open\n  - $dep (names a group, but this board has no groups)"
+          printf '%s (names a group, but this board has no groups)\n' "$dep"
           continue
         }
         ;;
@@ -3917,13 +3922,19 @@ warn_open_dependencies() { # doc-path id
     elif [ -f "$(dep_path "$dep" archive)" ]; then
       continue # archived means landed
     else
-      open="$open\n  - $dep (not filed on this board yet)"
+      printf '%s (not filed on this board yet)\n' "$dep"
       continue
     fi
-    [ "$(meta "$df" status)" = "done" ] || open="$open\n  - $dep ($(meta "$df" status)) — $(meta "$df" title)"
-  done <<< "$(depends_of "$f")"
+    [ "$(meta "$df" status)" = "done" ] || printf '%s (%s) — %s\n' "$dep" "$(meta "$df" status)" "$(meta "$df" title)"
+  done <<< "$(depends_of "$1")"
+}
+
+warn_open_dependencies() { # doc-path id
+  local open
+  open="$(open_dependencies "$1")"
   [ -n "$open" ] || return 0
-  printf '⚠️  %s declares prerequisites that have not landed:%b\n' "$id" "$open"
+  printf '⚠️  %s declares prerequisites that have not landed:\n' "$2"
+  printf '%s\n' "$open" | sed 's/^/  - /'
   echo "    Claiming anyway — depends_on is advisory. If you are working around one, say so in the doc."
 }
 
@@ -7873,6 +7884,183 @@ cmd_show() { # <id> [--section NAME] [--path]
   fi
 }
 
+# Where a `plan:` value is read. An in-repo board reads it from its repository root. A dedicated
+# board has no such root, so the base is the checkout the caller stands in: the workers of a fan-out
+# read the plan from there too.
+plan_abs() { # plan -> path
+  load_doc_root
+  printf '%s/%s' "${DOC_ROOT:-${REPO_DIR:-$PWD}}" "$1"
+}
+
+# The `### Task` headings of a plan, outside code fences: a plan often quotes a plan. A fence closes
+# only on a line of its own character that is at least as long and holds nothing else, so a
+# four-backtick fence may carry a three-backtick one. The run is counted by hand, since mawk has no
+# regex intervals.
+plan_tasks() { # path -> integer
+  awk '
+    {
+      l = $0
+      sub(/\r$/, "", l)
+      sub(/^ ? ? ?/, "", l)
+      c = substr(l, 1, 1)
+      n = 0
+      if (c == "`" || c == "~") while (substr(l, n + 1, 1) == c) n++
+      if (n >= 3) {
+        rest = substr(l, n + 1)
+        if (fence == "") {
+          if (c == "~" || !index(rest, "`")) { fence = c; len = n; next }
+        } else {
+          if (c == fence && n >= len && rest ~ /^[ \t]*$/) fence = ""
+          next
+        }
+      }
+    }
+    fence == "" && /^### Task / { count++ }
+    END { print count + 0 }
+  ' "$1"
+}
+
+# The first reason a fan-out may not start this child now; empty when it may. The order runs from
+# what the doc IS to what is happening to it, so the reason names the thing to fix first.
+not_ready_reason() { # doc-path id -> reason, or nothing
+  local f="$1" id="$2" st rv sens plan dep kind owner exp
+  is_orchestrator "$f" && {
+    printf 'a bundle — run handoff ready %s' "$id"
+    return
+  }
+  is_standalone "$f" && {
+    printf 'a standalone doc, not work'
+    return
+  }
+  st="$(meta "$f" status)"
+  [ "$st" = "open" ] || {
+    printf 'status is %s' "${st:-not set}"
+    return
+  }
+  # Both fields fail closed: only a value known to be safe passes. A hand-edited `restricted # note`
+  # reads as normal through doc_sensitivity, and here that would offer the doc to a worker.
+  rv="$(meta "$f" review)"
+  case "$rv" in
+    '' | done) ;;
+    pending)
+      printf 'awaiting review'
+      return
+      ;;
+    *)
+      printf 'review is %s, not done' "$rv"
+      return
+      ;;
+  esac
+  sens="$(meta "$f" sensitivity)"
+  case "$sens" in
+    '' | normal) ;;
+    restricted)
+      printf 'restricted — work on it in a session'
+      return
+      ;;
+    *)
+      printf 'sensitivity is %s, not normal' "$sens"
+      return
+      ;;
+  esac
+  plan="$(meta "$f" plan)"
+  [ -n "$plan" ] || {
+    printf 'no plan'
+    return
+  }
+  [ -f "$(plan_abs "$plan")" ] || {
+    printf 'plan file not found: %s' "$plan"
+    return
+  }
+  dep="$(open_dependencies "$f" | sed -n 1p)"
+  [ -z "$dep" ] || {
+    printf 'waits on %s' "$dep"
+    return
+  }
+  IFS='|' read -r kind owner exp <<< "$(lock_state "$(lock_key "$id")")"
+  [ "$kind" != "held" ] || {
+    printf 'leased by %s' "$owner"
+    return
+  }
+  # Out with a worker that has not reported. The lease alone does not say so: it can expire while
+  # the worker still runs, and a second fan-out of the same handoff would then start.
+  [ -z "$(meta "$f" delegated_at)" ] || [ -n "$(meta "$f" result_at)" ] \
+    || printf 'in flight — exported %s, no result' "$(meta "$f" delegated_at)"
+}
+
+cmd_ready() { # <bundle> [--json]
+  # Which children of a bundle a worker could start now, and what each would cost. Read-only and
+  # offline, like `show`: no lease, no sync, no index. It starts nothing, and an estimate is not an
+  # approval — the session that fans out still asks the person.
+  local usage="usage: handoff ready <bundle> [--json]"
+  local raw="" json=0 id f c cf why plan sev tasks calls rows="" total=0 ready=0 sep=$'\037'
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --json) json=1 ;;
+      --*) reject_unknown_flag "$1" ;;
+      *)
+        [ -z "$raw" ] || die "$usage"
+        raw="$1"
+        ;;
+    esac
+    shift
+  done
+  [ -n "$raw" ] || die "$usage"
+  [ "$json" = 0 ] || command -v python3 > /dev/null 2>&1 || die "--json needs python3"
+  id="$(resolve_id "$raw")" || die "unusable id: '$raw' (needs at least one letter or digit)"
+  f="$(doc_of "$id")" || no_such "$id"
+  is_orchestrator "$f" || die "$id is not a bundle — ready takes the id of an orchestrator doc"
+  warn_schema_forward "$f"
+
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    total=$((total + 1))
+    plan="" sev="" tasks="" calls=""
+    if cf="$(doc_of "$c")"; then
+      warn_schema_forward "$cf"
+      why="$(not_ready_reason "$cf" "$c")"
+      plan="$(meta "$cf" plan)"
+      sev="$(meta "$cf" severity)"
+    else
+      why="MISSING — no doc has this id"
+    fi
+    if [ -z "$why" ]; then
+      ready=$((ready + 1))
+      # An implementer, a spec review and a code review for each task, and one final review. No
+      # heading means the size is not known, which is not the same as nothing to do.
+      tasks="$(plan_tasks "$(plan_abs "$plan")")"
+      if [ "${tasks:-0}" -gt 0 ]; then calls=$((tasks * 3 + 1)); else tasks=""; fi
+    fi
+    rows="$rows$c$sep$why$sep$sev$sep$plan$sep$tasks$sep$calls"$'\n'
+  done <<< "$(children_of "$f")"
+
+  if [ "$json" = 1 ]; then
+    printf '%s' "$rows" | python3 -I -c 'import json, sys
+kids = []
+for line in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
+    if not line:
+        continue
+    cid, why, sev, plan, tasks, calls = line.split("\x1f")
+    kids.append({"id": cid, "ready": not why, "reason": why or None, "severity": sev or None,
+                 "plan": plan or None, "tasks": int(tasks) if tasks else None,
+                 "calls": int(calls) if calls else None})
+print(json.dumps({"bundle": sys.argv[1], "children": kids}, indent=2))' "$id"
+    return
+  fi
+  printf 'Bundle %s — %s ready of %s\n' "$id" "$ready" "$total"
+  [ "$total" -gt 0 ] || return 0
+  printf '%-44s %-5s %-8s %-8s %s\n' ID READY TASKS CALLS "WHY NOT"
+  while IFS="$sep" read -r c why sev plan tasks calls; do
+    [ -n "$c" ] || continue
+    if [ -n "$why" ]; then
+      printf '%-44s %-5s %-8s %-8s %s\n' "$c" no - - "$why"
+    else
+      printf '%-44s %-5s %-8s %s\n' "$c" yes "${tasks:-unknown}" "${calls:-unknown}"
+    fi
+  done <<< "$rows"
+  [ "$ready" = 0 ] || printf 'Calls are an estimate: tasks × 3 + 1.\n'
+}
+
 cmd_which() {
   # The one command that answers "why is this thing acting on THAT board with THAT binary". Both
   # halves are resolved independently and both can surprise you — a stale user-level CLI, an
@@ -7961,12 +8149,16 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_show "$@"
       ;;
+    ready)
+      shift
+      cmd_ready "$@"
+      ;;
     index) cmd_index ;;
     --which | which) cmd_which ;;
     locations)
       shift
       cmd_locations "$@"
       ;;
-    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id>... | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
+    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | ready <bundle> [--json] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id>... | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
   esac
 fi

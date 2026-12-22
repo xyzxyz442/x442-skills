@@ -193,7 +193,28 @@ therefore reads `MISSING` for the bundle's whole life — is not a failure mode 
 ./handoff children auth-suite                  # print the table without writing anything
 ./handoff children add auth-suite audit-logs   # grow the bundle (the child need not exist yet)
 ./handoff children rm auth-suite token-refresh # prune it
+./handoff ready auth-suite                     # which children a worker could start now
 ```
+
+`ready <bundle> [--json]` lists each child as ready or not ready. A child that is not ready shows
+the first reason that applies, in this order:
+
+1. No doc has its id, or the doc is a bundle or a standalone doc.
+2. Its `status` is not `open`, or it waits for a review.
+3. Its `sensitivity` is anything but `normal`.
+4. It has no `plan:`, or the plan file does not exist.
+5. A `depends_on` entry has not landed.
+6. Somebody holds a live lease on it. Your own lease counts too.
+7. It is **in flight**: it was exported and no result came back.
+
+A ready child also shows the number of `### Task` headings in its plan, and a call estimate of
+`tasks × 3 + 1`. A plan with no such heading shows `unknown`. The plan is read from the board's
+repository. On a board with a repository of its own, it is read from the checkout you run the
+command in. Like every read, it never contacts the remote, so a lease taken on another machine shows only after
+a fetch. `claim` and `export` do check the remote. The command writes nothing and starts nothing, and it exits 0 whenever it can read the
+bundle. `--json` prints `{"bundle", "children": [{"id", "ready", "reason", "severity", "plan",
+"tasks", "calls"}]}`, with `null` for a value that is not known. `tasks` and `calls` are given for a
+ready child only.
 
 `import` copies a file in (never moves it), normalizing its frontmatter (`id/title/type/status/
 created/updated`); if the source has no YAML frontmatter, a fresh block is prepended above the
@@ -425,7 +446,7 @@ line for each id: the result, or the first cause that stopped it.
 | `updated` / `verified_at` / `verified_by`      | `verified_at` is a claim about the **live code**, not the doc. `release --status done` stamps it, requires `--verified-by`, and now **persists that evidence as `verified_by`** rather than only as prose in the activity log — evidence that lives in a log can be read but not queried, which is how boards end up with hundreds of verification dates and a handful of retrievable checks. Evidence naming no command, file reference, or commit is reported by `verify-setup-handoff.sh`.                                                                                                                                                                                                                                            |
 | `verify`                                       | _(optional)_ a command that machine-checks "done". **Never auto-run** — see below. **Quote it** — it is the one field whose colons are not folded, so an unquoted command breaks the doc's YAML; readers strip one surrounding quote pair.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `delegated_to` / `delegated_at` / `brief`      | Written by `export`: who it went to, when, and the path to the rendered brief under `briefs/`. See "Delegating off-board".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `result_from` / `result_at` / `result_claimed` | Written by `import --result`: who reported back, when, and what they claimed (`done`/`partial`/`blocked`). A **claim**, not a verdict — `status` is untouched until a reviewer runs `release`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `result_from` / `result_at` / `result_claimed` | Written by `import --result`: who reported back, when, and what they claimed (`done`/`partial`/`blocked`). A **claim**, not a verdict — `status` is untouched until a reviewer runs `release`. A new `export` clears `result_at`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `review` / `executed_by`                       | `review: pending` has two writers. `import --result` sets it for work done off the board; `release --for-review` sets it for a collaborator who is on the board. While a review is pending, `release --status done` compares `--verified-by` against the executor's own account — the reported Result block, or, where there is none, the doc's `## Current state` — and a word-for-word match is **refused** when someone else reported the work and **warned** otherwise. `executed_by` is a different axis: whether a **human was in the loop** (`hitl` / `afk`), not who acted. It is set when work is handed out (`export --executed-by`), defaults to `afk`, survives an import, and decides what evidence a closure is asked for. |
 
 ## Configuration

@@ -368,6 +368,13 @@ handoff show auth-rewrite-brief                  # the whole doc, live or archiv
 handoff show rbac-gap --section Verify           # one section
 ```
 
+Ask a bundle which of its children can start now, and what each one would cost in LLM calls. The
+command only reads:
+
+```text
+handoff ready auth-suite
+```
+
 **If you hold a lease when the context is compacted**, what you were working on comes back two ways,
 depending on the tool. On Claude Code the session-start hook re-injects each held handoff's Current
 state, Verify, Decisions and Ruled out. On Gemini CLI, Copilot CLI and Antigravity nothing does, so run
