@@ -398,6 +398,30 @@ meta() {
   sed -n '2,/^---$/p' "$1" | sed -n "s/^$2:[[:space:]]*//p" | head -1 \
     | sed -e 's/^"\(.*\)"$/\1/;t' -e "s/^'\(.*\)'\$/\1/"
 }
+# sensitivity-read:begin
+sensitivity_of() { # raw frontmatter value -> normal | restricted
+  # Empty reads as `normal`. Case, spaces and a trailing ` # comment` do not change a value. Anything
+  # else is `restricted`, because the field can be written by hand: a typo or an unknown word must
+  # not send work out that its author tried to keep in. Too strict costs one corrected line, and
+  # too loose cannot be undone. `handoff` and `hooks.sh` each carry a byte-identical copy of this
+  # block, and the selftest compares them: a shared copy in config.sh would be absent on a board
+  # with an older one, and an absent check fails open.
+  local s="$1"
+  case "$s" in
+    '' | normal)
+      printf 'normal'
+      return
+      ;;
+    restricted)
+      printf 'restricted'
+      return
+      ;;
+    '#'*) s="" ;;
+  esac
+  s="$(printf '%s' "${s%%[[:space:]]#*}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+  case "$s" in '' | normal) printf 'normal' ;; *) printf 'restricted' ;; esac
+}
+# sensitivity-read:end
 lock_session() { sed -n 's/^session=//p' "$LOCKS/$1/owner" 2> /dev/null; }
 lock_owner() { sed -n 's/^owner=//p' "$LOCKS/$1/owner" 2> /dev/null; }
 # Expiry goes through config.sh's shared rule, exactly as the CLI's does. On a board with a remote
@@ -914,7 +938,7 @@ case "$KIND" in
       # already lost — `export` would refuse it, but only after the agent has planned around it.
       # The title is NOT redacted (ADR 0005): the index is what makes the work coordinable, and
       # the id discloses as much as the title does.
-      [ "$(meta "$f" sensitivity)" = "restricted" ] \
+      [ "$(sensitivity_of "$(meta "$f" sensitivity)")" = "restricted" ] \
         && line="$line [🔴 RESTRICTED — never export or delegate; do it in this session]"
       # Finished, not closed (ADR 0015). Both writers of `review: pending` land here — `import
       # --result` for work done off the board, `release --for-review` for a collaborator on it — and

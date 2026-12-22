@@ -963,10 +963,11 @@ while IFS= read -r doc; do
 
   # ADR 0013 — `share` is audience. One value exists, and restricted always wins over it.
   dshare="$(fm "$doc" share)"
+  dsens="$(fm "$doc" sensitivity)"
   if [ -n "$dshare" ] && [ "$darch" = 0 ]; then
     if [ "$dshare" != public ]; then
       warn doc.share.invalid "$dname: share is \"$dshare\" — the only value is public; anything else reads as not shared"
-    elif [ "$(fm "$doc" sensitivity)" = restricted ]; then
+    elif [ -n "$dsens" ] && [ "$dsens" != normal ]; then
       warn doc.share.conflict "$dname: share: public on a restricted doc — restricted wins and it is never published; remove one of them"
     else
       SHARED_PUBLIC="${SHARED_PUBLIC:+$SHARED_PUBLIC, }${dname%.md}"
@@ -1019,12 +1020,11 @@ while IFS= read -r doc; do
   # `sensitivity` (ADR 0005). Absent reads as `normal` and is NOT reported — migrate deliberately
   # never backfills it, so on any board that predates this field every document would be flagged,
   # which teaches people to skip the section. Only a value that is neither of the two is a defect:
-  # a typo'd `sensitivity: restrcted` reads as normal to every gate in the CLI, silently.
-  dsens="$(fm "$doc" sensitivity)"
+  # a typo'd `sensitivity: restrcted` is handled as restricted, which its author may not expect.
   case "$dsens" in
     "" | normal) ;;
     restricted) SENS_RESTRICTED=$((SENS_RESTRICTED + 1)) ;;
-    *) warn doc.sensitivity.invalid "$dname: sensitivity is \"$dsens\", which is neither normal nor restricted — every gate in the CLI reads it as normal. Fix it or remove it." ;;
+    *) warn doc.sensitivity.invalid "$dname: sensitivity is \"$dsens\", which is not exactly normal or restricted — the CLI handles a value it does not know as restricted. Fix it or remove it." ;;
   esac
 
   # Credential sweep. A FAIL, not a warning, and the only one in this advisory section: everything

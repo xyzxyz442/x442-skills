@@ -83,7 +83,8 @@ banner shows `[🔴 RESTRICTED — never export or delegate; do it in this sessi
 yourself, right here. `handoff export` refuses it outright with no override, and a dispatcher wired
 through `run-delegate-agent` refuses to run a brief carrying it. Whether _other_ work is fit to
 delegate is the judgment [`delegate-handoff`](../delegate-handoff/SKILL.md) carries; a restricted
-handoff never reaches that judgment — it is a gate above it.
+handoff never reaches that judgment — it is a gate above it. A `sensitivity` value that the CLI does
+not know, such as a typo, is handled as `restricted`.
 
 Keep credential VALUES out of every doc regardless of sensitivity. The write path scans `new`,
 `release`, and `import --result` for anything shaped like a credential and refuses to write it,

@@ -797,6 +797,27 @@ def _native_gate_probes(target, eval_id, gate):
             "restricted",
         ),
         (
+            "a restricted value with a comment is denied",
+            "---\nsensitivity: restricted # note\n---\nFix it.",
+            {},
+            "deny",
+            "restricted",
+        ),
+        (
+            "a capitalised, quoted restricted value is denied",
+            '---\nsensitivity: "Restricted"\n---\nFix it.',
+            {},
+            "deny",
+            "restricted",
+        ),
+        (
+            "another tool's sensitivity setting is allowed",
+            "Tune this file.\nsensitivity: high",
+            {},
+            "allow",
+            "",
+        ),
+        (
             "a brief carrying a credential is denied",
             f"Use token {cred} to call the API.",
             {},

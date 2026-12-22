@@ -577,8 +577,8 @@ over time by design, and a consumer that broke on each one would be abandoned wi
 
 Section 7 also carries the sensitivity/secret-scan trio from ADR 0005: `board.sensitivity.restricted`
 (always a `pass`, reporting the count — holding restricted work is the field doing its job, not a
-defect), `doc.sensitivity.invalid` (`warn` — a typo'd value reads as `normal` to every gate,
-silently), and `doc.secret.detected` (the section's one `fail` — a credential pattern already in
+defect), `doc.sensitivity.invalid` (`warn` — the CLI handles a typo'd value as
+`restricted`), and `doc.secret.detected` (the section's one `fail` — a credential pattern already in
 git history, which needs redacting AND rotating, not just editing). A match on a doc whose activity
 log records a `--force-secret` override for that same rule reports as `doc.secret.overridden`
 (`warn`) instead: the decision is signed and auditable, so it stays visible without leaving a board
