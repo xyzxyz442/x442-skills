@@ -3377,6 +3377,9 @@ export_one() {               # id doc to outdir branch do_claim force-secret-rea
 
   set_field "$f" delegated_to "${to:-unassigned}"
   set_field "$f" delegated_at "$(today)"
+  # A result date from an earlier export would read as this executor's answer, and `ready` would
+  # offer the doc to a second worker. Only the date goes: `result_from` still guards a close.
+  drop_field "$f" result_at
   # A standalone shared board (no repo of its own — see register-cross-repo-handoff) runs with
   # REPO_DIR empty. Without this guard, "${dest#"$REPO_DIR"/}" degrades to "${dest#/}", which only
   # strips the leading slash off an absolute path — storing something no reader can resolve.

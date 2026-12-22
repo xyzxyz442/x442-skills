@@ -151,3 +151,23 @@ cat "$RDB/rd-later.t" > "$RDB/rd-later-handoff.md"
 rm -f "$RDB/rd-later.t"
 rd_load
 chk "a quote in a plan path keeps the JSON valid" 'docs/a"b\c.md' "$(rd_get rd-later-handoff plan)"
+
+# A closed handoff keeps its old result date. Reopened and exported again, it is out with a second
+# worker, so that date must not read as this worker's answer.
+printf '\na second export reads as in flight\n'
+rd_new rd-again --title "Again" --plan "$RDP"
+hb "$RD" export rd-again --to worker-a --no-claim > /dev/null
+RDBR="$RDB/briefs/rd-again-handoff.brief.md"
+fill_brief "$RDBR" partial # defined in handoff.selftest.sh; reports as Alice on 2026-08-22
+hb "$RD" import --result "$RDBR" > /dev/null
+chk "the first result is dated" "2026-08-22" "$(meta "$RDB/rd-again-handoff.md" result_at)"
+hb "$RD" release rd-again --status done --verified-by "file.sh:2" > /dev/null
+hb "$RD" release rd-again --status open > /dev/null
+hb "$RD" children add rd-suite rd-again > /dev/null
+rd_load
+chk "reopened with its result in, it is ready" "null" "$(rd_why rd-again)"
+hb "$RD" export rd-again --to worker-b --no-claim > /dev/null
+rd_load
+chk "a second export clears the old result date" "" "$(meta "$RDB/rd-again-handoff.md" result_at)"
+chk "and the child is in flight" "in flight — exported $(date '+%Y-%m-%d'), no result" "$(rd_why rd-again)"
+chk "who reported the first result is kept" "Alice" "$(meta "$RDB/rd-again-handoff.md" result_from)"
