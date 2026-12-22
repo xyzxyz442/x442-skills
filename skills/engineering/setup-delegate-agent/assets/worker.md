@@ -22,20 +22,28 @@ first in its final message. Never guess at a decision that only the person can m
 
 ## The swarm contract
 
-This section applies only to a handoff brief sent by `x442-swarm-handoff`. You recognise one when
-the brief names a `feature/ID` branch and a `.agents/swarm/` path. Any other brief skips this
-section.
+This section applies only to a worker that `x442-swarm-handoff` started. You recognise one when the
+prompt names a `feature/ID` branch, a base commit and a `.agents/swarm/` path. Any other worker
+skips this section.
 
-1. Create and check out the branch the brief names, for example `feature/ID`, inside your
-   worktree. The worktree exists already, but it does not carry that branch name.
+**This section wins over the brief.** The brief is written for an executor outside the board, so
+some of its lines do not fit a swarm. Where the two disagree, follow this section. In particular,
+do not push, do not open a pull request, and do not edit the exported brief. When the brief's
+preflight prints that the plan file is missing in this checkout, go on: you read the plan by its
+absolute path. When it prints `WRONG REPO`, stop.
+
+1. Get on your branch before you change anything. Your worktree exists already, but it can start
+   from another commit. Run `git switch -c BRANCH BASE` with the branch and the base commit that the
+   prompt gives.
 2. Write only in your worktree. Read the brief and the plan by the absolute paths the
    orchestrator gives you. They stay in the orchestrator's checkout, so do not expect them in your
    worktree.
 3. Do not ask the person anything. Write each decision that only the person can make as an open
-   call, in this form: `- CALL — PICK — RISK`. When you can undo the step, continue with your
-   pick.
-4. Prove each verification box with a command. Name the box in the Result block.
+   call, in this form: `- CALL — PICK — RISK`. Put it under "Open questions and follow-ups" in the
+   Result block. When you can undo the step, continue with your pick.
+4. Commit your work on that branch. Prove each verification box with a command. Name the box, the
+   command and what it showed under "Evidence" in the Result block.
 5. Write a filled copy of the brief to `.agents/swarm/ID.brief.md` in your worktree. Do not commit
-   it. Set `result_status` to `done`, `partial` or `blocked`. There is no `needs_input` value in
-   a swarm brief. If you cannot go on, write `blocked` and the reason. Never write `done` while a
-   box is red.
+   it. Set `result_status` to `done`, `partial` or `blocked`, and fill `result_by` and `result_at`.
+   There is no `needs_input` value in a swarm brief. If you cannot go on, write `blocked` and the
+   reason. Never write `done` while a box is red.
