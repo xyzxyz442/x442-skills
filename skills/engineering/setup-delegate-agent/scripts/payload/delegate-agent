@@ -61,8 +61,9 @@ CONFIG_DIR="$(get '.config_dir')"
 BASE_URL="$(get '.base_url')"
 [ -f "${ADAPTERS}/${ADAPTER}.sh" ] || die "no adapter for '$ADAPTER'"
 
-# Merge the agent's resolved facts into the caller's spec so the adapter sees one object.
-SPEC="$(jq -c -s '.[0] * .[1]' "$SPEC_FILE" <(printf '%s' "$A"))"
+# Merge the agent's resolved facts with the caller's spec so the adapter sees one object. The spec
+# wins: delegate-run has already held its tools, turns and timeout to the agent's own limits.
+SPEC="$(jq -c -s '.[1] * .[0]' "$SPEC_FILE" <(printf '%s' "$A"))"
 
 # ------------------------------------------------------------------- credential scrubbing ---
 # A delegated process has no business holding this machine's secrets. Strip every credential-shaped

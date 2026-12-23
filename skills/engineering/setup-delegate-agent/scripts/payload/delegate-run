@@ -268,6 +268,40 @@ brief_checks() {
   scan_secrets "$brief" "dispatch this brief"
 }
 
+# The tools in LIST that LIMIT does not permit, comma-joined; nothing when all are permitted. LIMIT
+# permits an entry it names, and a scoped form of a tool it names bare: `Bash` permits
+# `Bash(pnpm test *)`. A scope holds no newline, because an adapter emits one argument per line.
+ALLOW_OUTSIDE='
+import re, sys
+def tools(s):
+    return [t.strip() for t in re.findall(r"(?:[^,(]|\([^)]*\))+", s) if t.strip()]
+limit = set(tools(sys.argv[2]))
+def permitted(t):
+    scoped = re.fullmatch(r"([\w-]+)\([^()\n]*\)", t)
+    return t in limit or bool(scoped and scoped.group(1) in limit)
+print(", ".join(t for t in tools(sys.argv[1]) if not permitted(t)))
+'
+allow_within_roster() {
+  local limit outside
+  limit="$(get '.allow_tools')"
+  outside="$(python3 -I -c "$ALLOW_OUTSIDE" "$ALLOW" "$limit")" \
+    || die "could not check the allowlist against the tools agent '$AGENT' has here" 78
+  [ -z "$outside" ] \
+    || die "agent '$AGENT' does not have these tools here: ${outside} (it has: ${limit:-none}). allowTools in the cascade sets them" 77
+}
+
+# lower_of FLAG REQUESTED LIMIT — a flag can only lower a limit. Zero is refused: GNU timeout reads
+# it as no limit at all.
+lower_of() {
+  case "$2" in
+    "") printf '%s' "$3" ;;
+    *[!0-9]* | 0*) die "$1 needs a positive whole number, not '$2'" ;;
+    *) if [ "$2" -lt "$3" ] 2> /dev/null; then printf '%s' "$2"; else printf '%s' "$3"; fi ;;
+  esac
+}
+
+names_write_tool() { printf '%s' "$ALLOW" | grep -qiE '(^|,)[[:space:]]*(edit|write|multiedit)'; }
+
 ROOT="${DELEGATE_ROOT:-$(git rev-parse --show-toplevel 2> /dev/null || pwd)}"
 STATE="${ROOT}/.agents/delegate"
 DISPATCH="${STATE}/dispatch"
@@ -419,15 +453,19 @@ fi
 ADAPTER="$(get '.adapter')"
 PARTY="$(get '.party')"
 MAX_ROUNDS="$(get '.max_question_rounds')"
+ALLOW_EXPLICIT="$ALLOW"
 [ -n "$ALLOW" ] || ALLOW="$(get '.allow_tools')"
-[ -n "$TURNS" ] || TURNS="$(get '.max_turns')"
-[ -n "$TIMEOUT" ] || TIMEOUT="$(get '.timeout')"
+TURNS="$(lower_of --turns "$TURNS" "$(get '.max_turns')")"
+TIMEOUT="$(lower_of --timeout "$TIMEOUT" "$(get '.timeout')")"
 mkdir -p "$DISPATCH" "$RESULTS" "$APPROVALS"
 
 # ------------------------------------------------------------------ consent: record mode ---
 if [ -n "$APPROVE_ID" ]; then
   case "$APPROVE_ID" in */* | ..*) die "--approve id must be a plain slug" ;; esac
   [ -n "$CLASS" ] || die "--approve needs --class (what kind of work was approved)"
+  # Refused here, while the person is still deciding, and not after they approved a scope this
+  # agent cannot have.
+  allow_within_roster
   emit --arg id "$APPROVE_ID" --arg c "$CLASS" --arg a "$AGENT" --arg al "$ALLOW" \
     --arg p "$PARTY" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     '{task:$id, class:$c, agent:$a, allow:$al, party:$p, approved_at:$at}' \
@@ -435,6 +473,12 @@ if [ -n "$APPROVE_ID" ]; then
   emit --arg id "$APPROVE_ID" --arg a "$AGENT" --arg p "$PARTY" \
     '{status:"approved", task:$id, agent:$a, party:$p}'
   exit 0
+fi
+
+# An adapter that cannot isolate a run would ignore --worktree and write in the caller's checkout.
+# Auto mode takes the flag as the reason an unapproved write is safe, so this comes before it.
+if [ "$WORKTREE" -eq 1 ] && [ "$(get '.capabilities.worktree')" != "true" ]; then
+  die "the $ADAPTER adapter cannot isolate a run, so --worktree would do nothing — drop it for a read-only task, or pick an agent whose adapter can" 77
 fi
 
 # ------------------------------------------------------------------------ routing checks ---
@@ -465,7 +509,7 @@ if [ "$MODE_POLICY" = "auto" ] && [ -n "$KIND" ] && [ -z "$APPROVED_ID" ]; then
   if printf '%s' "$RESOLVED" | jq -e --arg n "$AGENT" --arg k "$KIND" \
     '.agents[] | select(.name==$n) | (.auto_approve | index($k))' > /dev/null 2>&1; then
     WRITES=0
-    printf '%s' "$ALLOW" | grep -qiE '(^|,)[[:space:]]*(edit|write|multiedit)' && WRITES=1
+    names_write_tool && WRITES=1
     [ "$MODE" = "acceptEdits" ] && WRITES=1
     if [ "$WRITES" -eq 1 ] && [ "$WORKTREE" -ne 1 ]; then
       die "kind '$KIND' is auto-approved, but this dispatch can write outside a worktree — add --worktree or approve it explicitly" 77
@@ -484,11 +528,15 @@ if [ -n "$APPROVED_ID" ]; then
   [ -f "$APPROVAL" ] || die "no approval on file for task '$APPROVED_ID' — the consent gate was skipped" 78
   [ "$(jq -r '.agent // empty' "$APPROVAL")" = "$AGENT" ] \
     || die "task '$APPROVED_ID' was approved for agent '$(jq -r .agent "$APPROVAL")', not '$AGENT'" 78
+  # The approved list is the scope. A dispatch that names none runs with it, not with the roster's.
+  [ -n "$ALLOW_EXPLICIT" ] || ALLOW="$(jq -r '.allow // empty' "$APPROVAL")"
   # Widening after approval is the escalation the gate exists to stop. Narrowing is fine, but the two
   # are not reliably distinguishable textually, so any change bounces for re-approval.
   [ "$ALLOW" = "$(jq -r '.allow // empty' "$APPROVAL")" ] \
     || die "allowlist differs from what was approved for '$APPROVED_ID' — re-approve to change scope" 77
 fi
+# Checked again here: the roster may be narrower than it was at approval, and auto mode has none.
+allow_within_roster
 
 if { [ -n "$TASK_FILE" ] && [ -n "$PROMPT" ]; } || { [ -z "$TASK_FILE" ] && [ -z "$PROMPT" ]; }; then
   die "give exactly one of --task or --prompt"
@@ -498,6 +546,10 @@ case "$MODE" in
   bypassPermissions) die "bypassPermissions is never permitted for a delegated dispatch" 77 ;;
   *) die "bad --mode $MODE" ;;
 esac
+# acceptEdits lets every adapter write, whatever the tool list says, so the list must say so too.
+if [ "$MODE" = "acceptEdits" ] && ! names_write_tool; then
+  die "--mode acceptEdits can write, but the allowlist '$ALLOW' names no write tool — approve Edit or Write, or drop the mode" 77
+fi
 
 ID="$(date -u +%Y%m%dT%H%M%SZ)-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
 BRIEF="${DISPATCH}/${ID}.task.md"
@@ -550,7 +602,7 @@ jq -nc --arg at "$ALLOW" --arg m "$MODE" --argjson mt "$TURNS" --argjson to "$TI
     last_message_file:$lm, raw_file:$rf, resume:$r, worktree:$wt}' > "$SPEC"
 
 if [ "$DRY" -eq 1 ]; then
-  printf '%s' "$(jq -c -s '.[0] * .[1]' "$SPEC" <(printf '%s' "$A"))" \
+  printf '%s' "$(jq -c -s '.[1] * .[0]' "$SPEC" <(printf '%s' "$A"))" \
     | bash "${ADAPTERS}/${ADAPTER}.sh" build | tr '\n' ' '
   echo
   exit 0
@@ -591,7 +643,7 @@ fi
 # which persists to disk and cannot be redacted after the fact.
 scan_secrets "$RAW" "return this result"
 
-NORM="$(printf '%s' "$(jq -c -s '.[0] * .[1]' "$SPEC" <(printf '%s' "$A"))" \
+NORM="$(printf '%s' "$(jq -c -s '.[1] * .[0]' "$SPEC" <(printf '%s' "$A"))" \
   | bash "${ADAPTERS}/${ADAPTER}.sh" parse 2> /dev/null || true)"
 [ -n "$NORM" ] || {
   emit --arg id "$ID" --arg raw "$RAW" '{status:"malformed", id:$id, raw:$raw}'

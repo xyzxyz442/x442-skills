@@ -241,6 +241,50 @@ B="(^|[[:space:]/=${Q}])"
 E="(\$|[./[:space:]${Q}])"
 SECRET_RE="${B}\.env${E}|\.pem($|[^a-z])|\.key($|[^a-z])|${B}secrets?/|id_rsa|${B}\.ssh/|credentials?\.json"
 
+# runs NAME — true when CMD runs the script NAME, false when it only names the file. Reading, linting
+# or committing the wrapper is ordinary work, and denying it stopped people from fixing the wrapper.
+#
+# The scan cuts CMD at each shell separator outside quotes, and at a `$(` or a backtick inside double
+# quotes. A piece runs NAME when its first word is NAME, or when that word is a command that runs
+# another one and NAME is in the piece. Awk, so that the degraded lane runs the same rule. This is
+# not a shell parser: a NAME held in a variable passes, as it always has.
+RUNS='
+function word(w) { gsub(/["\047\\]/, "", w); sub(/^.*\//, "", w); return w }
+function judge(s,   n, w, i, b) {
+  if (s !~ ("(^|[/[:space:]\001\"\047=])" name "([[:space:]\001\"\047)]|$)")) return
+  n = split(s, w, /[[:space:]]+/)
+  for (i = 1; i <= n; i++) {
+    b = word(w[i])
+    if (b == "" || w[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
+    if (b !~ /^(if|then|elif|else|do|while|until|time|!|[{])$/) break
+  }
+  if (b == name || b ~ runner || (b == "find" && s ~ /[[:space:]]-(exec|ok)/)) hit = 1
+}
+{ cmd = cmd $0 "\n" }
+END {
+  runner = "^([.]|source|eval|exec|command|env|sudo|doas|nohup|nice|setsid|stdbuf|timeout|gtimeout"
+  runner = runner "|xargs|parallel|watch|ssh|docker|(ba|z|da|k)?sh|python[0-9.]*|perl|ruby|node)$"
+  n = length(cmd)
+  for (i = 1; i <= n; i++) {
+    c = substr(cmd, i, 1)
+    if (c == "\\" && q != "\047") { part = part c substr(cmd, ++i, 1); continue }
+    if (q == "" && (c == "\"" || c == "\047")) { q = c; sub_ = 0; part = part c; continue }
+    if (c == q) { q = ""; part = part c; continue }
+    cut = (q == "" || sub_) && index(";|&()\n\140", c)
+    if (q == "\"" && (c == "\140" || (c == "(" && substr(cmd, i - 1, 1) == "$"))) cut = sub_ = 1
+    if (cut) { judge(part); part = ""; continue }
+    # A quoted space does not end a word.
+    part = part ((q != "" && !sub_ && c ~ /[[:space:]]/) ? "\001" : c)
+  }
+  judge(part)
+  exit !hit
+}
+'
+runs() {
+  case "$CMD" in *"$1"*) ;; *) return 1 ;; esac
+  printf '%s' "$CMD" | awk -v name="$1" "$RUNS" 2> /dev/null
+}
+
 # (4) A native dispatch is an Agent tool call: the prompt is the brief, and subagent_type names the
 # agent file. Only an agent file the cascade lists as a native agent is gated. Any other subagent
 # is ordinary Claude Code work, not delegation, and passes untouched. The checks themselves are
@@ -337,11 +381,11 @@ fi
 
 if [ -n "$CMD" ]; then
   # (2) direct backend invocation
-  if printf '%s' "$CMD" | grep -qE '(^|[/[:space:]])delegate-agent([[:space:]]|$)'; then
+  if runs delegate-agent; then
     decide deny "Do not invoke delegate-agent directly — it skips the consent gate, the never-delegate paths, the secret scans, and round accounting. Dispatch through delegate-run, which the run-delegate-agent skill drives."
   fi
 
-  if printf '%s' "$CMD" | grep -qE '(^|[/[:space:]])delegate-run([[:space:]]|$)'; then
+  if runs delegate-run; then
     # Recording consent and dry runs never reach a backend.
     printf '%s' "$CMD" | grep -qE -- '--(approve|dry-run)([[:space:]]|=|$)' && exit 0
     # (3, dispatch-bound) a dispatch that names a credential is refused outright. The path

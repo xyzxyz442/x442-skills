@@ -23,7 +23,7 @@ The spec carries: `model`, `allow_tools`, `mode`, `max_turns`, `timeout`, `schem
 `prompt_file`, `last_message_file`, `raw_file`, `resume`, `worktree`, `local_provider`,
 `config_dir`, `base_url`, `strict_mcp`.
 
-Two capability differences matter and are declared in the resolver rather than hidden here:
+Three capability differences matter and are declared in the resolver rather than hidden here:
 
 - **Forced output schema.** `claude` takes it inline, `codex` takes a file, `copilot` and `gemini`
   have no equivalent. Without one, a blocked sub-agent may return prose instead of a structured
@@ -31,6 +31,10 @@ Two capability differences matter and are declared in the resolver rather than h
 - **Tool scoping.** `claude` and `copilot` accept a per-tool allowlist. `codex` has only sandbox
   levels, so an approved list like `Read,Grep` is approximated by `read-only` — it is not enforced
   tool by tool, and the resolver warns about exactly that.
+- **Worktree.** Only `claude` can run in a git worktree of its own. `delegate-run` refuses
+  `--worktree` for an adapter whose `worktree` capability is false, so no adapter ignores it.
+
+`max_turns` reaches `claude` only. The other CLIs get no turn limit, and `timeout` bounds them.
 
 ## Reaching a local model
 
