@@ -1549,7 +1549,7 @@ norm_id() {
 
 # The pre-slug spelling of an id: suffix-only canonicalization, no case/separator folding. This is
 # what norm_id did before ids were slugified, and it is the only thing legacy_id is for.
-legacy_id() { case "$1" in *-handoff) printf '%s' "$1" ;; *) printf '%s-handoff' "$1" ;; esac }
+legacy_id() { case "$1" in *-handoff) printf '%s' "$1" ;; *) printf '%s-handoff' "$1" ;; esac; }
 
 # Free-text frontmatter values land in the doc as unquoted YAML (`key: <value>`), so a ":" inside
 # the value turns the line into a nested mapping and breaks every frontmatter parser that reads the
@@ -3309,7 +3309,7 @@ brief_dependencies() { # doc-path -> markdown lines
   printf '%s' "$out"
 }
 
-export_one() {               # id doc to outdir branch do_claim force-secret-reason
+export_one() { # id doc to outdir branch do_claim force-secret-reason
   require_writable "$2" "$1" # stamps delegated_to/delegated_at on the doc
   local id="$1" f="$2" to="$3" outdir="$4" branch="$5" do_claim="$6" force_secret="${7:-}"
   local name provider origin root note
@@ -6563,6 +6563,9 @@ finish_release() { # id status
   local rf
   rf="$(doc_of "$1" 2> /dev/null)"
   [ "${2:-}" = "done" ] && [ -n "$rf" ] && [ "$(meta "$rf" review)" = "pending" ] && set_field "$rf" review done
+  # Runs after the line above on purpose. bundle_unverified reads `review`, and a child that still
+  # reads `pending` keeps its own bundle open (ADR 0029).
+  [ "${2:-}" = "done" ] && close_completed_bundles "$1"
   # ADR 0020 — every release path (coordination, standalone, orchestrator) funnels through here,
   # so this one call covers all of them: after the doc is fully updated, before it is
   # committed/pushed below. Runs whether the doc is still live or was just archived — $rf already
@@ -6746,7 +6749,6 @@ $(printf '%s\n' "$reasons" | sed 's/^/  - /')"
           warn_archive_failed "$id"
         fi
         surface_unblocked "$id" # a doc may be blocked on this bundle landing
-        close_completed_bundles "$id"
         ;;
       *) die "orchestrators support --status open|done (a bundle has no lease to block on)" ;;
     esac
@@ -6777,7 +6779,6 @@ $(printf '%s\n' "$reasons" | sed 's/^/  - /')"
         # Every path that closes a doc must announce its dependents. This branch is newer than the
         # unblock feature and originally skipped it, so anything blocked on a standalone deadlocked.
         surface_unblocked "$id"
-        close_completed_bundles "$id"
         ;;
       *) die "standalone handoffs support --status open|done (there is no lease to block on)" ;;
     esac
@@ -6979,7 +6980,6 @@ $(printf '%s\n' "$reasons" | sed 's/^/  - /')"
     fi
     echo "🔒 This doc is committed to git history — confirm no secrets/keys/passwords/PII remain."
     surface_unblocked "$id"
-    close_completed_bundles "$id"
   elif [ "$for_review" = 1 ]; then
     # The SECOND writer of `review: pending` (ADR 0015). `import --result` is the first, for work
     # done off the board; this is the same hold for a collaborator who is on it. Setting the existing

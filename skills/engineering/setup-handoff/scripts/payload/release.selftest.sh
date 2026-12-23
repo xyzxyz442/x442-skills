@@ -453,6 +453,37 @@ chk_contains "its log names the child that completed it" "$(cat "$ACB/archive/ac
 chk "a nested parent closes in the same release" "yes" "$([ -f "$ACB/archive/ac-top-handoff.md" ] && echo yes || echo no)"
 chk_contains "a doc blocked on the bundle is surfaced" "$AC_OUT" "ac-waiter-handoff"
 
+printf '\na bundle closes itself when its last child was handed back for review first\n'
+# This is the normal path. The bundle check used to run before the release settled the review. The
+# child it had just closed then read as awaiting review, and the bundle stayed open.
+AR="$(mkboard)"
+ARB="$AR/.agents/handoff"
+hb "$AR" new ar-one --title "One" > /dev/null
+hb "$AR" new ar-last --title "Last" > /dev/null
+hb "$AR" new ar-bundle --orchestrator --children ar-one,ar-last --title "AR bundle" > /dev/null
+hb "$AR" new ar-top --orchestrator --children ar-bundle --title "AR top" > /dev/null
+hb "$AR" release ar-one --status done --verified-by "ran one.sh:1" > /dev/null
+hb "$AR" release ar-last --for-review "over to you" > /dev/null
+chk "a hand-back alone leaves the bundle open" "yes" "$([ -f "$ARB/ar-bundle-handoff.md" ] && echo yes || echo no)"
+AR_OUT="$(hb "$AR" release ar-last --status done --verified-by "re-ran last.sh:1")"
+chk_contains "closing the reviewed child closes the bundle" "$AR_OUT" "Bundle ar-bundle-handoff complete"
+chk "the release does not call the closed child awaiting review" "no" \
+  "$(grep -q 'awaiting review' <<< "$AR_OUT" && echo yes || echo no)"
+chk "the child's review is settled" "done" "$(sed -n 's/^review: //p' "$ARB/archive/ar-last-handoff.md" 2> /dev/null | head -1)"
+chk "the nested parent closes too" "yes" "$([ -f "$ARB/archive/ar-top-handoff.md" ] && echo yes || echo no)"
+
+# Only the child being closed is settled. A sibling that is done but still awaiting review, set by
+# some other path, keeps the bundle open.
+hb "$AR" new arg-sib --title "Sibling" > /dev/null
+hb "$AR" new arg-last --title "Last" > /dev/null
+hb "$AR" new arg-bundle --orchestrator --children arg-sib,arg-last --title "Guarded bundle" > /dev/null
+hb "$AR" release arg-sib --status done --verified-by "ran sib.sh:1" > /dev/null
+awk '/^verified_at:/ { print; print "review: pending"; next } { print }' \
+  "$ARB/archive/arg-sib-handoff.md" > "$ARB/ar.t" && mv "$ARB/ar.t" "$ARB/archive/arg-sib-handoff.md"
+AR_OUT="$(hb "$AR" release arg-last --status done --verified-by "ran last.sh:2")"
+chk "a sibling awaiting review keeps the bundle open" "yes" "$([ -f "$ARB/arg-bundle-handoff.md" ] && echo yes || echo no)"
+chk_contains "and the release names that sibling" "$AR_OUT" "arg-sib-handoff is awaiting review"
+
 printf '\na bundle that cannot be verified stays open and says why (ADR 0029)\n'
 AV="$(mkboard)"
 AVB="$AV/.agents/handoff"
