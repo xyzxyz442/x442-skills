@@ -159,9 +159,73 @@ brief_checks() {
   # refuses to render a brief for one, so the ordinary route cannot reach here — this catches the
   # route that skips it: a board doc handed to delegation directly, or a brief written by hand.
   # Matched on the frontmatter key, which is the one thing both artifacts carry. Case, quotes, an
-  # indent and trailing text do not hide it. Another value passes here, though the board CLI refuses it:
-  # this text can hold any file the prompt names, where `sensitivity: high` is an ordinary setting.
-  if grep -qiE "^[[:space:]]*[\"']?sensitivity[\"']?[[:space:]]*:[[:space:]]*[\"']?restricted([^[:alnum:]_-]|\$)" "$brief" 2> /dev/null; then
+  # indent and trailing text do not hide it. The value counts when it starts with the word
+  # restricted, after any tag, anchor, block scalar mark or quote. It may sit on the next lines: an
+  # empty value goes on to a deeper line or to `- ` items, and an open `[` goes on to its `]`.
+  # This is not a YAML parser. A key inside `{ }` or after `- `, an alias and an escaped letter pass.
+  # Another value passes too, though the board CLI refuses it: this text can hold any file the
+  # prompt names, where `sensitivity: high` or a `restricted:` key is an ordinary setting.
+  # LC_ALL=C, so that a byte outside UTF-8 cannot stop awk. An awk that fails refuses the brief.
+  local hit rc=0
+  hit="$(LC_ALL=C awk '
+    function value(l) { sub(/(^|[[:space:]])#.*$/, "", l); return l }
+    function indent(l) { match(l, /^[[:space:]]*/); return RLENGTH }
+    function marks(v) {
+      while (sub(/^([[:space:]]+|[!&][^[:space:]]*|[|>][-+0-9]*([[:space:]]|$)|["\047])/, "", v)) { }
+      return v
+    }
+    # A key named restricted, on a line below the sensitivity key, is not its value.
+    function judge(v, below) {
+      if (v !~ /^restricted([^a-z0-9_-]|$)/) return
+      if (below && v ~ /^restricted[^[:space:]]*[[:space:]]*:([[:space:]]|$)/) return
+      print "restricted"
+      exit
+    }
+    # An item may start on one line and end on another, so only its first text is judged.
+    function items(t,   i, n, part) {
+      i = index(t, "]")
+      if (i) { flow = 0; t = substr(t, 1, i - 1) }
+      n = split(t, part, ",")
+      for (i = 1; i <= n; i++) {
+        if (i > 1) fresh = 1
+        t = marks(part[i])
+        while (sub(/^\[/, "", t)) t = marks(t)
+        if (fresh && t != "") { judge(t, 1); fresh = 0 }
+      }
+    }
+    # Returns 0 when the value is still empty, so it goes on below.
+    function take(v, below) {
+      v = marks(v)
+      if (v == "") return 0
+      if (v ~ /^\[/) { flow = fresh = 1; items(substr(v, 2)) } else judge(v, below)
+      return 1
+    }
+    { line = value(tolower($0)) }
+    line ~ /^[[:space:]]*["\047]?sensitivity["\047]?[[:space:]]*:/ {
+      flow = 0
+      key = indent(line)
+      sub(/^[^:]*:/, "", line)
+      state = take(line, 0) ? "" : "empty"
+      next
+    }
+    flow { items(line); next }
+    state == "" || line ~ /^[[:space:]]*$/ { next }
+    indent(line) >= key && line ~ /^[[:space:]]*-([[:space:]]|$)/ {
+      state = "list"
+      while (sub(/^[[:space:]]*-([[:space:]]|$)/, "", line)) { }
+      take(line, 1)
+      next
+    }
+    indent(line) > key { if (state == "empty" && take(line, 1)) state = ""; next }
+    { state = "" }
+  ' "$brief" 2> /dev/null)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    emit --arg id "$id" \
+      '{status:"misrouted", id:$id,
+        reason:"this brief could not be checked for sensitivity: restricted, so it is not dispatched."}'
+    exit 77
+  fi
+  if [ -n "$hit" ]; then
     emit --arg id "$id" \
       '{status:"misrouted", id:$id,
         reason:"this brief is marked sensitivity: restricted — restricted work is never handed to a delegated or external agent. Do it in a session with board access."}'
