@@ -130,7 +130,8 @@ ti = d.get("tool_input") or d.get("toolInput") or d.get("input") or {}
 name = d.get("tool_name") or d.get("toolName") or ""
 cmd = ti.get("command") or ti.get("cmd") or "" if isinstance(ti, dict) else ""
 path = ti.get("file_path") or ti.get("path") or "" if isinstance(ti, dict) else ""
-print(name); print(cmd); print(path)
+# The command goes last because it can hold newlines, and each of its lines counts.
+print(name); print(str(path).replace("\n", " ")); print(cmd)
 '
 # The python-free reader for the same three fields. Character scan, not a regex: a JSON string
 # ends at the first unescaped quote, and `--brief "cat foo"` inside a command is exactly the
@@ -177,15 +178,14 @@ function pick(s, a, b,   v) { v = findval(s, a); if (v == "") v = findval(s, b);
 { doc = doc $0 "\n" }
 END {
   print pick(doc, "tool_name", "toolName")
+  path = pick(doc, "file_path", "path")
+  gsub(/\n/, " ", path)
+  print path
   print pick(doc, "command", "cmd")
-  print pick(doc, "file_path", "path")
 }
 '
 if [ "$HAVE_PY" -eq 1 ]; then
   FIELDS="$(printf '%s' "$PAYLOAD" | python3 -I -c "$EXTRACT" 2> /dev/null || true)"
-  TOOL_NAME="$(printf '%s\n' "$FIELDS" | sed -n 1p)"
-  CMD="$(printf '%s\n' "$FIELDS" | sed -n 2p)"
-  FILE_PATH="$(printf '%s\n' "$FIELDS" | sed -n 3p)"
 else
   # No json module, so read the three fields with awk. It walks the payload as characters rather
   # than pattern-matching it, so an escaped quote inside a command value does not end the string
@@ -194,10 +194,10 @@ else
   # limit of the degraded lane -- and it is the same three fields, so every rule below is the
   # rule the parsed lane runs.
   FIELDS="$(printf '%s' "$PAYLOAD" | awk "$JEXTRACT" 2> /dev/null || true)"
-  TOOL_NAME="$(printf '%s\n' "$FIELDS" | sed -n 1p)"
-  CMD="$(printf '%s\n' "$FIELDS" | sed -n 2p)"
-  FILE_PATH="$(printf '%s\n' "$FIELDS" | sed -n 3p)"
 fi
+TOOL_NAME="$(printf '%s\n' "$FIELDS" | sed -n 1p)"
+FILE_PATH="$(printf '%s\n' "$FIELDS" | sed -n 2p)"
+CMD="$(printf '%s\n' "$FIELDS" | sed -n '3,$p')"
 
 # The shared engine, resolved the way every other consumer resolves it: project layer, then home
 # layer, then an explicit override. Empty when nothing is installed, which is a supported state --
@@ -241,48 +241,97 @@ B="(^|[[:space:]/=${Q}])"
 E="(\$|[./[:space:]${Q}])"
 SECRET_RE="${B}\.env${E}|\.pem($|[^a-z])|\.key($|[^a-z])|${B}secrets?/|id_rsa|${B}\.ssh/|credentials?\.json"
 
-# runs NAME — true when CMD runs the script NAME, false when it only names the file. Reading, linting
-# or committing the wrapper is ordinary work, and denying it stopped people from fixing the wrapper.
-#
-# The scan cuts CMD at each shell separator outside quotes, and at a `$(` or a backtick inside double
-# quotes. A piece runs NAME when its first word is NAME, or when that word is a command that runs
-# another one and NAME is in the piece. Awk, so that the degraded lane runs the same rule. This is
-# not a shell parser: a NAME held in a variable passes, as it always has.
+# The command as the rules below read it: one simple command on each line of PIECES. The scan cuts at
+# a separator or a newline outside quotes, and it takes a substitution or a subshell out as pieces of
+# its own. It drops what does not run: a comment, and the body of a here-document unless a shell
+# reads it. A blank inside quotes becomes \037, so a quoted text stays one word. Awk, so that the
+# degraded lane runs the same rules. This is not a shell parser: a name held in a variable passes.
+PIECES_AWK='
+function cut() { if (part ~ /[^[:space:]]/) { print part; if (part ~ shell) fed = 1 } part = "" }
+function push(kind) { sp++; held[sp] = part; quote[sp] = q; type[sp] = kind; part = q = "" }
+function pop() { cut(); part = held[sp]; q = quote[sp]; sp-- }
+BEGIN { shell = "(^|[/[:space:]])(ba|z|da|k)?sh([[:space:]]|$)|^[[:space:]]*(ssh|eval)[[:space:]]" }
+heredocs > 0 {
+  line = $0
+  if (tabs[first]) sub(/^\t+/, "", line)
+  if (line == ends[first]) { first++; heredocs--; next }
+  if (!fed) next
+}
+{
+  n = length($0); seen = 0
+  if (heredocs == 0) { fed = 0; first = 1; last = 0 }
+  for (i = 1; i <= n; i++) {
+    c = substr($0, i, 1); before = substr($0, i - 1, 1); if (i == 1) before = ""
+    if (c == "\\" && (q != "\047" || ansi)) {
+      if (i == n) { seen = 1; break }
+      part = part c substr($0, ++i, 1)
+      continue
+    }
+    if (q == "\047") { if (c == q) q = ""; part = part (c ~ /[[:space:]]/ ? "\037" : c); continue }
+    if (c == "\"") { q = (q == c ? "" : c); part = part c; continue }
+    if (c == "\140") { if (sp && type[sp] == c) pop(); else push(c); continue }
+    if (c == "(" && (q == "" || before == "$")) {
+      push(before == "(" ? "((" : c)
+      continue
+    }
+    if (q != "") { part = part (c ~ /[[:space:]]/ ? "\037" : c); continue }
+    if (c == "\047") { q = c; ansi = (before == "$"); part = part c; continue }
+    if (c == ")") { if (sp && type[sp] != "\140") pop(); else cut(); continue }
+    if (c == "#" && (before == "" || before ~ /[[:space:];|&(]/)) break
+    if (c == "<" && before != "<" && (sp == 0 || type[sp] != "((")) {
+      rest = substr($0, i)
+      if (match(rest, /^<<-?[[:space:]]*["\047\\]?[A-Za-z_][A-Za-z0-9_.-]*/)) {
+        word = substr(rest, 1, RLENGTH)
+        heredocs++; last++
+        tabs[last] = (word ~ /^<<-/)
+        sub(/^<<-?[[:space:]]*["\047\\]?/, "", word)
+        ends[last] = word
+      }
+    }
+    if (index(";|&", c)) { cut(); continue }
+    part = part c
+  }
+  # A quote or a trailing backslash carries the piece on to the next line.
+  if (q != "") part = part "\037"; else if (seen) part = part " "; else cut()
+}
+END { while (sp > 0) pop(); cut() }
+'
+PIECES=""
+[ -z "$CMD" ] || PIECES="$(printf '%s\n' "$CMD" | LC_ALL=C awk "$PIECES_AWK" 2> /dev/null)" || PIECES="$CMD"
+# The same text for the rules that look for a path or a flag anywhere in the command.
+CMD="$(printf '%s\n' "$PIECES" | LC_ALL=C sed $'s/\037/ /g')"
+
+# runs NAME — true when a piece runs the script NAME, false when it only names the file. Reading,
+# linting or committing the wrapper is ordinary work, and denying it stopped people from fixing the
+# wrapper. A piece runs NAME when its first word is NAME, or when that word is a command that runs
+# another one and NAME is in the piece.
 RUNS='
 function word(w) { gsub(/["\047\\]/, "", w); sub(/^.*\//, "", w); return w }
-function judge(s,   n, w, i, b) {
-  if (s !~ ("(^|[/[:space:]\001\"\047=])" name "([[:space:]\001\"\047)]|$)")) return
-  n = split(s, w, /[[:space:]]+/)
+BEGIN {
+  runner = "^([.]|source|eval|exec|command|env|sudo|doas|nohup|nice|setsid|stdbuf|timeout|gtimeout"
+  runner = runner "|xargs|parallel|watch|ssh|docker|(ba|z|da|k)?sh|python[0-9.]*|perl|ruby|node)$"
+}
+$0 ~ ("(^|[/[:space:]\037\"\047=])" name "([[:space:]\037\"\047)]|$)") {
+  b = ""
+  n = split($0, w, /[[:space:]]+/)
   for (i = 1; i <= n; i++) {
     b = word(w[i])
     if (b == "" || w[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
     if (b !~ /^(if|then|elif|else|do|while|until|time|!|[{])$/) break
   }
-  if (b == name || b ~ runner || (b == "find" && s ~ /[[:space:]]-(exec|ok)/)) hit = 1
+  if (i > n) next # assignments only
+  if (b == "command" && w[i + 1] ~ /^-[vV]$/) next # a lookup
+  if (b ~ /^(ba|z|da|k)?sh$/ && w[i + 1] == "-n") next # a syntax check
+  if (b == name || b ~ runner || (b == "find" && $0 ~ /[[:space:]]-(exec|ok)/)) hit = 1
 }
-{ cmd = cmd $0 "\n" }
-END {
-  runner = "^([.]|source|eval|exec|command|env|sudo|doas|nohup|nice|setsid|stdbuf|timeout|gtimeout"
-  runner = runner "|xargs|parallel|watch|ssh|docker|(ba|z|da|k)?sh|python[0-9.]*|perl|ruby|node)$"
-  n = length(cmd)
-  for (i = 1; i <= n; i++) {
-    c = substr(cmd, i, 1)
-    if (c == "\\" && q != "\047") { part = part c substr(cmd, ++i, 1); continue }
-    if (q == "" && (c == "\"" || c == "\047")) { q = c; sub_ = 0; part = part c; continue }
-    if (c == q) { q = ""; part = part c; continue }
-    cut = (q == "" || sub_) && index(";|&()\n\140", c)
-    if (q == "\"" && (c == "\140" || (c == "(" && substr(cmd, i - 1, 1) == "$"))) cut = sub_ = 1
-    if (cut) { judge(part); part = ""; continue }
-    # A quoted space does not end a word.
-    part = part ((q != "" && !sub_ && c ~ /[[:space:]]/) ? "\001" : c)
-  }
-  judge(part)
-  exit !hit
-}
+END { exit !hit }
 '
 runs() {
-  case "$CMD" in *"$1"*) ;; *) return 1 ;; esac
-  printf '%s' "$CMD" | awk -v name="$1" "$RUNS" 2> /dev/null
+  case "$PIECES" in *"$1"*) ;; *) return 1 ;; esac
+  # Only exit 1 clears the command. An awk that fails has judged nothing, so NAME counts as run.
+  local rc=0
+  printf '%s\n' "$PIECES" | LC_ALL=C awk -v name="$1" "$RUNS" 2> /dev/null || rc=$?
+  [ "$rc" -ne 1 ]
 }
 
 # (4) A native dispatch is an Agent tool call: the prompt is the brief, and subagent_type names the
