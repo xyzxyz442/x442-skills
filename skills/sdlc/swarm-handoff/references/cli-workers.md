@@ -22,15 +22,15 @@ The agent is eligible when all of these hold:
 | `max_turns`   | enough for the whole plan. The default is 25, which is too low for most plans.            |
 
 The `copilot` adapter denies the shell, so its worker cannot commit or prove a box. The `codex` and
-`gemini` adapters ignore `--worktree`, so their worker would write in your checkout.
+`gemini` adapters cannot make a worktree, so `delegate-run` refuses `--worktree` for them.
 
 The git commands are `Bash(git switch *),Bash(git add *),Bash(git commit *),Bash(git status *)`,
 `Bash(git diff *),Bash(git log *)` and `Bash(git rev-list *)`. Add `Agent,Skill` for the
 subagent-driven flow.
 
-**The roster decides the tools and the turns.** `delegate-run` gives the worker the `allow_tools` and
-the `max_turns` of the roster entry, and not the `--allow` and `--turns` of the call. So the person
-approves the roster's list. When the list or a cap is too small, say so and propose a native worker.
+**The roster is the ceiling.** The worker gets the approved `--allow` list, which cannot name a tool
+that `allow_tools` lacks. `--turns` and `--timeout` can only lower a cap. So ask the person to approve
+the tools above and no more. When the list or a cap is too small, say so and propose a native worker.
 The person can also change the entry with `x442-register-delegate-agents`. Do not edit it yourself.
 
 ## Dispatch
@@ -39,7 +39,7 @@ The person can also change the entry with `x442-register-delegate-agents`. Do no
    [worker prompt](worker-prompt.md) first and the full text of the brief below it. `delegate-run`
    checks only the text of the task file, so a path to the brief would skip the check.
 2. Record the consent that the person gave in step 2 of the skill. One yes covers every worker in
-   the table, so do not ask again. Pass the roster's list as `TOOLS`:
+   the table, so do not ask again. Pass the tools that this slice needs as `TOOLS`:
 
    ```bash
    .agents/bin/delegate-run --approve swarm-ID --class feature --agent AGENT --allow 'TOOLS'
@@ -52,8 +52,8 @@ The person can also change the entry with `x442-register-delegate-agents`. Do no
    .agents/bin/delegate-run --check --approved swarm-ID --agent AGENT --task PLAN
    ```
 
-4. Dispatch in a background shell. `SECONDS_CAP` is 180 for each estimated call. Never pass more
-   than the `timeout` that the cascade printed, because `delegate-run` does not lower it for you:
+4. Dispatch in a background shell. `SECONDS_CAP` is 180 for each estimated call. The `timeout` of the
+   cascade is the upper limit, and `delegate-run` lowers a larger value to it:
 
    ```bash
    .agents/bin/delegate-run --task .agents/delegate/dispatch/ID.swarm.md --approved swarm-ID \

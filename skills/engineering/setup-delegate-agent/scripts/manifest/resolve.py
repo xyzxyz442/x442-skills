@@ -60,15 +60,40 @@ MANIFEST = os.path.join(".agents", "delegate.json")
 ADAPTERS = {
     # schema:  how a forced output shape is expressed (needed for the ask-back protocol)
     # tools:   how faithfully a per-tool allowlist can be applied
+    # worktree: whether the adapter can run the CLI in a git worktree of its own
+    # endpoint: whether the adapter can point its CLI at a baseUrl
     "claude": {
         "schema": "inline",
         "tools": "fine",
         "resume": True,
+        "worktree": True,
+        "endpoint": True,
         "vendor": "anthropic",
     },
-    "codex": {"schema": "file", "tools": "coarse", "resume": True, "vendor": "openai"},
-    "copilot": {"schema": "none", "tools": "kind", "resume": True, "vendor": "github"},
-    "gemini": {"schema": "none", "tools": "policy", "resume": True, "vendor": "google"},
+    "codex": {
+        "schema": "file",
+        "tools": "coarse",
+        "resume": True,
+        "worktree": False,
+        "endpoint": False,
+        "vendor": "openai",
+    },
+    "copilot": {
+        "schema": "none",
+        "tools": "kind",
+        "resume": True,
+        "worktree": False,
+        "endpoint": True,
+        "vendor": "github",
+    },
+    "gemini": {
+        "schema": "none",
+        "tools": "policy",
+        "resume": True,
+        "worktree": False,
+        "endpoint": False,
+        "vendor": "google",
+    },
 }
 BACKENDS = {"cli", "native"}
 # Fields that describe a CLI process. A native agent runs inside the primary assistant.
@@ -212,6 +237,18 @@ def _toolset(s):
     return {t.strip() for t in s.split(",") if t.strip()}
 
 
+# GNU timeout reads 0 as no limit, so 0 is refused and not taken as the strictest value. For
+# questions, 0 means none, which is a limit.
+LEAST = {"maxTurns": 1, "timeout": 1, "maxQuestionRounds": 0}
+
+
+def _is_limit(v, key, where, errors):
+    if isinstance(v, int) and not isinstance(v, bool) and v >= LEAST[key]:
+        return True
+    errors.append(f"{where}: {key} must be a whole number of at least {LEAST[key]}")
+    return False
+
+
 def _limits(a, where, errors):
     """The fields every agent shares, whatever its backend. None when one is invalid."""
     rank = a.get("rank", 50)
@@ -219,6 +256,8 @@ def _limits(a, where, errors):
         errors.append(
             f"{where}: rank must be a non-negative integer (lower is tried first)"
         )
+        return None
+    if not all(_is_limit(a[k], k, where, errors) for k in LEAST if k in a):
         return None
     kinds = _slist(a.get("kinds"), where, "kinds", errors, KIND_RE)
     return {
@@ -330,6 +369,21 @@ def _cli_agent(name, a, where, path, errors, warnings):
         )
         return None
 
+    # The party is decided from baseUrl, so an endpoint the CLI would not use is a wrong party.
+    if base_url and not (ADAPTERS[adapter]["endpoint"] or local_provider):
+        errors.append(
+            f"{where}: the {adapter} adapter cannot use a baseUrl, so its traffic would go to "
+            f"the CLI's own default endpoint"
+        )
+        return None
+    from_settings = (settings or {}).get("base_url")
+    if from_settings and base_url != from_settings:
+        errors.append(
+            f"{where}: baseUrl differs from the endpoint in configDir's settings.json, which "
+            f"the CLI would use. Remove one of them"
+        )
+        return None
+
     ctx = _context(a, (settings or {}).get("context"), where, errors)
     if ctx is False:
         return None
@@ -437,9 +491,7 @@ def tighten(agent, pol, where, errors):
     ):
         if key in pol:
             v = pol[key]
-            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
-                errors.append(f"{where}: {key} must be a non-negative integer")
-            else:
+            if _is_limit(v, key, where, errors):
                 agent[field] = min(agent[field], v)
     if pol.get("strictMcp") is True:
         agent["strict_mcp"] = True
@@ -557,10 +609,50 @@ def _selftest_backend() -> None:
     out, errors = load({"backend": "cli", "adapter": "claude", "model": "m"})
     assert not errors and out["w"]["backend"] == "cli", errors
 
+    # The party comes from baseUrl, so an adapter that cannot use one may not declare it.
+    local = "http://127.0.0.1:9"
+    for adapter, ok in (("claude", 1), ("copilot", 1), ("codex", 0), ("gemini", 0)):
+        out, errors = load({"adapter": adapter, "model": "m", "baseUrl": local})
+        assert bool(errors) != bool(ok), (adapter, errors)
+        assert ok or ("baseUrl" in errors[0] and "w" not in out), (adapter, errors)
+    out, errors = load(
+        {
+            "adapter": "codex",
+            "model": "m",
+            "baseUrl": local,
+            "localProvider": "lmstudio",
+        }
+    )
+    assert not errors, "a local provider decides the endpoint, baseUrl only probes it"
+
+    # Zero is no limit to GNU timeout, so it is not the strictest value: it is an error.
+    for key in ("timeout", "maxTurns"):
+        for bad in (0, -1, True, "60"):
+            out, errors = load({"adapter": "claude", "model": "m", key: bad})
+            assert errors and key in errors[0] and "w" not in out, (key, bad, errors)
+            agent, errors = {"timeout": 60, "max_turns": 5}, []
+            tighten(agent, {key: bad}, "t", errors)
+            assert errors and key in errors[0], (key, bad)
+            assert agent == {"timeout": 60, "max_turns": 5}, agent
+    agent, errors = {"max_question_rounds": 3}, []
+    tighten(agent, {"maxQuestionRounds": 0}, "t", errors)
+    assert not errors and agent["max_question_rounds"] == 0, "no questions is a limit"
+
+    # Claude reads its endpoint from the config dir's settings, so a different baseUrl would name
+    # one party and send the traffic to another.
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        with open(os.path.join(td, "settings.json"), "w") as fh:
+            json.dump({"env": {"ANTHROPIC_BASE_URL": "https://gw.example"}}, fh)
+        entry = {"adapter": "claude", "model": "m", "configDir": td}
+        for url, ok in ((None, 1), ("https://gw.example", 1), (local, 0)):
+            out, errors = load({**entry, **({"baseUrl": url} if url else {})})
+            assert bool(errors) != bool(ok), (url, errors)
+
     # The full resolution, with a native agent beside a cli agent, must not read cli-only keys
     # off the native one, and must keep the cli agent's own checks.
     import subprocess
-    import tempfile
 
     with tempfile.TemporaryDirectory() as td:
         td = os.path.realpath(td)

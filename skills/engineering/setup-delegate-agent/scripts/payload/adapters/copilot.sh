@@ -20,6 +20,8 @@ case "$ACTION" in
     b="$(g '.base_url')"
     if [ -n "$b" ]; then
       printf 'COPILOT_PROVIDER_BASE_URL=%s\n' "$b"
+      # A providers file wins over the URL (`copilot help environment`), so the caller's is removed.
+      printf 'COPILOT_PROVIDERS_CONFIG\n'
       printf 'COPILOT_PROVIDER_TYPE=%s\n' "$(printf '%s' "$SPEC" | jq -r '.provider_type // "openai"')"
       m="$(g '.model')"
       [ -n "$m" ] && printf 'COPILOT_MODEL=%s\n' "$m"

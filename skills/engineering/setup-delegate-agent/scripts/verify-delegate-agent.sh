@@ -482,6 +482,13 @@ if git -C "$REPO" check-ignore -q .agents/delegate/worker.md 2> /dev/null; then
 else
   ok gitignore.worker_ignored "worker.md is not gitignored"
 fi
+# The committed hook calls the gate, so a gate that git ignores is absent in every clone and nothing
+# there says so. A tracked file is never ignored.
+if git -C "$REPO" check-ignore -q .agents/bin/consent-gate.sh 2> /dev/null; then
+  bad gitignore.gate_ignored ".gitignore ignores .agents/bin/, so a clone gets the hook and no gate — re-run setup-delegate-agent, then commit the folder"
+else
+  ok gitignore.gate_ignored "the gate folder is not gitignored"
+fi
 # The plain directory line also excludes worker.md, which git cannot re-include once its directory
 # is excluded. An older install wrote it; a re-run of setup rewrites it.
 if grep -qxF ".agents/delegate/" "${REPO}/.gitignore" 2> /dev/null; then

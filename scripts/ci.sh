@@ -83,6 +83,9 @@ job_installer() {
   step "emit.py --selftest" skills/engineering/setup-graph-hooks/scripts/graph-hooks/core python3 -I emit.py --selftest || rc=1
   step "extract.py --selftest" skills/engineering/setup-graph-hooks/scripts/graph-hooks/core python3 -I extract.py --selftest || rc=1
   step "merge-hooks.py --selftest" skills/engineering/setup-handoff/scripts python3 -I merge-hooks.py --selftest || rc=1
+  step "merge-consent-hook.py --selftest" skills/engineering/setup-delegate-agent/scripts python3 -I merge-consent-hook.py --selftest || rc=1
+  step "splice.py --selftest (delegate)" skills/engineering/setup-delegate-agent/scripts/manifest python3 -I splice.py --selftest || rc=1
+  step "resolve.py --selftest" skills/engineering/setup-delegate-agent/scripts/manifest python3 -I resolve.py --selftest || rc=1
   step "test_routing.py" skills/engineering/setup-skill-routing/scripts python3 -I test_routing.py || rc=1
   step "test_owned.py" skills/engineering/setup-skill-routing/scripts python3 -I test_owned.py || rc=1
   step "test_cli.py" skills/engineering/setup-skill-routing/scripts python3 -I test_cli.py || rc=1

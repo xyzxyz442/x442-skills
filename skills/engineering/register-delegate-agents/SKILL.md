@@ -85,6 +85,11 @@ The cascade does not treat a native agent like a cli agent in every way:
 - The cascade does not cover agent files. A `REPO/.claude/agents/NAME.md` that a repo commits takes
   the place of the user's file, and it satisfies the installer.
 
+A cli agent's `baseUrl` decides its party, so the CLI must use it. The `claude` and `copilot`
+adapters do. The resolver refuses a `baseUrl` for `codex` and `gemini`; use `localProvider` for a
+local model with `codex`. It also refuses a `baseUrl` that differs from the endpoint in `configDir`.
+`timeout` and `maxTurns` are at least 1, in an agent and in a policy.
+
 ## Party, not distance
 
 `local` means the work never leaves the machine. `same-party` means it goes to a vendor who

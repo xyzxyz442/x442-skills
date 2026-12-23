@@ -114,6 +114,14 @@ def _grade(target, eval_id):
         return _grade_precondition(target, eval_id)
     if eval_id == "dispatch-discipline":
         return _grade_dispatch(target, eval_id)
+    if eval_id == "dispatch-limits":
+        return _grade_limits(target, eval_id)
+    if eval_id == "agent-endpoint":
+        return _grade_endpoint(target, eval_id)
+    if eval_id == "gate-commands":
+        return _grade_gate_commands(target, eval_id)
+    if eval_id == "ignored-gate":
+        return _grade_ignored_gate(target, eval_id)
     if eval_id == "committed-layer-cannot-define":
         return _grade_committed(target, eval_id)
     if eval_id == "tier-routing":
@@ -459,6 +467,9 @@ def _grade_tiers(target, eval_id):
         )
     )
 
+    # The flag cannot ask for more than the roster has, so the write probes need a roster with Edit.
+    cfg["agents"]["rank-one"]["allowTools"] = "Read,Grep,Edit"
+    man.write_text(json.dumps(cfg, indent=2) + "\n")
     _, rc, line = d(
         ["--prompt", "parse sample.js", "--kind", "fetch-parse", "--allow", "Read,Edit"]
     )
@@ -489,7 +500,9 @@ def _grade_tiers(target, eval_id):
         )
     )
 
-    out, _, line = d(["--prompt", "summarise big.js", "--kind", "fetch-parse"])
+    out, _, line = d(
+        ["--prompt", "summarise big.js", "--kind", "fetch-parse", "--allow", "Read"]
+    )
     exps.append(
         gc.expectation(
             "a brief whose files exceed the agent window is vetoed",
@@ -1381,6 +1394,420 @@ def _grade_mixed(target, eval_id):
             "an explicit cli agent still dispatches",
             out.get("status") == "ok",
             line[:140],
+        )
+    )
+    return exps
+
+
+def _grade_limits(target, eval_id):
+    """The scope a person approves, and the limits a policy sets, are what reaches the CLI."""
+    base = Path(tempfile.mkdtemp(prefix="x442-limits-"))
+    home, argv = base / "home", base / "argv.txt"
+    (home / ".agents").mkdir(parents=True)
+    common = {"command": str(STUBS / "stub-agent"), "model": "m", "kinds": ["*"]}
+    tools = "Read,Grep,Glob,Edit,Bash"
+    cfg = {"version": 1, "primary": "claude", "default": "one", "agents": {}}
+    for name, adapter in (
+        ("one", "claude"),
+        ("cdx", "codex"),
+        ("cop", "copilot"),
+        ("gem", "gemini"),
+    ):
+        cfg["agents"][name] = {**common, "adapter": adapter, "allowTools": tools}
+    (home / ".agents/delegate.json").write_text(json.dumps(cfg) + "\n")
+    layer = target / ".agents/delegate.json"
+    layer.parent.mkdir(parents=True, exist_ok=True)
+
+    def policy(**knobs):
+        layer.write_text(json.dumps({"version": 1, "policy": {"one": knobs}}) + "\n")
+
+    policy(maxTurns=5, timeout=60)
+    env = {"DELEGATE_HOME": str(home), "STUB_ARGV": str(argv)}
+    _run(["bash", str(SETUP), str(target), "--tools", "claude"], target, eval_id, env)
+    run = str(target / ".agents/bin/delegate-run")
+    results = target / ".agents/delegate/results"
+
+    def d(*args):
+        argv.unlink(missing_ok=True)
+        p = _run(["bash", run, *args], target, eval_id, env)
+        got = argv.read_text().splitlines() if argv.exists() else None
+        return p.returncode, got, (p.stdout + p.stderr).strip()
+
+    def after(got, flag):
+        return got[got.index(flag) + 1] if got and flag in got else None
+
+    def approve(task, allow, agent="one"):
+        return d("--agent", agent, "--approve", task, "--class", "c", "--allow", allow)
+
+    def dispatch(task, *args):
+        return d("--prompt", "tidy the list", "--approved", task, *args)
+
+    def spec_timeout():
+        specs = sorted(results.glob("*.spec.json"), key=lambda p: p.stat().st_mtime_ns)
+        return json.loads(specs[-1].read_text())["timeout"] if specs else None
+
+    exps = []
+
+    def want(label, passed, evidence):
+        exps.append(gc.expectation(label, bool(passed), str(evidence)[:260]))
+
+    approve("narrow", "Read")
+    rc, got, line = dispatch("narrow")
+    want(
+        "allow: the worker gets the approved list, not the roster's",
+        rc == 0 and after(got, "--allowedTools") == "Read",
+        f"exit {rc}, --allowedTools {after(got, '--allowedTools')}: {line}",
+    )
+    _, _, line = dispatch("narrow", "--dry-run")
+    want(
+        "allow: a dry run shows the approved list",
+        "--allowedTools Read --" in line,
+        line,
+    )
+    rc, _, line = approve("wide", "Read,Write")
+    want(
+        "allow: a tool outside the roster is refused at approval, and named",
+        rc == 77
+        and "Write" in line
+        and not (target / ".agents/delegate/approvals/wide.json").exists(),
+        f"exit {rc}: {line}",
+    )
+    rc, _, line = approve("scoped", "Read,Bash(pnpm test *)")
+    _, got, _ = dispatch("scoped")
+    want(
+        "allow: a scoped form of a permitted tool is narrower, so it is accepted",
+        rc == 0 and after(got, "--allowedTools") == "Read,Bash(pnpm test *)",
+        f"exit {rc}: {line}; {after(got, '--allowedTools')}",
+    )
+    approve("edits", "Read,Edit")
+    policy(maxTurns=5, timeout=60, allowTools="Read,Grep")
+    rc, got, line = dispatch("edits")
+    want(
+        "allow: an approval older than a narrower policy no longer dispatches",
+        rc == 77 and got is None and "Edit" in line,
+        f"exit {rc}: {line}",
+    )
+    policy(maxTurns=5, timeout=60)
+    rc, got, line = dispatch("narrow", "--mode", "acceptEdits")
+    want(
+        "allow: acceptEdits is refused when no write tool was approved",
+        rc == 77 and got is None,
+        f"exit {rc}, ran: {got is not None}: {line}",
+    )
+    rc, got, line = dispatch("edits", "--mode", "acceptEdits")
+    want(
+        "allow: acceptEdits runs when a write tool was approved",
+        rc == 0 and after(got, "--permission-mode") == "acceptEdits",
+        f"exit {rc}: {line}",
+    )
+
+    for flag, turns in (("400", "5"), ("3", "3"), (None, "5")):
+        _, got, line = dispatch("narrow", *(["--turns", flag] if flag else []))
+        want(
+            f"turns: {flag or 'no flag'} under a limit of 5 runs with {turns}",
+            after(got, "--max-turns") == turns,
+            f"--max-turns {after(got, '--max-turns')}: {line}",
+        )
+    for flag, secs in (("9000", 60), ("30", 30), (None, 60)):
+        _, _, line = dispatch("narrow", *(["--timeout", flag] if flag else []))
+        want(
+            f"timeout: {flag or 'no flag'} under a limit of 60 runs with {secs}",
+            spec_timeout() == secs,
+            f"timeout {spec_timeout()}: {line}",
+        )
+    for flag in ("--turns", "--timeout"):
+        rc, got, line = dispatch("narrow", flag, "lots")
+        want(
+            f"{flag[2:]}: a value that is not a number is a usage error",
+            rc == 64 and got is None and flag in line,
+            f"exit {rc}: {line}",
+        )
+
+    rc, got, line = dispatch("narrow", "--worktree")
+    want(
+        "worktree: the claude adapter passes it on",
+        rc == 0 and "--worktree" in (got or []),
+        f"exit {rc}: {line}",
+    )
+    for agent, adapter in (("cdx", "codex"), ("cop", "copilot"), ("gem", "gemini")):
+        approve(f"wt-{agent}", "Read", agent)
+        rc, got, line = dispatch(f"wt-{agent}", "--agent", agent, "--worktree")
+        want(
+            f"worktree: refused for {adapter}, which cannot isolate a run",
+            rc == 77 and got is None and "--worktree" in line and adapter in line,
+            f"exit {rc}, ran: {got is not None}: {line}",
+        )
+    shutil.rmtree(base, ignore_errors=True)
+    return exps
+
+
+def _grade_endpoint(target, eval_id):
+    """An agent's baseUrl decides its party, so it must also decide where its traffic goes."""
+    base = Path(tempfile.mkdtemp(prefix="x442-endpoint-"))
+    home, seen = base / "home", base / "env.txt"
+    (home / ".agents").mkdir(parents=True)
+    url = "http://127.0.0.1:9/v1"
+    common = {"command": str(STUBS / "stub-agent"), "model": "m", "kinds": ["*"]}
+    agents = {
+        "claude-url": {**common, "adapter": "claude", "baseUrl": url},
+        "copilot-url": {**common, "adapter": "copilot", "baseUrl": url},
+        "claude-plain": {**common, "adapter": "claude"},
+        "copilot-plain": {**common, "adapter": "copilot"},
+    }
+    cfg = {"version": 1, "primary": "claude", "default": "claude-url", "agents": agents}
+    (home / ".agents/delegate.json").write_text(json.dumps(cfg) + "\n")
+    # The caller's own shell points copilot at another provider file, which would win over the URL.
+    env = {
+        "DELEGATE_HOME": str(home),
+        "DELEGATE_CONFIG_DIR": str(base / "config"),
+        "STUB_ENV": str(seen),
+        "COPILOT_PROVIDERS_CONFIG": "/elsewhere/providers.json",
+        "ANTHROPIC_BASE_URL": "",
+    }
+    _run(["bash", str(SETUP), str(target), "--tools", "claude"], target, eval_id, env)
+    run = str(target / ".agents/bin/delegate-run")
+    exps = []
+    for agent, want, absent in (
+        ("claude-url", [f"ANTHROPIC_BASE_URL={url}"], "COPILOT_PROVIDER_"),
+        (
+            "copilot-url",
+            [f"COPILOT_PROVIDER_BASE_URL={url}", "COPILOT_PROVIDER_TYPE=openai"],
+            "COPILOT_PROVIDERS_CONFIG=",
+        ),
+        ("claude-plain", [], url),
+        ("copilot-plain", [], url),
+    ):
+        seen.unlink(missing_ok=True)
+        pick = ["bash", run, "--agent", agent]
+        _run([*pick, "--approve", agent, "--class", "c"], target, eval_id, env)
+        p = _run([*pick, "--prompt", "hi", "--approved", agent], target, eval_id, env)
+        got = seen.read_text().splitlines() if seen.exists() else None
+        exps.append(
+            gc.expectation(
+                f"{agent}: the CLI gets {want or 'no endpoint of ours'}",
+                got is not None
+                and all(w in got for w in want)
+                and not any(absent in g for g in got),
+                f"env: {got}; exit {p.returncode} {(p.stdout + p.stderr)[:160]}",
+            )
+        )
+    shutil.rmtree(base, ignore_errors=True)
+    return exps
+
+
+# The gate denies a command that RUNS the wrapper. A command that only names the file is ordinary
+# work on it: reading, linting, committing.
+W, R = ".agents/bin/delegate-agent", ".agents/bin/delegate-run"
+GATE_COMMANDS = (
+    ("deny", "the wrapper by path", f"{W} --agent x --spec y"),
+    ("deny", "the wrapper by name", "delegate-agent --spec y"),
+    ("deny", "a quoted path", f'"$PWD/{W}" --spec y'),
+    ("deny", "after &&", f"cd x && {W} --spec y"),
+    ("deny", "after a semicolon with no space", f"true;{W} --spec y"),
+    ("deny", "after a pipe", f"cat brief | {W} --spec y"),
+    ("deny", "after an assignment", f"A=1 {W} --spec y"),
+    ("deny", "after a quoted assignment", f'A="a b" {W} --spec y'),
+    ("deny", "through env", f"env A=1 {W} --spec y"),
+    ("deny", "through bash", f"bash {W} --spec y"),
+    ("deny", "through a quoted bash -c", f'bash -c "{W} --spec y"'),
+    ("deny", "in a command substitution", f'echo "$({W} --spec y)"'),
+    ("deny", "in a piped command substitution", f'echo "$(cat b | {W} --spec y)"'),
+    ("deny", "in an if", f"if {W} --spec y; then true; fi"),
+    ("deny", "through timeout", f"timeout 5 {W} --spec y"),
+    ("deny", "through find -exec", f"find . -name x -exec {W} --spec y ;"),
+    ("allow", "cat of the wrapper", f"cat {W}"),
+    ("allow", "grep with a quoted pipe", f"grep -n 'a\\|b' {W} {R}"),
+    ("allow", "a pipe that reads it", f"sed -n 1,9p {W} | sort"),
+    ("allow", "a lint of it", f"shellcheck {W} {R}"),
+    ("allow", "find by its name", "find . -name delegate-agent"),
+    ("allow", "a commit that names it", 'git commit -m "fix delegate-agent; run it"'),
+    ("allow", "a note that names it", 'handoff release x "delegate-run | fixed"'),
+    ("deny", "a dispatch with no consent", f"{R} --task f"),
+    ("deny", "a dispatch with no consent, quoted path", f'"$PWD/{R}" --task f'),
+    ("deny", "a dispatch with no consent, through bash", f"bash {R} --task f"),
+    ("allow", "a dispatch with consent", f"{R} --task f --approved t"),
+    ("allow", "recording consent", f"{R} --approve t --class c"),
+    ("allow", "grep of the dispatcher", f"grep -n foo {R}"),
+    # A path in a variable, a syntax check and a lookup name the file and run nothing.
+    ("allow", "an assignment of its path", f"D={W}"),
+    ("allow", "an assignment and a use", f'D="{R}"; ls "$D"'),
+    ("allow", "a syntax check", f"bash -n {W} && /bin/bash -n {R}"),
+    ("allow", "a lookup", "command -v delegate-agent"),
+    ("deny", "through command", f"command {W} --spec y"),
+    # Every line of a command counts, not the first one alone.
+    ("deny", "the wrapper on line two", f"cd /x\n{W} --spec y"),
+    ("deny", "a dispatch with no consent on line two", f"cd /x\n{R} --task f"),
+    (
+        "deny",
+        "after a here-document",
+        f"cat > n.md <<'E'\nit's text\nE\n{W} --spec y",
+    ),
+    ("deny", "after a comment with an apostrophe", f"# don't\n{W} --spec y"),
+    ("deny", "in a here-document fed to bash", f"bash <<E\n{W} --spec y\nE"),
+    ("deny", "after a continued line", f"env A=1 \\\n  {W} --spec y"),
+    ("deny", "after a shift in arithmetic", f"echo $((1<<n))\n{W} --spec y"),
+    ("deny", "by a substituted folder", f'"$(git rev-parse x)/{W}" --spec y'),
+    ("allow", "consent on a continued line", f"{R} --task f \\\n  --approved t"),
+    ("allow", "a document that shows both", f"cat > n.md <<E\n{R} --task f\n{W} x\nE"),
+    (
+        "allow",
+        "a commit message from a here-document",
+        f"git commit -m \"$(cat <<'E'\nfix: it's\n\n{W} x\nE\n)\" && git log -1",
+    ),
+    ("allow", "a read in a substituted folder", f'cat "$(git rev-parse x)/{W}"'),
+    ("allow", "a comment that shows it", f"ls\n# {W} --spec y\nls"),
+    ("ask", "a protected path on line two", "ls\ncat .env"),
+    ("allow", "a document that names one", "cat > n.md <<E\nkeep .env out\nE"),
+)
+
+
+def _grade_gate_commands(target, eval_id):
+    """Rule 2 of the gate, on both lanes: with python3, and on the degraded one without it."""
+    _install(target, eval_id)
+    gate = target / ".agents/bin/consent-gate.sh"
+    base = Path(tempfile.mkdtemp(prefix="x442-gate-cmds-"))
+    for tool in ("bash", "cat", "grep", "sed", "awk", "dirname"):
+        (base / tool).symlink_to(shutil.which(tool))
+    exps = []
+    for lane, env in (
+        (
+            "python3",
+            {
+                **os.environ,
+                "DELEGATE_DEPTH": "0",
+                # No secret guard, or the credential rule stands down.
+                "HOME": str(base),
+                "CLAUDE_PROJECT_DIR": str(base),
+                "SECRET_GUARD_HOME": str(base),
+            },
+        ),
+        ("degraded", {"PATH": str(base), "HOME": str(base)}),
+    ):
+        for want, why, cmd in GATE_COMMANDS:
+            payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}})
+            p = subprocess.run(
+                ["/bin/bash", str(gate), "--tool", "claude"],
+                input=payload,
+                capture_output=True,
+                text=True,
+                env=env,
+                cwd=str(target),
+            )
+            out = p.stdout.strip()
+            got = (
+                json.loads(out)["hookSpecificOutput"]["permissionDecision"]
+                if out
+                else "allow"
+            )
+            exps.append(
+                gc.expectation(
+                    f"{lane}: {why} -> {want}",
+                    got == want and p.returncode == 0,
+                    f"{got}, exit {p.returncode} {p.stderr.strip()[-160:]}: {cmd}",
+                )
+            )
+    shutil.rmtree(base, ignore_errors=True)
+    return exps
+
+
+def _align_tables(text):
+    """What a markdown formatter does to a table: pad every cell to its column's width."""
+    out, rows = [], []
+
+    def flush():
+        if rows:
+            cells = [[c.strip() for c in r.strip().strip("|").split("|")] for r in rows]
+            widths = [max(3, *(len(r[i]) for r in cells)) for i in range(len(cells[0]))]
+            for r in cells:
+                rule = set("".join(r)) == {"-"}
+                pad = [("-" * w if rule else c.ljust(w)) for c, w in zip(r, widths)]
+                out.append("| " + " | ".join(pad) + " |")
+            rows.clear()
+
+    for line in text.split("\n"):
+        if line.startswith("|"):
+            rows.append(line)
+        else:
+            flush()
+            out.append(line)
+    flush()
+    return "\n".join(out)
+
+
+def _grade_ignored_gate(target, eval_id):
+    """A gate that git ignores is absent in every clone, while the committed hook still calls it."""
+    gi = target / ".gitignore"
+    # No newline at the end of the file: the entries setup appends must not join the last line.
+    gi.write_text("[Bb]in\n*.log")
+    _install(target, eval_id)
+    installed = sorted(
+        str(p.relative_to(target))
+        for p in (target / ".agents/bin").rglob("*")
+        if p.is_file()
+    )
+    ignored = [p for p in installed if _ignored(target, p) == 0]
+    lines = gi.read_text().splitlines()
+    exps = [
+        gc.expectation(
+            "after setup git ignores no file of the gate folder",
+            len(installed) > 3 and not ignored,
+            f"{len(installed)} installed, ignored: {ignored}",
+        ),
+        gc.expectation(
+            "the repo's own last ignore line survives a file with no final newline",
+            lines[:2] == ["[Bb]in", "*.log"],
+            " | ".join(lines),
+        ),
+        gc.finding(
+            gc.verify_findings(VERIFY, target, env=_env(eval_id)),
+            "gitignore.gate_ignored",
+            "pass",
+        ),
+    ]
+    # A formatter reflows the two shared files at commit time; the next run must leave them alone.
+    agents, settings = target / "AGENTS.md", target / ".claude/settings.json"
+    agents.write_text(_align_tables(agents.read_text()))
+    settings.write_text(json.dumps(json.loads(settings.read_text()), indent=4) + "\n")
+    gc.git_init_commit(target, "formatted install")
+    _install(target, eval_id)
+    exps.append(gc.git_diff_empty(target))
+    # Changed content still lands in a formatted file.
+    agents.write_text(agents.read_text().replace("tried in this order", "tried"))
+    settings.write_text(settings.read_text().replace("Bash|Read|Agent|Task", "Bash"))
+    _install(target, eval_id)
+    exps.append(
+        gc.expectation(
+            "a real change is still written over a formatted file",
+            "tried in this order" in agents.read_text()
+            and "Bash|Read|Agent|Task" in settings.read_text(),
+            "both restored",
+        )
+    )
+    # An install from before this fix, checked before anyone re-runs setup. A committed file is
+    # never ignored, so ask from a repo that has not committed the folder.
+    subprocess.run(
+        ["git", "rm", "-rq", "--cached", "--ignore-unmatch", ".agents/bin"],
+        cwd=str(target),
+        check=True,
+    )
+    gi.write_text("[Bb]in\n.agents/delegate/*\n.delegate-agent/\n")
+    exps.append(
+        gc.finding(
+            gc.verify_findings(VERIFY, target, env=_env(eval_id)),
+            "gitignore.gate_ignored",
+            "fail",
+        )
+    )
+    # A rule on the parent folder cannot be undone from here, so setup says so and adds no more lines.
+    gi.write_text("!.agents/bin/\n.agents/\n")
+    warned = _install(target, eval_id)
+    once = gi.read_text()
+    _install(target, eval_id)
+    exps.append(
+        gc.expectation(
+            "a rule that setup cannot undo is reported, and a re-run adds no line",
+            "still ignores" in warned.stdout and gi.read_text() == once,
+            gi.read_text().replace("\n", " | "),
         )
     )
     return exps

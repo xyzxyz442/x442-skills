@@ -108,7 +108,7 @@ Never pass a native agent to `delegate-run`. It exits 77 `misrouted`, and no ada
 
 ```bash
 .agents/bin/delegate-run --approve TASK_ID --class CLASS --allow 'Read,Grep,Glob,Edit'
-.agents/bin/delegate-run --task .agents/delegate/dispatch/SLUG.md --approved TASK_ID --kind KIND --worktree
+.agents/bin/delegate-run --task .agents/delegate/dispatch/SLUG.md --approved TASK_ID --kind KIND
 ```
 
 Always pass `--kind`. It is validated against what the agent is declared to be for, so a misrouted
@@ -116,11 +116,18 @@ task bounces before it runs — and afterwards "why did this go there" has a wri
 a recollection. In `auto` mode the kind is also what decides whether the dispatch needs a prompt.
 
 Scope `--allow` to the narrowest set that can satisfy the definition of done — `Bash(pnpm test *)`,
-not `Bash`. The allowlist at dispatch must match what was approved; changing it bounces for
+not `Bash`. The list cannot name a tool the roster does not give the agent; the approval is refused.
+A dispatch with no `--allow` runs with the approved list. A different list bounces for
 re-approval, because widening scope after the fact is precisely what the gate exists to prevent.
 
+`--turns` and `--timeout` only lower the limits of the cascade. Only the `claude` adapter has a turn
+limit, so the timeout is what bounds the others. `--mode acceptEdits` needs an
+approved `Edit` or `Write`.
+
 Use `--worktree` for anything that writes. It is cheap isolation and trivially discarded, and it
-converts "a wrong edit" from something you have to find into something you can throw away.
+converts "a wrong edit" from something you have to find into something you can throw away. Only the
+`claude` adapter can isolate a run. The dispatcher refuses the flag for `codex`, `copilot` and
+`gemini`, so ask the user before one of them writes in the checkout.
 
 The failover ladder walks cli agents only. If a cli agent is unreachable, the dispatcher never
 falls back to a native agent. Choose a native agent yourself, and ask again.

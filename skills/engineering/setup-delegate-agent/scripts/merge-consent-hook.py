@@ -84,10 +84,11 @@ def wire(repo: pathlib.Path, tool: str) -> str:
     event, rel = EVENT[tool]
     path = repo / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {}
+    data, before = {}, None
     if path.exists():
         try:
             data = json.loads(path.read_text())
+            before = json.dumps(data)
         except ValueError as e:
             raise SystemExit(
                 f"  ! {rel} is not valid JSON ({e}) — refusing to rewrite it"
@@ -98,9 +99,9 @@ def wire(repo: pathlib.Path, tool: str) -> str:
         "hooks": [{"type": "command", "command": command(tool)}],
     }
     hooks[event] = replace_managed(hooks.get(event, []), ours)
-    new = json.dumps(data, indent=2) + "\n"
-    if not path.exists() or path.read_text() != new:
-        path.write_text(new)
+    # Compare the content, not the text: a formatter may have laid the same JSON out another way.
+    if json.dumps(data) != before:
+        path.write_text(json.dumps(data, indent=2) + "\n")
         return f"  + {rel} ({event} consent gate)"
     return f"  = {rel} up to date"
 
@@ -205,6 +206,13 @@ def _selftest() -> int:
             assert ("Agent" in got.split("|")) == (
                 tool == "claude"
             ), f"{tool}: only Claude's gate watches the Agent tool"
+
+            # A formatter's layout is not a change.
+            path.write_text(json.dumps(data, indent=4))
+            wire(repo, tool)
+            assert path.read_text() == json.dumps(
+                data, indent=4
+            ), f"{tool}: a re-run must leave a reformatted file alone"
 
             # Another installer appends after ours; our next run must not jump the queue.
             groups.append(

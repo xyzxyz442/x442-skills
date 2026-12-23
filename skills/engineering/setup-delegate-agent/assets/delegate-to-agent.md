@@ -27,10 +27,13 @@ delegated, say so and stop rather than improvising.
 
    ```bash
    .agents/bin/delegate-run --task .agents/delegate/dispatch/SLUG.md \
-     --approved TASK_ID --worktree
+     --approved TASK_ID
    ```
 
-   Do not pass `--allow` with a different value than was approved — the dispatcher rejects it, and
+   Add `--worktree` when the task writes. The dispatcher refuses it for an adapter that cannot
+   isolate a run. If it does, stop and return that to the main thread. Do not drop the flag.
+
+   Leave `--allow` out: the approved list applies. A different value is rejected, and
    correctly: widening scope is the user's call, not yours.
 
 4. **Handle a `status: question`.** The sub-agent is blocked on something it cannot know. Answer it

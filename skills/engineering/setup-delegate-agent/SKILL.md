@@ -135,6 +135,9 @@ Setup also writes `.agents/delegate/*` to `.gitignore`, with the two committed f
 (`worker.md` and `.version`) re-included. An older install wrote the line `.agents/delegate/`.
 Setup rewrites that line, because it would still exclude both files.
 
+When git ignores `.agents/bin/`, as the common `[Bb]in` rule does, setup adds `!.agents/bin/`.
+Commit that folder. The hook is committed, so a clone without the folder has a hook and no gate.
+
 ### 5. Verify it fires
 
 ```bash
@@ -170,7 +173,8 @@ command can still print one by accident — and if it does, it is on disk perman
 ## Notes
 
 - **Idempotent.** Every file is byte-compared before writing, so a second run leaves `git status`
-  clean. Re-running after the roster changes rewrites the managed block in place.
+  clean. Re-running after the roster changes rewrites the managed block in place. The block and the
+  settings file are compared by content, so a formatter that aligns the table causes no rewrite.
 - **Path rules are a pre-filter, not a classifier.** `neverDelegate` catches the obvious reach for
   a known credential file. A pattern is matched anywhere in the text. Two things do not count: code
   such as `process.env`, and a folder name such as `secrets` as a plain word. A path character, a
@@ -188,7 +192,10 @@ command can still print one by accident — and if it does, it is on disk perman
   only when the engine is present **and** `python3` is available — the guard is a Python script
   too, and deferring to one that cannot run would leave the read guarded by nobody.
 - **The consent gate is cooperative, not a sandbox.** It raises skipping the assessment from an
-  omission to a deliberate act. The real boundary is the tool allowlist and the worktree.
+  omission to a deliberate act. The real boundary is the tool allowlist and the worktree. It denies
+  a command that runs the wrapper, not one that only names the file, such as `grep` or `git add`.
+  It reads every line of a command. It skips a comment, and the body of a here-document that no
+  shell reads.
 - **Without `python3` the gate degrades; it does not surrender.** It falls back to a raw-text scan
   of the payload — coarser, because nothing separates a command from a description without a JSON
   parser — and every decision it reaches says it is degraded. It used to `exit 0` on a missing
