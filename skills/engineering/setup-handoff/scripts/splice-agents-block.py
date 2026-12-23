@@ -30,9 +30,26 @@ import sys
 BEGIN = "<!-- handoff:begin"
 END = "<!-- handoff:end -->"
 
+# A shared board may also be cloned inside the repo (ADR 0044). For a board that belongs at that path,
+# a second place to look would be the same place, so it keeps the one-place paragraph.
+IN_REPO_BOARD = ".agents/handoff"
+MISSING_SHARED = """\
+If `PLACEHOLDER_HANDOFF_DIR/` does not exist, look for the board at `.agents/handoff/` in this repo,
+and use that path in every command here. If neither exists, the team board is not cloned on this
+machine: ask the user where to clone it, and follow the session-start message. Do not run
+setup-handoff and do not create the folder by hand — a new local board has no remote, so nobody else
+sees its leases."""
+MISSING_IN_REPO = """\
+If `PLACEHOLDER_HANDOFF_DIR/` does not exist, the team board is not cloned on this machine: clone
+the team board repository there. Do not run setup-handoff and do not create the folder by hand — a
+new local board has no remote, so nobody else sees its leases."""
+
 
 def render(template: str, handoff_dir: str) -> str:
-    return template.replace("PLACEHOLDER_HANDOFF_DIR", handoff_dir)
+    missing = MISSING_IN_REPO if handoff_dir == IN_REPO_BOARD else MISSING_SHARED
+    return template.replace("PLACEHOLDER_MISSING_BOARD", missing).replace(
+        "PLACEHOLDER_HANDOFF_DIR", handoff_dir
+    )
 
 
 def splice(existing: str, block: str) -> str:
@@ -113,6 +130,14 @@ def _selftest() -> int:
             pass
         else:
             raise AssertionError(f"must refuse malformed input: {bad!r}")
+
+    # ADR 0044: only a shared board has a second place to look.
+    para = "PLACEHOLDER_MISSING_BOARD"
+    assert "look for the board at `.agents/handoff/`" in render(para, "../handoff")
+    assert "look for the board" not in render(para, IN_REPO_BOARD)
+    for where in ("../handoff", IN_REPO_BOARD):
+        assert f"If `{where}/` does not exist" in render(para, where)
+        assert "PLACEHOLDER" not in render(para, where)
 
     print("splice-agents-block selftest OK")
     return 0

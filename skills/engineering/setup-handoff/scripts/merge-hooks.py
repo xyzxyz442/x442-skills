@@ -101,6 +101,10 @@ def dump(path: Path, data: dict) -> None:
 CLAUDE_ROOT = 'R="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")}"; '
 
 
+# Where a developer may clone a shared board when they do not want it in the default place (ADR 0044).
+IN_REPO_BOARD = ".agents/handoff"
+
+
 def command(hdpath: str, tool: str, kind: str) -> str:
     # Identity is NOT baked in here any more. It used to ride as a HANDOFF_REPO=... prefix, which
     # made normal operating configuration invisible to anyone reading the board and stale the
@@ -111,23 +115,32 @@ def command(hdpath: str, tool: str, kind: str) -> str:
     # The `[ -f … ] ||` guard is for a teammate who has not cloned the shared board: without it
     # every hook dies with "No such file" on every edit. The path stays right before --kind in the
     # bash call, because verify-setup-handoff.sh's HOOK_CMD_RE matches on exactly that.
+    # A shared board may also be cloned inside the repo (ADR 0044), so that one fixed path is tried
+    # second. The wired path stays first on the line: verify-setup-handoff.sh reads the board from it.
     if tool == "claude":
         hooks = f'"$R/{hdpath}/scripts/hooks.sh"'
+        in_repo = f'"$R/{IN_REPO_BOARD}/scripts/hooks.sh"'
         root, tail = CLAUDE_ROOT, f'--kind {kind} --tool claude --project-dir "$R"'
     else:
         hooks = f"{hdpath}/scripts/hooks.sh"
+        in_repo = f"{IN_REPO_BOARD}/scripts/hooks.sh"
         root, tail = "", f"--kind {kind} --tool {tool}"
         if tool == "antigravity":
             # agy runs a hook with cwd <repo>/.agents (the folder holding hooks.json).
             root = "cd .. || exit 0; "
-    return f"{root}[ -f {hooks} ] || {missing_board(hdpath, tool, kind)}; bash {hooks} {tail}"
+    missing = missing_board(hdpath, tool, kind)
+    if hdpath != IN_REPO_BOARD:
+        missing = f"{{ [ -f {in_repo} ] && exec bash {in_repo} {tail}; {missing}; }}"
+    return f"{root}[ -f {hooks} ] || {missing}; bash {hooks} {tail}"
 
 
 def missing_board(hdpath: str, tool: str, kind: str) -> str:
     """What a hook does when the board is not there: nothing, except one banner at session start.
 
     The banner says to CLONE, never to set up: an agent that runs setup-handoff or makes the folder
-    by hand creates a board with no remote, whose leases nobody else sees.
+    by hand creates a board with no remote, whose leases nobody else sees. A hook cannot prompt, so
+    for a shared board the banner tells the agent to ask the person where to clone it (ADR 0044).
+    The text sits inside a single-quoted shell string: it must not contain an apostrophe.
     """
     if kind != "sessionstart":
         return "exit 0"
@@ -137,15 +150,36 @@ def missing_board(hdpath: str, tool: str, kind: str) -> str:
         f"clone the team board repository into {hdpath}. Do not run setup-handoff and do not "
         "create the folder by hand: a new local board has no remote, so nobody else sees its leases."
     )
+    if hdpath != IN_REPO_BOARD:
+        text = (
+            f"Handoff board not found at {hdpath} or {IN_REPO_BOARD}. The handoff protocol in "
+            "AGENTS.md (list, claim, release) does not work in this session, and edits are not "
+            "lease-checked. Edits are not blocked. Before other work, ask the user where to clone "
+            "the team board. Use your question tool (AskUserQuestion, ask_user) if you have one, "
+            f"and offer these choices: (1) {hdpath}, the default, shared by the repos beside this "
+            f"one; (2) {IN_REPO_BOARD}, inside this repo and ignored by it; (3) not now, continue "
+            "without the board. Do not clone before the user answers. If nobody can answer, take "
+            "choice 3. The clone URL is boardRemote in .agents/handoff.json; if it is absent, ask "
+            f"the user for it. For choice 1, clone into {hdpath}. For choice 2, do these steps in "
+            f"order: run git check-ignore on {IN_REPO_BOARD}/ and on .agents/handoff.local.json, "
+            "and add each one that is not ignored to .gitignore; clone into "
+            f"{IN_REPO_BOARD}; set board to {IN_REPO_BOARD} in .agents/handoff.local.json and "
+            f"keep its other keys. Then use {IN_REPO_BOARD}/handoff wherever AGENTS.md says "
+            f"{hdpath}/handoff. Do not run setup-handoff and do not create the folder by hand: a "
+            "new local board has no remote, so nobody else sees its leases."
+        )
     event = "sessionStart" if tool == "copilot" else "SessionStart"
     if tool == "antigravity":
         banner = json.dumps(
             {"injectSteps": [{"systemMessage": {"systemMessage": text}}]}
         )
     else:
-        banner = json.dumps(
-            {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
-        )
+        out = {
+            "hookSpecificOutput": {"hookEventName": event, "additionalContext": text}
+        }
+        if tool == "copilot":  # the hooks reference documents the top-level field only
+            out = {"additionalContext": text, **out}
+        banner = json.dumps(out)
     return f"{{ printf '%s\\n' '{banner}'; exit 0; }}"
 
 
@@ -254,6 +288,10 @@ def env_repo_config() -> dict:
     )
     if board:
         cfg["board"] = board
+    # Where a teammate clones the board from (ADR 0044). Empty means unknown: keep what is recorded.
+    remote = os.environ.get("_HANDOFF_BOARD_REMOTE", "")
+    if remote:
+        cfg["boardRemote"] = remote
     return cfg
 
 
@@ -690,6 +728,45 @@ def _selftest() -> int:
                     assert (
                         needle in out["additionalContext"]
                     ), f"{label}: banner lacks {needle}"
+                if tool == "copilot":
+                    top = json.loads(r.stdout)["additionalContext"]
+                    assert top == out["additionalContext"], f"{label}: top-level field"
+
+        # ADR 0044: the banner offers both places, and a board cloned inside the repo answers every
+        # hook with the payload and arguments the default one would get.
+        text = missing_board("../.agents/handoff", "claude", "sessionstart")
+        for needle in (
+            "ask the user",
+            "(1)",
+            "(2)",
+            "(3)",
+            "boardRemote",
+            "check-ignore",
+        ):
+            assert needle in text, f"banner lacks {needle}"
+        assert "ask the user" not in missing_board(
+            ".agents/handoff", "claude", "sessionstart"
+        ), "a board that belongs in the repo has one place only"
+        assert "&& exec" not in command(".agents/handoff", "claude", "stop")
+        shared = repo.parent / ".agents/handoff/scripts/hooks.sh"
+        for board, said in ((repo / IN_REPO_BOARD, "in-repo"), (None, "default")):
+            hooks = board / "scripts/hooks.sh" if board else shared
+            hooks.parent.mkdir(parents=True)
+            hooks.write_text(f'echo "{said} $* $(cat)"; exit 7\n', encoding="utf-8")
+            for tool in SCHEMAS:
+                r = subprocess.run(
+                    ["bash", "-c", command("../.agents/handoff", tool, "stop")],
+                    cwd=repo / ".agents" if tool == "antigravity" else repo,
+                    env=env,
+                    input="PAYLOAD",
+                    capture_output=True,
+                    text=True,
+                )
+                assert r.returncode == 7, f"{tool}/{said}: exit {r.returncode}"
+                assert r.stdout.startswith(
+                    f"{said} --kind stop --tool {tool}"
+                ), r.stdout
+                assert r.stdout.count("PAYLOAD") == 1, f"{tool}: ran once: {r.stdout}"
 
     # The approve advice (ADR 0031) is soft: every wired claude and copilot config gets it, primary
     # or not. Gemini documents no "ask" decision, so it never does.

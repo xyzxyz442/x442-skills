@@ -2837,9 +2837,12 @@ def grade_cross_repo(_target):
             a = (r / "AGENTS.md").read_text()
             e.append(
                 gc.expectation(
+                    # One mention is meant: the fallback place for a missing board (ADR 0044).
                     f"{name} AGENTS.md advertises the shared path (../handoff), not .agents/handoff",
-                    "../handoff/handoff" in a and ".agents/handoff" not in a,
-                    f"xrepo path: {'../handoff/handoff' in a}; leaked default: {'.agents/handoff' in a}",
+                    "../handoff/handoff" in a
+                    and ".agents/handoff/handoff" not in a
+                    and a.count(".agents/handoff") == 1,
+                    f"xrepo path: {'../handoff/handoff' in a}; default path mentions: {a.count('.agents/handoff')}",
                 )
             )
             gi = (r / ".gitignore").read_text() if (r / ".gitignore").is_file() else ""
