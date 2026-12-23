@@ -145,6 +145,15 @@ setup_origin_norm() { # url -> host/owner/repo
     -e 's#/*$##'
 }
 
+# The URL a teammate clones the board from, safe to commit in .agents/handoff.json (ADR 0044). Any
+# login or token in an https URL is dropped, and a local path names nothing on another machine.
+setup_clone_url() { # remote-url -> url, or nothing
+  case "$1" in
+    https://*) printf '%s' "$1" | sed 's#^https://[^/@]*@#https://#' ;;
+    ssh://* | git@*) printf '%s' "$1" ;;
+  esac
+}
+
 # Run BEFORE anything this install would write, so a refusal leaves nothing new behind. A board
 # with no remote (empty $1) is skipped silently.
 setup_board_visibility_gate() { # remote-url
@@ -556,7 +565,7 @@ while [ $# -gt 0 ]; do
     *) die "unknown arg: $1" ;;
   esac
 done
-[ -n "$LAYOUT" ] && { case "$LAYOUT" in subfolder | prefix) ;; *) die "bad --layout: $LAYOUT (use subfolder|prefix)" ;; esac }
+[ -n "$LAYOUT" ] && { case "$LAYOUT" in subfolder | prefix) ;; *) die "bad --layout: $LAYOUT (use subfolder|prefix)" ;; esac; }
 
 # --- what needs ignoring (ADR 0010) ------------------------------------------------------
 # Suggest, never write silently. Whether a board or a local config is private is the developer's
@@ -1110,6 +1119,13 @@ if [ "$TOPOLOGY" != "cross-repo" ]; then
   if ! grep -qxF "$LOCK_IGNORE" "$GI" 2> /dev/null; then
     append_line "$GI" "$LOCK_IGNORE"
   fi
+elif [ "$LOCAL_WIRING" != 1 ] && [ "$HDPATH" != .agents/handoff ] \
+  && [ -z "$(git -C "$REPO" ls-files -- .agents/handoff 2> /dev/null | head -1)" ]; then
+  # ADR 0044: a teammate may clone the shared board inside this repo. The rule is the team's, not one
+  # person's preference: the board is its own repository, so no member repo may ever commit it.
+  for _rule in .agents/handoff/ .agents/handoff.local.json; do
+    git -C "$REPO" check-ignore -q -- "$_rule" 2> /dev/null || append_line "$REPO/.gitignore" "$_rule"
+  done
 fi
 
 # --- per-tool hook wiring (python3 merge, non-clobbering) -----------------------------
@@ -1186,6 +1202,7 @@ for p in sys.argv[1:]:
     [ -n "$repo_id" ] || repo_id="$(basename "$REPO")"
   fi
   HANDOFF_TOOL="$tool" HANDOFF_PRIMARY="$primary" HANDOFF_REPO="$repo_id" HANDOFF_GROUP="$GROUP" \
+    _HANDOFF_BOARD_REMOTE="$(setup_clone_url "${BOARD_REMOTE:-$(setup_own_remote "$HDEST")}")" \
     python3 "$SKILL_DIR/scripts/merge-hooks.py" "$cfg" --board "$HDPATH" --repo-root "$REPO" \
     && echo "  wired $tool ($([ "$primary" = 1 ] && echo 'hard enforcement' || echo advisory)): $cfg" \
     || echo "  WARN: could not wire $tool config: $cfg" >&2
