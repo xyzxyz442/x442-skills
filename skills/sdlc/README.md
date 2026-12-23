@@ -1,7 +1,7 @@
 # sdlc
 
 Phase skills for an AI-assisted lifecycle that a person supervises at the judgment gates. Each skill
-owns one phase of the work, such as debug, review or retro, and reads or writes the handoff board.
+owns one phase of the work, such as build, debug, review or retro, and reads or writes the handoff board.
 For the setup and coordination layer that these skills sit on, see
 [engineering](../engineering/README.md).
 
@@ -12,6 +12,7 @@ For the setup and coordination layer that these skills sit on, see
 | `debug`          | `beta` | Find a bug's cause and prove the fix. A loop that goes red comes before any theory, every ruled-out theory goes on the board, and a regression test closes it.                  |
 | `review-handoff` | `beta` | Review a handoff's change cold, with the handoff as the spec. The spec and standards axes stay apart, a defect needs a proving run, and the verdict becomes a handoff release.  |
 | `retro`          | `beta` | Learn from finished work. Read the board and git since the last retro, group repeated mistakes into classes, and propose the highest fix for each. A check comes before a rule. |
+| `swarm-handoff`  | `beta` | Build the ready slices of a bundle in parallel. The person approves the call count, one worker builds each slice in its own worktree, and every slice goes back for review.     |
 
 Full per-skill detail (prerequisites, verification harness, status meanings) lives in the
 [skills catalog](../README.md).

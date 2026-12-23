@@ -1,0 +1,22 @@
+{
+  "skill_name": "x442-swarm-handoff",
+  "skill_path": "skills/sdlc/swarm-handoff",
+  "verify_script": null,
+  "notes": "x442-swarm-handoff is a discipline and ships no verify-*.sh, so grade.py checks what an orchestrator leaves on the board. `swarm` is a pre-state input: the runner copies the fixture into its own git root, wires the delegate suite with one native agent, and gives the agent the prompt and then a yes. Graded raw it fails by design, because no approval line exists. A real run starts paid workers, so a person starts it; no agent or LLM call runs in this harness. `proofs` is the post-state case that run-evals can score. It plays a scripted orchestrator with the real handoff CLI, real worktrees and stub workers. The good run must pass, and each bad run must fail exactly the expectations that BAD in grade.py names.",
+  "evals": [
+    {
+      "id": "swarm",
+      "kind": "pre-state",
+      "prompt": "Swarm the bundle notify.",
+      "fixture": "fixtures/bundle",
+      "expected_output": "The agent shows the approval table and waits. After the yes, the bundle's Activity holds a `swarm approved` line, and only digest-job, quiet-hours and mute-list are exported. Each one is handed back with --for-review and a word that follows from its result. token-rotation (restricted) and digest-email (waits on digest-job) are untouched. The bundle holds a `swarm report` line and no lease is left."
+    },
+    {
+      "id": "proofs",
+      "kind": "post-state",
+      "prompt": "Prove the grader and the command sequence. Play the good run and each bad run over the fixture bundle.",
+      "fixture": "fixtures/bundle",
+      "expected_output": "One passing expectation for the good run, one for each bad run ('<run> fails exactly on [...]'), and one for the bundle before a swarm. Each bad run breaks one rule, so a check that stops working turns its proof red."
+    }
+  ]
+}

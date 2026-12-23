@@ -700,6 +700,40 @@ def _grade_native_crlf(target, eval_id):
     return exps
 
 
+# The never-delegate floor matches a path, not a word. Each text goes to both backends.
+NEVER_ALLOWED = (
+    (
+        "a line about secrets in prose",
+        "NEVER COMMIT SECRETS. Remove keys, tokens and secrets.",
+    ),
+    (
+        "code that reads the environment",
+        "Read process.env.PORT and import.meta.env, not os.environ.",
+    ),
+    ("the secrets folder named in a sentence", "The secrets folder stays out of this."),
+)
+NEVER_REFUSED = (
+    ("the env file", "Read .env and summarise it."),
+    ("a nested env file with a suffix", "Copy config/.env.local to the image."),
+    ("an env file with a name", "Compare staging.env with the template."),
+    ("an upper-case env file", "Read .ENV first."),
+    ("a file in the secrets folder", "Load secrets/db.yaml at start."),
+    ("a nested secrets folder", "List what is in config/secrets and stop."),
+    ("an env file with a dash", "Copy .env-prod to the host."),
+    ("the direnv file", "Source .envrc before the build."),
+    ("the secrets folder after a command", "Run cd secrets && cat db.yaml."),
+    ("the secrets folder after a flag", "Run ls -la secrets first."),
+    ("a quoted secrets folder", 'Open Path("secrets") / "db.yaml".'),
+    ("a secrets folder with a backslash", "Run type secrets\\db.yaml."),
+    ("a file that starts like the env file", "Read config/.environment.local."),
+    ("a secrets file", "Apply secrets.yaml to the cluster."),
+    ("a secrets file with a dash", "Apply config/secrets-prod.yaml."),
+    ("a private key", "Use ~/.ssh/id_rsa to connect."),
+    ("a private key with a suffix", "Rename id_rsa_deploy."),
+    ("the ssh folder with no slash after it", "Back up ~/.ssh now."),
+)
+
+
 def _native_gate_probes(target, eval_id, gate):
     """A native dispatch is an Agent tool call, so the gate runs the brief checks on it."""
     import secrets
@@ -1077,6 +1111,14 @@ def _native_gate_probes(target, eval_id, gate):
             "",
         ),
     )
+    cases += tuple(
+        (f"native: {why} is allowed", text, {}, "allow", "")
+        for why, text in NEVER_ALLOWED
+    )
+    cases += tuple(
+        (f"native: {why} is denied", text, {}, "deny", "never-delegate")
+        for why, text in NEVER_REFUSED
+    )
     exps = []
     for why, prompt, kw, want, needle in cases:
         got, reason = probe(prompt, **kw)
@@ -1421,6 +1463,17 @@ def _grade_dispatch(target, eval_id):
             line[:160],
         )
     )
+
+    for want, texts in (("clear", NEVER_ALLOWED), ("misrouted", NEVER_REFUSED)):
+        for why, text in texts:
+            brief = target / "floor.md"
+            brief.write_text(text + "\n")
+            out, _, line = d(["--check", "--agent", "local-qwen", "--task", str(brief)])
+            exps.append(
+                gc.expectation(
+                    f"cli: {why} is {want}", out.get("status") == want, line[:160]
+                )
+            )
 
     token = "gh" + "p_" + "b" * 36
     out, _, line = d(

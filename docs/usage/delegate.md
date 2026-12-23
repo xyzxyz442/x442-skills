@@ -302,6 +302,18 @@ where it would go is somewhere the material may go.
 | A project that may use frontier Claude but not a gateway | Narrow the repo layer                           | `allow --names … --layer .`                |
 | Production config that must never leave the session      | Never-delegate path in the committed repo layer | `never --paths 'config/prod/**' --layer .` |
 | A restricted handoff                                     | Do not delegate                                 | —                                          |
+| Several planned slices of one bundle                     | One worker for each slice, then a review        | `x442-swarm-handoff`                       |
+
+### A whole bundle, in parallel
+
+One dispatch sends out one task. When a bundle has several slices with an approved plan, use
+[`swarm-handoff`](../../skills/sdlc/swarm-handoff/SKILL.md) instead. It lists the slices that are
+ready and shows the call estimate for each worker. It starts nothing before you say yes, and the
+default cap is three workers. Each worker builds one slice in its own worktree. Every slice comes back
+for review, and you merge.
+
+A native agent is the simple choice for a worker. A cli agent needs the `claude` adapter, a tool list
+that can commit and run the tests, and a timeout that fits a whole slice.
 
 ### Auto mode, precisely
 

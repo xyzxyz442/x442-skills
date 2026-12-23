@@ -205,6 +205,15 @@
       "licence": "MIT",
       "checked": "2026-12-19",
       "files": ["skills/sdlc/retro/SKILL.md"]
+    },
+    {
+      "id": "pstack-swarm",
+      "repo": "cursor/plugins",
+      "path": "pstack/skills/swarm",
+      "commit": "93b916d4a1e806507e22f4716b352fa91f2b227e",
+      "licence": "MIT",
+      "checked": "2026-12-22",
+      "files": ["skills/sdlc/swarm-handoff/SKILL.md"]
     }
   ]
 }

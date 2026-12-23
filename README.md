@@ -20,9 +20,10 @@ for sharing later.
 > [`register-cross-repo-handoff`](skills/engineering/register-cross-repo-handoff/SKILL.md)) — all
 > five _beta_. `skills/productivity/` holds
 > [`release-announcement`](skills/productivity/release-announcement/SKILL.md) _(beta)_,
-> `skills/sdlc/` holds three phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
-> [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_ and
-> [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_, and `skills/engineering/` also holds the **delegate suite**
+> `skills/sdlc/` holds four phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
+> [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_,
+> [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_ and
+> [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md) _(beta)_, and `skills/engineering/` also holds the **delegate suite**
 > ([`register-delegate-agents`](skills/engineering/register-delegate-agents/SKILL.md),
 > [`setup-delegate-agent`](skills/engineering/setup-delegate-agent/SKILL.md),
 > [`run-delegate-agent`](skills/engineering/run-delegate-agent/SKILL.md)).
@@ -89,7 +90,8 @@ The design these skills share — and what they wire into the repos they touch:
     ├── sdlc/                       # category README + phase skills
     │   ├── debug/                  # SKILL.md + scripts/  (beta)
     │   ├── review-handoff/         # SKILL.md + references/  (beta)
-    │   └── retro/                  # SKILL.md + scripts/  (beta)
+    │   ├── retro/                  # SKILL.md + scripts/  (beta)
+    │   └── swarm-handoff/          # SKILL.md + references/  (beta)
     ├── productivity/               # category README + skills
     │   └── release-announcement/   # SKILL.md only  (beta)
     └── personal/                   # category README  (not promoted — --personal)
@@ -224,6 +226,7 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 | [`debug`](skills/sdlc/debug/SKILL.md)                   | `beta` | Finds a bug's cause and proves the fix: a loop that goes red before any theory, ruled-out theories kept on the handoff board, and a regression test that failed before the fix.             |
 | [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) | `beta` | Reviews a change cold against its handoff as the spec: spec and standards kept apart, a defect reported only with the command that proves it, and the verdict written as a handoff release. |
 | [`retro`](skills/sdlc/retro/SKILL.md)                   | `beta` | Reads the handoff board and git history since the last retro, groups repeated mistakes into classes, and proposes the highest fix for each. The person picks.                               |
+| [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md)   | `beta` | Builds the ready slices of a bundle in parallel, one worker for each, after the person approves the call count. Every slice goes back for review.                                           |
 
 ### Productivity
 
