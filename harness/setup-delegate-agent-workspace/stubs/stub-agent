@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Stub agent CLI for the harness: stands in for a real backend so the dispatcher's control flow can
 # be graded without spending a token or contacting an endpoint. STUB_MODE picks the reply shape.
+# STUB_ARGV names a file that receives the arguments, one per line.
 cat > /dev/null
+[ -z "${STUB_ARGV:-}" ] || printf '%s\n' "$@" > "$STUB_ARGV"
 case "${STUB_MODE:-ok}" in
   ok) inner='{"status":"done","result":"stub completed the task"}' ;;
   ask) inner='{"status":"needs_input","question":"which parse symbol did you mean?","context":"src/p.ts:14"}' ;;
