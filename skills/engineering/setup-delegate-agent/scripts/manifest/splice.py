@@ -14,13 +14,35 @@
 #   - exactly one begin/end pair  -> replace the span
 #   - no markers                  -> append after one blank line at EOF
 #   - unbalanced / duplicated     -> refuse (ValueError; the installer exits 1, a human fixes it)
+import re
 import sys
 
 BEGIN = "<!-- delegate:begin"
 END = "<!-- delegate:end -->"
 
 
-def splice(existing: str, block: str) -> str:
+def same_but_for_tables(a: str, b: str) -> bool:
+    """True when two blocks differ only in how their table cells are padded.
+
+    A formatter that runs at commit time aligns the roster table. Writing the unaligned rows back
+    would dirty the tree on every run.
+    """
+
+    def cells(text: str) -> list:
+        return [
+            (
+                [re.sub(r"^-{3,}$", "---", c.strip()) for c in ln.split("|")]
+                if ln.startswith("|")
+                else ln
+            )
+            for ln in text.strip("\n").split("\n")
+        ]
+
+    return cells(a) == cells(b)
+
+
+def splice(existing: str, block: str, same=None) -> str:
+    """Put `block` between the markers. `same(old, new)` true keeps the old block as it stands."""
     n_begin, n_end = existing.count(BEGIN), existing.count(END)
     if n_begin != n_end or n_begin > 1:
         raise ValueError(
@@ -36,6 +58,9 @@ def splice(existing: str, block: str) -> str:
             else ("\n" if existing.endswith("\n") else "\n\n")
         )
         return existing + sep + block
+    old = existing[existing.index(BEGIN) : existing.index(END) + len(END)]
+    if same and same(old, block):
+        return existing
     head = existing[: existing.index(BEGIN)]
     tail = existing[existing.index(END) + len(END) :]
     rest = tail.lstrip("\n")
@@ -86,6 +111,19 @@ def _selftest() -> int:
         splice("# A\n\n" + BEGIN + " -->\no\n" + END + "\nprose\n", blk)
         == "# A\n\n" + blk + "\nprose\n"
     )
+
+    # A formatter's table padding is not a change; a changed cell or a changed line is.
+    row = BEGIN + " -->\n| A | B |\n| --- | --- |\n| x | yy |\n" + END + "\n"
+    padded = row.replace("| A | B |", "| A   | B   |").replace(
+        "| x | yy |", "| x   | yy  |"
+    )
+    assert splice(padded, row, same_but_for_tables) == padded
+    assert (
+        splice(padded, row) == row
+    ), "without the predicate the block is always rewritten"
+    changed = row.replace("yy", "zz")
+    assert splice(padded, changed, same_but_for_tables) == changed
+    assert not same_but_for_tables("a  b", "a b"), "prose is compared as written"
 
     # Malformed marker sets are refused, never guessed at.
     for bad in (

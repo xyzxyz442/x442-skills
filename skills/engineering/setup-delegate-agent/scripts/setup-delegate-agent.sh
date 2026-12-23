@@ -123,7 +123,7 @@ import json, pathlib, re, sys
 # be eight lines here and silently dropped the blank line between this block and a
 # sibling skill's. Rendering stays here, where the resolved cascade is.
 sys.path.insert(0, sys.argv[4])
-from splice import splice  # noqa: E402
+from splice import same_but_for_tables, splice  # noqa: E402
 
 agents_md = pathlib.Path(sys.argv[1])
 block = pathlib.Path(sys.argv[2]).read_text()
@@ -203,7 +203,7 @@ else:
 
 text = agents_md.read_text() if agents_md.exists() else ""
 try:
-    new = splice(text, block)
+    new = splice(text, block, same=same_but_for_tables)
 except ValueError as e:
     sys.exit(str(e))
 if new != text:
@@ -248,12 +248,23 @@ if gi_has ".agents/delegate/" || gi_has "/.agents/delegate/"; then
   mv "$GI_TMP" "$GI"
   echo "  ~ .gitignore .agents/delegate/ now re-includes worker.md and .version"
 fi
+# An entry appended to a file with no final newline would join the last line and break both.
+[ ! -s "$GI" ] || [ -z "$(tail -c 1 "$GI")" ] || echo >> "$GI"
 for entry in ".agents/delegate/*" "!.agents/delegate/worker.md" "!.agents/delegate/.version" ".delegate-agent/"; do
   gi_has "$entry" || {
     printf '%s\n' "$entry" >> "$GI"
     echo "  + .gitignore $entry"
   }
 done
+# The hook is committed, so the gate it calls must be too. The common Python and Visual Studio
+# templates ignore every bin folder, and then a clone has the hook and no gate: the hook exits 127,
+# which the tool treats as a non-blocking error.
+if git -C "$REPO" check-ignore -q .agents/bin/consent-gate.sh; then
+  printf '%s\n' "!.agents/bin/" >> "$GI"
+  echo "  + .gitignore !.agents/bin/"
+  git -C "$REPO" check-ignore -q .agents/bin/consent-gate.sh \
+    && echo "WARNING: git still ignores .agents/bin/consent-gate.sh, so a clone gets no gate. Fix the ignore rule, then commit the folder."
+fi
 
 echo
 THIRD="$(printf '%s' "$RESOLVED" | jq -r '[.agents[]|select(.party=="third-party")|.name]|join(", ")')"
