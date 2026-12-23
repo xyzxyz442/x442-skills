@@ -343,7 +343,7 @@ printf '\n10. setup refuses a board whose OWN remote is public (ADR 0018)\n'
 B11="$(mkgitboard)"
 git -C "$B11" remote add origin "$GH_FAKE_REMOTE"
 OUT11="$(HANDOFF_TRACKER_ADAPTER="$FAKE_ADAPTER" FAKE_TRACKER_STATE="$(mktemp -d)/tracker.json" \
-FAKE_TRACKER_VISIBILITY=public "$INSTALLER" --board-only "$B11" --groups core 2>&1)"
+  FAKE_TRACKER_VISIBILITY=public "$INSTALLER" --board-only "$B11" --groups core 2>&1)"
 ST11=$?
 chk "a public board remote: installer refuses with a nonzero exit" "nonzero" "$([ "$ST11" -ne 0 ] && echo nonzero || echo zero)"
 chk_contains "and names the remote" "$OUT11" "example-invalid/no-such-board"
@@ -354,7 +354,7 @@ chk "nor the board config" "no" "$([ -f "$B11/handoff.json" ] && echo yes || ech
 B12="$(mkgitboard)"
 git -C "$B12" remote add origin "$GH_FAKE_REMOTE"
 OUT12="$(HANDOFF_TRACKER_ADAPTER="$FAKE_ADAPTER" FAKE_TRACKER_STATE="$(mktemp -d)/tracker.json" \
-FAKE_TRACKER_FAIL=visibility "$INSTALLER" --board-only "$B12" --groups core 2>&1)"
+  FAKE_TRACKER_FAIL=visibility "$INSTALLER" --board-only "$B12" --groups core 2>&1)"
 ST12=$?
 chk "an unconfirmable board remote (the visibility call fails): installer still succeeds" "0" "$ST12"
 chk_contains "but warns first" "$OUT12" "could not confirm"
@@ -375,7 +375,7 @@ chk "a private board remote (the default) prints no ADR 0018 warning" "0" "$(pri
 # (ADR 0013), so a public code repository must still take an in-repo board.
 B14="$(mkparentrepo)"
 OUT14="$(HANDOFF_TRACKER_ADAPTER="$FAKE_ADAPTER" FAKE_TRACKER_STATE="$(mktemp -d)/tracker.json" \
-FAKE_TRACKER_VISIBILITY=public "$INSTALLER" "$B14" --tools claude --primary none 2>&1)"
+  FAKE_TRACKER_VISIBILITY=public "$INSTALLER" "$B14" --tools claude --primary none 2>&1)"
 ST14=$?
 chk "an in-repo board in a public code repository still installs" "0" "$ST14"
 chk "and is not warned about — its remote is not the board's" "0" "$(printf '%s' "$OUT14" | grep -c 'ADR 0018')"
@@ -520,7 +520,7 @@ gate() { # tool_name tool_input-json -> "deny" or "allow"
   # exit SIGPIPEs the hook, which would let every allow-expecting case below pass vacuously.
   local out
   out="$(printf '{"session_id":"vg","tool_name":"%s","tool_input":%s}' "$1" "$2" \
-    | (cd "$VG" && bash .agents/handoff/scripts/hooks.sh --kind pretool-edit --tool claude --project-dir "$VG" 2> /dev/null))"
+    | (cd "$VG" && bash .agents/handoff/scripts/hooks.sh --kind pretool-edit --tool claude --project-dir "$VG" 2> /dev/null) )"
   case "$out" in *'"deny"'*) echo deny ;; *) echo allow ;; esac
 }
 # Payloads go through single-quoted variables: a JSON object with a comma, written inline inside
@@ -776,6 +776,34 @@ UL5="$(mktemp -d)"
 XDG_DATA_HOME="$UL5" "$INSTALLER" "$(mkparentrepo)" --tools claude --primary claude > /dev/null 2>&1
 chk "a vendoring install leaves the user-level rung empty" "no" \
   "$(if [ -e "$UL5/handoff/handoff" ] || [ -L "$UL5/handoff/handoff" ]; then echo yes; else echo no; fi)"
+
+printf '\nA shared board can be cloned inside the repo (ADR 0044)\n'
+SB="$(mkgitboard)"
+"$INSTALLER" --board-only "$SB" > /dev/null 2>&1
+git -C "$SB" remote add origin "https://dev-a:s3cr3t-tok@example.invalid/acme/board.git" 2> /dev/null \
+  || git -C "$SB" remote set-url origin "https://dev-a:s3cr3t-tok@example.invalid/acme/board.git"
+SR="$(mkparentrepo)"
+sb_install() { "$INSTALLER" "$1" --tools claude --primary claude --topology cross-repo --handoff-dir "$SB" "${@:2}" > /dev/null 2>&1; }
+sb_install "$SR"
+chk "the member repo ignores an in-repo clone" ".agents/handoff/" \
+  "$(git -C "$SR" check-ignore .agents/handoff/)"
+chk "and the file that records it" ".agents/handoff.local.json" \
+  "$(git -C "$SR" check-ignore .agents/handoff.local.json)"
+chk "but not the team's own config" "" "$(git -C "$SR" check-ignore .agents/handoff.json)"
+chk "the clone URL is recorded without its login" "https://example.invalid/acme/board.git" \
+  "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("boardRemote",""))' "$SR/.agents/handoff.json")"
+chk "no token reaches the repo" "0" "$(grep -rlF s3cr3t-tok "$SR" --exclude-dir=.git | grep -c .)"
+SB_GI="$(cat "$SR/.gitignore")"
+sb_install "$SR"
+chk "a re-run adds no second rule" "$SB_GI" "$(cat "$SR/.gitignore")"
+SL="$(mkparentrepo)"
+sb_install "$SL" --local-wiring
+chk "--local-wiring writes no ignore rule" "no" \
+  "$(grep -qxF .agents/handoff/ "$SL/.gitignore" 2> /dev/null && echo yes || echo no)"
+SO="$(mkparentrepo)"
+"$INSTALLER" "$SO" --tools claude --primary claude > /dev/null 2>&1
+chk "a board that belongs in the repo stays tracked" "no" \
+  "$(git -C "$SO" check-ignore -q .agents/handoff/ && echo yes || echo no)"
 
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]

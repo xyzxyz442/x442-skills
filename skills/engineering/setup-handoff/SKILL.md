@@ -298,6 +298,12 @@ one person's preference) or `--ignore gitignore` (the whole team). For a board i
 repository, also offer making it a repository (`--board-only`) instead. `verify-setup-handoff.sh`
 reports each case as a warning until it is resolved.
 
+**A teammate without the shared board is asked where to clone it**
+([ADR 0044](../../../docs/adr/0044-a-missing-shared-board-asks-where-to-clone-it.md)). The session-start
+banner offers the wired path, `.agents/handoff/` inside the repo, or not now. For the in-repo choice,
+a cross-repo install writes both ignore rules to the member repo's `.gitignore`, and records the
+clone URL as `boardRemote` in `.agents/handoff.json`.
+
 **A developer's own board is a choice, not a role** (ADR 0011). Nothing in config marks a board
 personal. When the user wants a board of their own for this repo — drafts, private notes, work not
 ready for the team — offer the layouts and let them pick; never assume one:
