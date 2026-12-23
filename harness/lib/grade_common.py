@@ -349,6 +349,26 @@ _HARNESS_GIT_ENV = {
 }
 
 
+def _disable_git_maintenance() -> None:
+    """Stop every git process a grader starts from running maintenance in the background.
+
+    `git commit` starts a detached `git maintenance run`, which holds .git/objects/maintenance.lock
+    for a moment. A grader that copies the repo then lists the file and fails when it is gone, so
+    an eval stays ungraded at random. The settings go in the environment, where the scripts under
+    test inherit them too, and after any settings that are already there.
+    """
+    count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+        os.environ[f"GIT_CONFIG_KEY_{count}"] = key
+        os.environ[f"GIT_CONFIG_VALUE_{count}"] = value
+        count += 1
+    os.environ["GIT_CONFIG_COUNT"] = str(count)
+
+
+# At import: every grader imports this module before it starts a process or copies os.environ.
+_disable_git_maintenance()
+
+
 def _git_toplevel(path: Path) -> Path | None:
     """The git working-tree root that contains `path`, or None if `path` is in no repo."""
     proc = subprocess.run(
@@ -622,6 +642,19 @@ def _selftest() -> int:
         finally:
             cleanup()
         assert not graded.exists(), "cleanup must remove the temp copy"
+
+        # A commit must not leave a background process that adds and deletes files in .git.
+        traced = root / "traced"
+        traced.mkdir()
+        trace = root / "git-trace.txt"
+        os.environ["GIT_TRACE"] = str(trace)
+        try:
+            git_init_commit(traced)
+        finally:
+            del os.environ["GIT_TRACE"]
+        log = trace.read_text(encoding="utf-8")
+        assert "commit" in log, "the trace must record the commit"
+        assert "maintenance run" not in log, "git started background maintenance"
 
         # A target that is ALREADY its own git root is graded in place (no relocation).
         standalone = root / "standalone"

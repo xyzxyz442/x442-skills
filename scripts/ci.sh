@@ -113,6 +113,7 @@ job_cli() {
 # only; the graders use the standard library, so no project file or lock is needed. The graph
 # graders need code-review-graph and graphify on PATH (the workflow installs them).
 job_harness() {
+  step "grade_common.py --selftest" . uv run --no-project --python 3.12 harness/lib/grade_common.py --selftest || return 1
   step "run-evals.py" . uv run --no-project --python 3.12 harness/lib/run-evals.py
 }
 
