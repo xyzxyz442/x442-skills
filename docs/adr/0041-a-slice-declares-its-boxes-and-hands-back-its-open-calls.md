@@ -94,6 +94,11 @@ the title hard to read. The index is for finding a handoff, and a reader follows
 plan from the doc. `handoff list` keeps its `· plan` marker, because agents read it. The rest of this
 ADR stands.
 
+## Amendment — 2026-12-23
+
+`delegate-handoff` now reads a linked plan, as ADR 0001 asked. The exporter checks the plan before the
+brief leaves, and the reviewer compares the returned diff with it. The skill text carries both rules.
+
 On 2026-12-22, `new` began to write a `Spec: … · Plan: …` link line at the top of `## Context`.
 Frontmatter renders as plain text, so the reader could not click either value in the doc. On a
 board with no repository root, the link is the home repository's GitHub URL from the registry.
