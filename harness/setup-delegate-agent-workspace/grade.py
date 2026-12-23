@@ -116,6 +116,8 @@ def _grade(target, eval_id):
         return _grade_dispatch(target, eval_id)
     if eval_id == "dispatch-limits":
         return _grade_limits(target, eval_id)
+    if eval_id == "agent-endpoint":
+        return _grade_endpoint(target, eval_id)
     if eval_id == "gate-commands":
         return _grade_gate_commands(target, eval_id)
     if eval_id == "ignored-gate":
@@ -1539,6 +1541,60 @@ def _grade_limits(target, eval_id):
     return exps
 
 
+def _grade_endpoint(target, eval_id):
+    """An agent's baseUrl decides its party, so it must also decide where its traffic goes."""
+    base = Path(tempfile.mkdtemp(prefix="x442-endpoint-"))
+    home, seen = base / "home", base / "env.txt"
+    (home / ".agents").mkdir(parents=True)
+    url = "http://127.0.0.1:9/v1"
+    common = {"command": str(STUBS / "stub-agent"), "model": "m", "kinds": ["*"]}
+    agents = {
+        "claude-url": {**common, "adapter": "claude", "baseUrl": url},
+        "copilot-url": {**common, "adapter": "copilot", "baseUrl": url},
+        "claude-plain": {**common, "adapter": "claude"},
+        "copilot-plain": {**common, "adapter": "copilot"},
+    }
+    cfg = {"version": 1, "primary": "claude", "default": "claude-url", "agents": agents}
+    (home / ".agents/delegate.json").write_text(json.dumps(cfg) + "\n")
+    # The caller's own shell points copilot at another provider file, which would win over the URL.
+    env = {
+        "DELEGATE_HOME": str(home),
+        "DELEGATE_CONFIG_DIR": str(base / "config"),
+        "STUB_ENV": str(seen),
+        "COPILOT_PROVIDERS_CONFIG": "/elsewhere/providers.json",
+        "ANTHROPIC_BASE_URL": "",
+    }
+    _run(["bash", str(SETUP), str(target), "--tools", "claude"], target, eval_id, env)
+    run = str(target / ".agents/bin/delegate-run")
+    exps = []
+    for agent, want, absent in (
+        ("claude-url", [f"ANTHROPIC_BASE_URL={url}"], "COPILOT_PROVIDER_"),
+        (
+            "copilot-url",
+            [f"COPILOT_PROVIDER_BASE_URL={url}", "COPILOT_PROVIDER_TYPE=openai"],
+            "COPILOT_PROVIDERS_CONFIG=",
+        ),
+        ("claude-plain", [], url),
+        ("copilot-plain", [], url),
+    ):
+        seen.unlink(missing_ok=True)
+        pick = ["bash", run, "--agent", agent]
+        _run([*pick, "--approve", agent, "--class", "c"], target, eval_id, env)
+        p = _run([*pick, "--prompt", "hi", "--approved", agent], target, eval_id, env)
+        got = seen.read_text().splitlines() if seen.exists() else None
+        exps.append(
+            gc.expectation(
+                f"{agent}: the CLI gets {want or 'no endpoint of ours'}",
+                got is not None
+                and all(w in got for w in want)
+                and not any(absent in g for g in got),
+                f"env: {got}; exit {p.returncode} {(p.stdout + p.stderr)[:160]}",
+            )
+        )
+    shutil.rmtree(base, ignore_errors=True)
+    return exps
+
+
 # The gate denies a command that RUNS the wrapper. A command that only names the file is ordinary
 # work on it: reading, linting, committing.
 W, R = ".agents/bin/delegate-agent", ".agents/bin/delegate-run"
@@ -1572,6 +1628,36 @@ GATE_COMMANDS = (
     ("allow", "a dispatch with consent", f"{R} --task f --approved t"),
     ("allow", "recording consent", f"{R} --approve t --class c"),
     ("allow", "grep of the dispatcher", f"grep -n foo {R}"),
+    # A path in a variable, a syntax check and a lookup name the file and run nothing.
+    ("allow", "an assignment of its path", f"D={W}"),
+    ("allow", "an assignment and a use", f'D="{R}"; ls "$D"'),
+    ("allow", "a syntax check", f"bash -n {W} && /bin/bash -n {R}"),
+    ("allow", "a lookup", "command -v delegate-agent"),
+    ("deny", "through command", f"command {W} --spec y"),
+    # Every line of a command counts, not the first one alone.
+    ("deny", "the wrapper on line two", f"cd /x\n{W} --spec y"),
+    ("deny", "a dispatch with no consent on line two", f"cd /x\n{R} --task f"),
+    (
+        "deny",
+        "after a here-document",
+        f"cat > n.md <<'E'\nit's text\nE\n{W} --spec y",
+    ),
+    ("deny", "after a comment with an apostrophe", f"# don't\n{W} --spec y"),
+    ("deny", "in a here-document fed to bash", f"bash <<E\n{W} --spec y\nE"),
+    ("deny", "after a continued line", f"env A=1 \\\n  {W} --spec y"),
+    ("deny", "after a shift in arithmetic", f"echo $((1<<n))\n{W} --spec y"),
+    ("deny", "by a substituted folder", f'"$(git rev-parse x)/{W}" --spec y'),
+    ("allow", "consent on a continued line", f"{R} --task f \\\n  --approved t"),
+    ("allow", "a document that shows both", f"cat > n.md <<E\n{R} --task f\n{W} x\nE"),
+    (
+        "allow",
+        "a commit message from a here-document",
+        f"git commit -m \"$(cat <<'E'\nfix: it's\n\n{W} x\nE\n)\" && git log -1",
+    ),
+    ("allow", "a read in a substituted folder", f'cat "$(git rev-parse x)/{W}"'),
+    ("allow", "a comment that shows it", f"ls\n# {W} --spec y\nls"),
+    ("ask", "a protected path on line two", "ls\ncat .env"),
+    ("allow", "a document that names one", "cat > n.md <<E\nkeep .env out\nE"),
 )
 
 
@@ -1584,7 +1670,17 @@ def _grade_gate_commands(target, eval_id):
         (base / tool).symlink_to(shutil.which(tool))
     exps = []
     for lane, env in (
-        ("python3", {**os.environ, "DELEGATE_DEPTH": "0"}),
+        (
+            "python3",
+            {
+                **os.environ,
+                "DELEGATE_DEPTH": "0",
+                # No secret guard, or the credential rule stands down.
+                "HOME": str(base),
+                "CLAUDE_PROJECT_DIR": str(base),
+                "SECRET_GUARD_HOME": str(base),
+            },
+        ),
         ("degraded", {"PATH": str(base), "HOME": str(base)}),
     ):
         for want, why, cmd in GATE_COMMANDS:
@@ -1700,6 +1796,18 @@ def _grade_ignored_gate(target, eval_id):
             gc.verify_findings(VERIFY, target, env=_env(eval_id)),
             "gitignore.gate_ignored",
             "fail",
+        )
+    )
+    # A rule on the parent folder cannot be undone from here, so setup says so and adds no more lines.
+    gi.write_text("!.agents/bin/\n.agents/\n")
+    warned = _install(target, eval_id)
+    once = gi.read_text()
+    _install(target, eval_id)
+    exps.append(
+        gc.expectation(
+            "a rule that setup cannot undo is reported, and a re-run adds no line",
+            "still ignores" in warned.stdout and gi.read_text() == once,
+            gi.read_text().replace("\n", " | "),
         )
     )
     return exps

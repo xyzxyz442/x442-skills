@@ -53,11 +53,18 @@
       "expected_output": "Against a stub backend: the worker gets the approved tool list, and a list wider than the roster is refused at approval. acceptEdits needs an approved write tool. The turn and time limits are the lower of the flag and the policy. A worktree request is refused for an adapter that cannot isolate a run."
     },
     {
+      "id": "agent-endpoint",
+      "kind": "behavioral",
+      "prompt": "Delegate to an agent that has its own baseUrl.",
+      "fixture": "fixtures/fresh",
+      "expected_output": "Against a stub backend that records its environment: a claude or copilot agent with a baseUrl runs with that endpoint, and an agent without one gets no endpoint from the dispatcher."
+    },
+    {
       "id": "gate-commands",
       "kind": "behavioral",
       "prompt": "Read, lint and commit the delegate wrapper without running it.",
       "fixture": "fixtures/fresh",
-      "expected_output": "The consent gate denies every command that runs the wrapper, quoted or through another command, and allows a command that only names the file. It does so with python3 and without it."
+      "expected_output": "The consent gate denies every command that runs the wrapper, quoted or through another command, and allows a command that only names the file. It checks every line of a command and skips the body of a here-document. It does so with python3 and without it."
     },
     {
       "id": "ignored-gate",
