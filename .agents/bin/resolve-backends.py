@@ -60,15 +60,35 @@ MANIFEST = os.path.join(".agents", "delegate.json")
 ADAPTERS = {
     # schema:  how a forced output shape is expressed (needed for the ask-back protocol)
     # tools:   how faithfully a per-tool allowlist can be applied
+    # worktree: whether the adapter can run the CLI in a git worktree of its own
     "claude": {
         "schema": "inline",
         "tools": "fine",
         "resume": True,
+        "worktree": True,
         "vendor": "anthropic",
     },
-    "codex": {"schema": "file", "tools": "coarse", "resume": True, "vendor": "openai"},
-    "copilot": {"schema": "none", "tools": "kind", "resume": True, "vendor": "github"},
-    "gemini": {"schema": "none", "tools": "policy", "resume": True, "vendor": "google"},
+    "codex": {
+        "schema": "file",
+        "tools": "coarse",
+        "resume": True,
+        "worktree": False,
+        "vendor": "openai",
+    },
+    "copilot": {
+        "schema": "none",
+        "tools": "kind",
+        "resume": True,
+        "worktree": False,
+        "vendor": "github",
+    },
+    "gemini": {
+        "schema": "none",
+        "tools": "policy",
+        "resume": True,
+        "worktree": False,
+        "vendor": "google",
+    },
 }
 BACKENDS = {"cli", "native"}
 # Fields that describe a CLI process. A native agent runs inside the primary assistant.
