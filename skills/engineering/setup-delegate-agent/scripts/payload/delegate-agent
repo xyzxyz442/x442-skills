@@ -114,6 +114,19 @@ fi
 
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1
 
+# The adapter names the endpoint in its own CLI's variables. The agent's party was decided from this
+# endpoint, so a run that lost it could send code somewhere else: an adapter that fails here stops
+# the dispatch. A line with no `=` names a variable to remove.
+ENDPOINT="$(printf '%s' "$SPEC" | bash "${ADAPTERS}/${ADAPTER}.sh" env)" \
+  || die "adapter '$ADAPTER' could not name the endpoint of agent '$AGENT'"
+while IFS= read -r _line; do
+  case "$_line" in
+    "") ;;
+    *=*) export "${_line?}" ;;
+    *) unset "$_line" ;;
+  esac
+done <<< "$ENDPOINT"
+
 # Read argv line by line rather than with mapfile: macOS ships bash 3.2, where mapfile does
 # not exist, and `env bash` resolves to it. Every script here must stay 3.2-compatible.
 ARGV=()

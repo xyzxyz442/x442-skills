@@ -55,7 +55,8 @@ A cli dispatch is two steps — record the consent you obtained, then run under 
 .agents/bin/delegate-run --task .agents/delegate/dispatch/SLUG.md --approved TASK_ID --kind KIND
 ```
 
-The dispatch runs with the approved tool list. Add `--worktree` when the task writes. Only the
+Name only tools that the agent has in the roster (`allowTools`); any other tool is refused. The
+dispatch runs with the approved tool list. Add `--worktree` when the task writes. Only the
 `claude` adapter can isolate a run, so the dispatcher refuses the flag for the others.
 
 Declare `--kind` on every dispatch. It is validated against what the agent is for, so a misrouted

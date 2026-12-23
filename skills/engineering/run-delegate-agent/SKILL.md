@@ -120,13 +120,14 @@ not `Bash`. The list cannot name a tool the roster does not give the agent; the 
 A dispatch with no `--allow` runs with the approved list. A different list bounces for
 re-approval, because widening scope after the fact is precisely what the gate exists to prevent.
 
-`--turns` and `--timeout` only lower the limits of the cascade. `--mode acceptEdits` needs an
+`--turns` and `--timeout` only lower the limits of the cascade. Only the `claude` adapter has a turn
+limit, so the timeout is what bounds the others. `--mode acceptEdits` needs an
 approved `Edit` or `Write`.
 
-Use `--worktree` for anything that writes. Only the `claude` adapter can isolate a run. The
-dispatcher refuses the flag for `codex`, `copilot` and `gemini`, so ask the user before one of them
-writes in the checkout. It is cheap isolation and trivially discarded, and it
-converts "a wrong edit" from something you have to find into something you can throw away.
+Use `--worktree` for anything that writes. It is cheap isolation and trivially discarded, and it
+converts "a wrong edit" from something you have to find into something you can throw away. Only the
+`claude` adapter can isolate a run. The dispatcher refuses the flag for `codex`, `copilot` and
+`gemini`, so ask the user before one of them writes in the checkout.
 
 The failover ladder walks cli agents only. If a cli agent is unreachable, the dispatcher never
 falls back to a native agent. Choose a native agent yourself, and ask again.

@@ -194,6 +194,8 @@ command can still print one by accident — and if it does, it is on disk perman
 - **The consent gate is cooperative, not a sandbox.** It raises skipping the assessment from an
   omission to a deliberate act. The real boundary is the tool allowlist and the worktree. It denies
   a command that runs the wrapper, not one that only names the file, such as `grep` or `git add`.
+  It reads every line of a command. It skips a comment, and the body of a here-document that no
+  shell reads.
 - **Without `python3` the gate degrades; it does not surrender.** It falls back to a raw-text scan
   of the payload — coarser, because nothing separates a command from a description without a JSON
   parser — and every decision it reaches says it is degraded. It used to `exit 0` on a missing

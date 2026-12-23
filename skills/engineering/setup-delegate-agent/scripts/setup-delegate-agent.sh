@@ -260,8 +260,11 @@ done
 # templates ignore every bin folder, and then a clone has the hook and no gate: the hook exits 127,
 # which the tool treats as a non-blocking error.
 if git -C "$REPO" check-ignore -q .agents/bin/consent-gate.sh; then
-  printf '%s\n' "!.agents/bin/" >> "$GI"
-  echo "  + .gitignore !.agents/bin/"
+  # The last rule wins, so the line works only at the end, and once is enough there.
+  [ "$(tail -n 1 "$GI")" = "!.agents/bin/" ] || {
+    printf '%s\n' "!.agents/bin/" >> "$GI"
+    echo "  + .gitignore !.agents/bin/"
+  }
   git -C "$REPO" check-ignore -q .agents/bin/consent-gate.sh \
     && echo "WARNING: git still ignores .agents/bin/consent-gate.sh, so a clone gets no gate. Fix the ignore rule, then commit the folder."
 fi

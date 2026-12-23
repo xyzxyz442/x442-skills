@@ -8,9 +8,9 @@ g() { printf '%s' "$SPEC" | jq -r "$1 // empty"; }
 case "$ACTION" in
   env)
     b="$(g '.base_url')"
-    # A configDir supplies its own endpoint via the CLI's settings.json; setting it here too would
-    # give the child two sources of truth for where its traffic goes.
-    [ -n "$b" ] && [ -z "$(g '.config_dir')" ] && printf 'ANTHROPIC_BASE_URL=%s\n' "$b"
+    # A configDir's settings.json may name an endpoint too. The resolver refuses an agent whose
+    # baseUrl differs from it, so there is one endpoint here whichever of the two supplied it.
+    [ -n "$b" ] && printf 'ANTHROPIC_BASE_URL=%s\n' "$b"
     exit 0
     ;;
   build)

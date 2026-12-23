@@ -6,14 +6,16 @@ normalises its output back into `{result, session_id}`.
 Contract — three subcommands, all reading a JSON spec on stdin:
 
 ```text
-env     spec -> KEY=VALUE lines the wrapper exports before exec
+env     spec -> KEY=VALUE lines the wrapper exports before exec; a bare KEY is removed
 build   spec -> one argv element per line on stdout
 parse   spec -> normalised {result, session_id} JSON, given .raw_file
 ```
 
 `env` exists because each CLI names its endpoint differently — `ANTHROPIC_BASE_URL`,
 `COPILOT_PROVIDER_BASE_URL`, a `--local-provider` flag. Hard-coding one vendor's variable in the
-wrapper is what made a local OpenAI server unreachable.
+wrapper is what made a local OpenAI server unreachable. The resolver decides an agent's party from
+its `baseUrl`, so an adapter with no endpoint variable has `endpoint` set to false there. The
+resolver then refuses a `baseUrl` for it. `codex` takes `localProvider` instead.
 
 **Argv elements must not contain newlines.** `build` emits one element per line, so a value
 with an embedded newline is split into several arguments. Anything multi-line (a JSON schema,

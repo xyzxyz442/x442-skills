@@ -195,10 +195,14 @@ The approval record names the agent, the class and the allowlist. The dispatch m
 
 - **`--kind` is checked** against what the agent is declared for. A kind it does not serve bounces
   as `misrouted`, and "why did this go there" has a written answer afterwards.
-- **The allowlist must be identical** to what was approved. Narrowing and widening cannot be told
-  apart textually, so any change bounces for re-approval.
+- **The approved allowlist is the one that runs.** Leave `--allow` out of the dispatch. A different
+  list bounces for re-approval.
+- **The allowlist cannot exceed the roster.** An agent has `Read,Grep,Glob` unless its `allowTools`
+  names more. An approval that asks for `Edit` is refused until the roster has it.
+- **`--turns` and `--timeout` only lower a limit** that the cascade set.
 - **`--worktree` for anything that writes.** It turns a wrong edit from something you have to find
-  into something you can throw away.
+  into something you can throw away. Only the `claude` adapter can do it, and the flag is refused
+  for the others.
 
 ### Write the brief like the reader has amnesia
 
