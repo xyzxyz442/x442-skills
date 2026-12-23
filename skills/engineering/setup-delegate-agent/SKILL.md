@@ -209,7 +209,8 @@ command can still print one by accident — and if it does, it is on disk perman
 - **The native gate checks text, not intent.** It reads the prompt and the first four files the
   prompt names, up to 1 MB each. The credential scan and the restricted stop read all of that
   text. The never-delegate floor reads only the prompt, the named paths and the named `.md` files.
-  A source file that reads `process.env` is not a brief. Write a brief passed by path as `.md`: a
+  A source file that reads `process.env` is not a brief. `AGENTS.md` is not a brief either: its
+  delegation block lists the never-delegate paths. Write a brief passed by path as `.md`: a
   `.txt` or `.yaml` brief gets the credential scan but not the never-delegate floor.
 - **What the native gate does not see.** A fifth named file, a path with a space, and a file named
   only inside another file are not read. A follow-up message to a running agent is not checked. An

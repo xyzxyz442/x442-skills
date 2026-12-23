@@ -779,6 +779,13 @@ def _native_gate_probes(target, eval_id, gate):
     (briefs / "clean.md").write_text("Rename the helpers in src/.\n")
     (briefs / "leak.md").write_text(f"Call the API with token {cred}.\n")
     (briefs / "never.md").write_text("Summarise what .env holds.\n")
+    # A copy of the installed AGENTS.md, as a worktree has one, and one that holds a credential.
+    for name, text in (
+        ("copy", (target / "AGENTS.md").read_text()),
+        ("leak", f"Call the API with token {cred}.\n"),
+    ):
+        (briefs / name).mkdir(exist_ok=True)
+        (briefs / name / "AGENTS.md").write_text(text)
     by_path = "Read .agents/delegate/worker.md first, then the brief at briefs/{}."
     # A source file is not a brief: reading process.env, or the word secrets, is ordinary code.
     (target / "src").mkdir(exist_ok=True)
@@ -811,6 +818,34 @@ def _native_gate_probes(target, eval_id, gate):
         (
             "a brief file that holds a credential is denied",
             by_path.format("leak.md"),
+            {},
+            "deny",
+            "secret",
+        ),
+        (
+            "a brief that points at the installed AGENTS.md is allowed",
+            "Follow AGENTS.md. " + by_path.format("clean.md"),
+            {},
+            "allow",
+            "",
+        ),
+        (
+            "a brief that points at AGENTS.md in another checkout is allowed",
+            "Follow briefs/copy/AGENTS.md. " + by_path.format("clean.md"),
+            {},
+            "allow",
+            "",
+        ),
+        (
+            "a brief file naming a never-delegate path beside AGENTS.md is denied",
+            "Follow AGENTS.md. " + by_path.format("never.md"),
+            {},
+            "deny",
+            "never-delegate",
+        ),
+        (
+            "an AGENTS.md that holds a credential is denied",
+            "Follow briefs/leak/AGENTS.md. " + by_path.format("clean.md"),
             {},
             "deny",
             "secret",

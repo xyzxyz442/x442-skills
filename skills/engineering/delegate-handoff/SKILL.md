@@ -60,6 +60,16 @@ Once a handoff clears that gate, check all four:
   handed to an executor gets answered by whoever is cheapest to guess, not by whoever should
   decide it.
 
+**If the doc has a `plan:` field, open the plan as well.** The handoff is one slice of that plan, and
+the executor works from both. The brief carries only the path of the plan. Check three things:
+
+- **The executor can read the plan.** It is committed on the branch that they start from. The
+  preflight in the brief tells them to stop when the file is missing.
+- **The plan and the handoff agree.** Compare the plan's tasks for this slice with Where, Verify and
+  Decisions. A conflict is an open decision, so settle it before you export.
+- **The plan may leave.** Export scans the brief, not the plan file. Read the plan for credentials,
+  restricted work and internal details yourself.
+
 If any of the four is missing, the fix is to go do that work yourself first, not to export anyway
 and hope the Executor contract section covers the gap. It does not — it constrains scope, it does
 not supply missing judgment.
@@ -219,6 +229,17 @@ Two artifacts, one order:
 narrative first, it tells you what to look for in the code, and you will find what it primed you
 to find. Reading the diff cold — as if no one had told you what it does — is what catches a fix
 that does not match its own description.
+
+**When the doc has a `plan:` field, compare the diff with the plan next, still before the Result.**
+The plan is the spec for this slice, and Verify is only its final check. Look for three things:
+
+- A task of this slice that the diff does not do, or does only in part.
+- A change that no task of this slice asks for.
+- An edit to the plan itself. Compare with the plan as it was at `source_commit`, because a changed
+  plan always matches its own diff.
+
+A difference is a question for the executor, not always a defect. Record each accepted one in
+`## Decisions` before you close.
 
 Then reproduce the evidence yourself. `result_claimed: done` in the frontmatter is a string an
 outsider wrote about code you have not run. Run the command they named. Open the `file:line` they
