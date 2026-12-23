@@ -507,3 +507,9 @@ harness/**/iterations/**/run-*/transcript.md
 
 # archify visual-check sidecars: per-run browser evidence, not a committed artifact.
 docs/usage/diagrams/*.visual-check.json
+.agents/delegate/*
+!.agents/delegate/worker.md
+!.agents/delegate/.version
+.delegate-agent/
+# The consent gate runs from here in every clone and worktree, but [Bb]in above ignores the folder.
+!.agents/bin/

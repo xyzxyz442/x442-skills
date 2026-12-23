@@ -21,6 +21,15 @@
             "command": "R=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo \"$PWD\")}\"; H=\"$R/.graph-hooks/hook.sh\"; [ -f \"$H\" ] || H=\"$HOME/.graph-hooks/hook.sh\"; [ -f \"$H\" ] && bash \"$H\" --tool claude --kind pretool-read || true"
           }
         ]
+      },
+      {
+        "matcher": "Bash|Read|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.agents/bin/consent-gate.sh\" --tool claude"
+          }
+        ]
       }
     ],
     "SessionStart": [

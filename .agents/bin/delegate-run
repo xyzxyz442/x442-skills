@@ -1,0 +1,647 @@
+#!/usr/bin/env bash
+# delegate-run — dispatch one bounded task to a configured agent.
+#
+#   delegate-run --approve TASK_ID --class CLASS [--agent A] [--allow LIST]   # record consent
+#   delegate-run --task FILE --approved TASK_ID [options]                     # dispatch
+#   delegate-run --prompt "..." --approved TASK_ID [options]
+#   delegate-run --resume SESSION --prompt "answer" --approved TASK_ID        # answer an ask-back
+#   delegate-run --check --agent A --task FILE [--never-from FILE]            # brief checks only
+#
+# --check runs the never-delegate, restricted and secret checks on a brief and dispatches nothing.
+# The consent gate calls it before a native dispatch, which goes through the Agent tool and never
+# reaches this script otherwise. --never-from runs the never-delegate floor on another file: the
+# gate passes the prompt, the named paths and the named briefs there, and not the source files.
+#
+# Prints ONE line of JSON. Everything verbose stays on disk, so the orchestrator's context never
+# sees the output you delegated in order not to read.
+#
+# Exit codes: 0 ok · 64 usage · 65 no result · 66 question · 69 missing dep · 70 agent error
+#             75 timeout · 77 misrouted · 78 config/consent
+
+set -euo pipefail
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+RESOLVER="${HERE}/resolve-backends.py"
+ADAPTERS="${HERE}/adapters"
+AGENT_BIN="${HERE}/delegate-agent"
+
+die() {
+  echo "delegate-run: $1" >&2
+  exit "${2:-64}"
+}
+emit() { jq -nc "$@"; }
+
+command -v jq > /dev/null 2>&1 || die "missing dependency 'jq' (brew install jq)" 69
+command -v python3 > /dev/null 2>&1 || die "missing dependency 'python3'" 69
+
+# GNU coreutils `timeout` is absent on a stock macOS. Rather than make it a hard dependency, fall
+# back to a watchdog: a dispatch without a wall-clock kill is the failure mode where a model that
+# loses the tool-call format spins until something else notices.
+run_limited() {
+  # run_limited SECS STDIN_FILE CMD...
+  #
+  # stdin is passed as a PATH, not inherited. Backgrounding with `&` detaches stdin to /dev/null,
+  # so a redirect on the caller silently produced an empty prompt — and only on this path, since
+  # the GNU `timeout` branch inherits stdin normally and would have masked it.
+  local secs="$1" input="$2"
+  shift 2
+  if command -v timeout > /dev/null 2>&1; then
+    timeout --signal=TERM --kill-after=30s "$secs" "$@" < "$input"
+    return $?
+  elif command -v gtimeout > /dev/null 2>&1; then
+    gtimeout --signal=TERM --kill-after=30s "$secs" "$@" < "$input"
+    return $?
+  fi
+  "$@" < "$input" &
+  local pid=$!
+  (
+    sleep "$secs"
+    kill -TERM "$pid" 2> /dev/null
+    sleep 30
+    kill -KILL "$pid" 2> /dev/null
+  ) &
+  local wd=$!
+  local rc=0
+  wait "$pid" 2> /dev/null || rc=$?
+  kill "$wd" 2> /dev/null || true
+  wait "$wd" 2> /dev/null || true
+  return "$rc"
+}
+
+# ------------------------------------------------------------------------------- secrets ---
+# Fail-closed by contract, and provably so. Two traps make a naive implementation useless:
+#
+#   1. trivy's secret scanner SKIPS .md files. Briefs are markdown, so scanning one in place
+#      always reports clean — a scan that tests nothing while looking like it passed. Every
+#      target is therefore copied to a .txt before scanning.
+#   2. A missing, broken, or misconfigured scanner is indistinguishable from a clean result.
+#      So each run first scans a canary that MUST be detected; if it is not, the scanner is not
+#      working and the dispatch is refused rather than waved through.
+#
+# Known coverage limit: trivy's default ruleset does not flag bare AWS access-key pairs. This is a
+# net, not a wall — it is the second line of defence behind never-delegate paths and env scrubbing.
+# The scan copies the text it checks into a temp directory, so a refused brief would otherwise
+# leave the credential it was refused for on disk. Only the two named files are ever written there,
+# so they are deleted by name and the empty directory removed after them — never `rm -rf`
+# (ADR 0028). An EXIT trap, not RETURN: every refusal path leaves through `exit 78`, and a RETURN
+# trap never runs on exit, nor when `set -e` stops the script mid-function.
+_SCAN_TMP=""
+_scan_clean() {
+  [ -n "$_SCAN_TMP" ] || return 0
+  rm -f "$_SCAN_TMP/canary.txt" "$_SCAN_TMP/scan.txt"
+  rmdir "$_SCAN_TMP" 2> /dev/null || true
+  _SCAN_TMP=""
+}
+trap _scan_clean EXIT
+
+scan_secrets() {
+  local target="$1" label="$2"
+  command -v trivy > /dev/null 2>&1 || {
+    emit --arg l "$label" '{status:"blocked", reason:("secret scanner unavailable, refusing to " + $l + " unscanned — install trivy")}'
+    exit 78
+  }
+  local tmp
+  tmp="$(mktemp -d)"
+  _SCAN_TMP="$tmp"
+
+  # Canary: built at runtime so no literal credential ever appears in this file.
+  local canary
+  # 18 random bytes render as exactly 36 hex chars, so nothing has to truncate the stream. A
+  # `| head -c 36` here would SIGPIPE its producer, and under `set -o pipefail` that silently
+  # kills the whole dispatch — the scan would never run and the failure would look like success.
+  canary="gh""p_$(od -An -N18 -tx1 /dev/urandom | tr -d ' \n')"
+  printf 'token: %s\n' "$canary" > "${tmp}/canary.txt"
+  if [ "$(_trivy_count "${tmp}/canary.txt")" -eq 0 ]; then
+    emit --arg l "$label" '{status:"blocked", reason:("secret scanner is present but detected nothing in a known-positive canary, refusing to " + $l + " — the scanner is misconfigured")}'
+    exit 78
+  fi
+
+  cp "$target" "${tmp}/scan.txt"
+  local n
+  n="$(_trivy_count "${tmp}/scan.txt")"
+  if [ "$n" -eq 0 ]; then
+    _scan_clean
+    return 0
+  fi
+  local kinds
+  kinds="$(trivy fs --scanners secret --quiet --format json "${tmp}/scan.txt" 2> /dev/null \
+    | jq -r '[.Results[]?.Secrets[]?.RuleID] | unique | join(", ")' 2> /dev/null)"
+  emit --arg l "$label" --arg k "$kinds" --argjson n "$n" \
+    '{status:"blocked", reason:("secret detected, refusing to " + $l), findings:$n, rules:$k}'
+  exit 78
+}
+
+_trivy_count() {
+  trivy fs --scanners secret --quiet --format json "$1" 2> /dev/null \
+    | jq '[.Results[]?.Secrets[]?] | length' 2> /dev/null || echo 0
+}
+
+# Patterns on stdin, the text as a file. Prints the first pattern that the text names. A pattern is
+# cut at its first `*` and matched anywhere in the text, in any case, so `staging.env`, `.envrc` and
+# `.env-prod` all count as `.env`. A pattern that starts with `*` has never matched here.
+#
+# Two things are not a path. Both were refused once, and `secrets/**` then refused every brief that
+# `handoff export` writes, because its header says to never commit secrets:
+#   code that reads the environment, such as process.env or os.environ
+#   a folder name such as `secrets` that stands as a plain word. A path character or a quote beside
+#   it makes it a path, and so does a file command such as `cd` before it. `tar czf x.tgz secrets`
+#   still passes: this is a cheap pre-filter, and a word list cannot tell every command from prose
+NEVER_HIT='
+import re, sys
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+text = re.sub(r"(?<![\w/.-])(?:process|import\.meta|Deno|Bun)\.env(?![\w-])", " ", text)
+text = re.sub(r"(?<=\w)\.environ(?:ment)?(?![\w-])", " ", text)
+for pat in sys.stdin.read().splitlines():
+    head = pat.split("*")[0]
+    name = head.rstrip("/")
+    if not name:
+        continue
+    want = re.escape(name)
+    if head.endswith("/") and re.fullmatch(r"\w+", name):
+        beside = r"\w/\\\"\x27\x60-"
+        want = (
+            rf"(?<=[.{beside}]){want}|{want}(?=[{beside}]|\.\w|:/)"
+            rf"|\b(?:cd|pushd|ls|tree|cat|cp|mv)\s+(?:-\S+\s+)*{want}\b"
+        )
+    if re.search(want, text, re.I):
+        print(pat)
+        break
+'
+
+# brief_checks FILE ID [NEVER_FILE] — the three checks every brief passes before it leaves, cli or
+# native. The never-delegate floor reads NEVER_FILE when given, else FILE. Each refusal prints one
+# JSON line and exits: 77 for a misroute, 78 from the secret scan. Returns 0 when the brief is
+# clear. Reads RESOLVED, so call it after the cascade resolves.
+brief_checks() {
+  local brief="$1" id="$2" never="${3:-$1}" pat
+  # The never-delegate floor: a cheap path pre-filter over the brief. Not a classifier — it catches
+  # "go read .env and tell me the key" and nothing subtler. The content scan below is the real check.
+  # A floor that could not run has checked nothing, so it refuses.
+  pat="$(printf '%s' "$RESOLVED" | jq -r '.never_delegate[]' | python3 -I -c "$NEVER_HIT" "$never" 2> /dev/null)" || {
+    emit --arg id "$id" \
+      '{status:"misrouted", id:$id, reason:"the never-delegate paths could not be checked, so this brief is not dispatched"}'
+    exit 77
+  }
+  if [ -n "$pat" ]; then
+    emit --arg id "$id" --arg p "$pat" \
+      '{status:"misrouted", id:$id, pattern:$p, reason:("brief references a never-delegate path: " + $p)}'
+    exit 77
+  fi
+
+  # A restricted handoff is never dispatched (ADR 0005 in x442-skills). `handoff export` already
+  # refuses to render a brief for one, so the ordinary route cannot reach here — this catches the
+  # route that skips it: a board doc handed to delegation directly, or a brief written by hand.
+  # Matched on the frontmatter key, which is the one thing both artifacts carry. Case, quotes, an
+  # indent and trailing text do not hide it. The value counts when it starts with the word
+  # restricted, after any tag, anchor, block scalar mark or quote. It may sit on the next lines: an
+  # empty value goes on to a deeper line or to `- ` items, and an open `[` goes on to its `]`.
+  # This is not a YAML parser. A key inside `{ }` or after `- `, an alias and an escaped letter pass.
+  # Another value passes too, though the board CLI refuses it: this text can hold any file the
+  # prompt names, where `sensitivity: high` or a `restricted:` key is an ordinary setting.
+  # LC_ALL=C, so that a byte outside UTF-8 cannot stop awk. An awk that fails refuses the brief.
+  local hit rc=0
+  hit="$(LC_ALL=C awk '
+    function value(l) { sub(/(^|[[:space:]])#.*$/, "", l); return l }
+    function indent(l) { match(l, /^[[:space:]]*/); return RLENGTH }
+    function marks(v) {
+      while (sub(/^([[:space:]]+|[!&][^[:space:]]*|[|>][-+0-9]*([[:space:]]|$)|["\047])/, "", v)) { }
+      return v
+    }
+    # A key named restricted, on a line below the sensitivity key, is not its value.
+    function judge(v, below) {
+      if (v !~ /^restricted([^a-z0-9_-]|$)/) return
+      if (below && v ~ /^restricted[^[:space:]]*[[:space:]]*:([[:space:]]|$)/) return
+      print "restricted"
+      exit
+    }
+    # An item may start on one line and end on another, so only its first text is judged.
+    function items(t,   i, n, part) {
+      i = index(t, "]")
+      if (i) { flow = 0; t = substr(t, 1, i - 1) }
+      n = split(t, part, ",")
+      for (i = 1; i <= n; i++) {
+        if (i > 1) fresh = 1
+        t = marks(part[i])
+        while (sub(/^\[/, "", t)) t = marks(t)
+        if (fresh && t != "") { judge(t, 1); fresh = 0 }
+      }
+    }
+    # Returns 0 when the value is still empty, so it goes on below.
+    function take(v, below) {
+      v = marks(v)
+      if (v == "") return 0
+      if (v ~ /^\[/) { flow = fresh = 1; items(substr(v, 2)) } else judge(v, below)
+      return 1
+    }
+    { line = value(tolower($0)) }
+    line ~ /^[[:space:]]*["\047]?sensitivity["\047]?[[:space:]]*:/ {
+      flow = 0
+      key = indent(line)
+      sub(/^[^:]*:/, "", line)
+      state = take(line, 0) ? "" : "empty"
+      next
+    }
+    flow { items(line); next }
+    state == "" || line ~ /^[[:space:]]*$/ { next }
+    indent(line) >= key && line ~ /^[[:space:]]*-([[:space:]]|$)/ {
+      state = "list"
+      while (sub(/^[[:space:]]*-([[:space:]]|$)/, "", line)) { }
+      take(line, 1)
+      next
+    }
+    indent(line) > key { if (state == "empty" && take(line, 1)) state = ""; next }
+    { state = "" }
+  ' "$brief" 2> /dev/null)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    emit --arg id "$id" \
+      '{status:"misrouted", id:$id,
+        reason:"this brief could not be checked for sensitivity: restricted, so it is not dispatched."}'
+    exit 77
+  fi
+  if [ -n "$hit" ]; then
+    emit --arg id "$id" \
+      '{status:"misrouted", id:$id,
+        reason:"this brief is marked sensitivity: restricted — restricted work is never handed to a delegated or external agent. Do it in a session with board access."}'
+    exit 77
+  fi
+
+  # Content scan before anything leaves. This is the enforceable half of the no-secret rule.
+  scan_secrets "$brief" "dispatch this brief"
+}
+
+ROOT="${DELEGATE_ROOT:-$(git rev-parse --show-toplevel 2> /dev/null || pwd)}"
+STATE="${ROOT}/.agents/delegate"
+DISPATCH="${STATE}/dispatch"
+RESULTS="${STATE}/results"
+APPROVALS="${STATE}/approvals"
+
+TASK_FILE="" PROMPT="" AGENT="" AGENT_EXPLICIT="" TURNS="" TIMEOUT="" ALLOW="" MODE="dontAsk"
+WORKTREE=0 RESUME="" DRY=0 APPROVE_ID="" APPROVED_ID="" CLASS="" KIND="" CHECK=0 NEVER_FROM=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check)
+      CHECK=1
+      shift
+      ;;
+    --never-from)
+      NEVER_FROM="$2"
+      shift 2
+      ;;
+    --task)
+      TASK_FILE="$2"
+      shift 2
+      ;;
+    --prompt)
+      PROMPT="$2"
+      shift 2
+      ;;
+    --agent)
+      AGENT="$2"
+      AGENT_EXPLICIT=1
+      shift 2
+      ;;
+    --turns)
+      TURNS="$2"
+      shift 2
+      ;;
+    --timeout)
+      TIMEOUT="$2"
+      shift 2
+      ;;
+    --allow)
+      ALLOW="$2"
+      shift 2
+      ;;
+    --mode)
+      MODE="$2"
+      shift 2
+      ;;
+    --resume)
+      RESUME="$2"
+      shift 2
+      ;;
+    --approve)
+      APPROVE_ID="$2"
+      shift 2
+      ;;
+    --approved)
+      APPROVED_ID="$2"
+      shift 2
+      ;;
+    --class)
+      CLASS="$2"
+      shift 2
+      ;;
+    --kind)
+      KIND="$2"
+      shift 2
+      ;;
+    --worktree)
+      WORKTREE=1
+      shift
+      ;;
+    --dry-run)
+      DRY=1
+      shift
+      ;;
+    *) die "unknown option $1" ;;
+  esac
+done
+
+# A check names its agent and its brief. A default agent or a failover would check a brief against
+# an agent the caller never named.
+if [ "$CHECK" -eq 1 ]; then
+  [ -n "$AGENT_EXPLICIT" ] || die "--check needs --agent"
+  [ -n "$TASK_FILE" ] && [ -r "$TASK_FILE" ] || die "--check needs a readable --task FILE"
+  [ -z "$NEVER_FROM" ] || [ -r "$NEVER_FROM" ] || die "--never-from needs a readable FILE"
+fi
+[ -z "$NEVER_FROM" ] || [ "$CHECK" -eq 1 ] || die "--never-from works only with --check"
+
+RESOLVED="$(python3 "$RESOLVER" --scope "$PWD" 2> /dev/null)" \
+  || die "delegation config did not resolve — run: python3 $RESOLVER --scope \"$PWD\"" 78
+[ -n "$AGENT" ] || AGENT="$(printf '%s' "$RESOLVED" | jq -r '.default // empty')"
+[ -n "$AGENT" ] || die "no --agent given and no default set in this scope" 78
+A="$(printf '%s' "$RESOLVED" | jq -c --arg n "$AGENT" '.agents[] | select(.name==$n)')"
+[ -n "$A" ] || die "agent '$AGENT' is not permitted in this scope" 78
+
+# A native agent is a Claude Code agent file. The orchestrator spawns it with the Agent tool, so no
+# adapter can run it. Refuse before consent is recorded or checked: a consent record for an agent
+# this script can never dispatch to would only look like a grant. A --check dispatches nothing, so
+# it serves a native agent: that is the gate's call before the Agent tool runs.
+if [ "$CHECK" -ne 1 ] && [ "$(printf '%s' "$A" | jq -r '.backend // "cli"')" = "native" ]; then
+  emit --arg a "$AGENT" \
+    '{status:"misrouted", agent:$a,
+      reason:"native agent — dispatch it with the Agent tool, not delegate-run"}'
+  exit 77
+fi
+
+# Reachability failover, and ONLY reachability. If the chosen agent's endpoint does not answer,
+# walk down the ladder to the next permitted agent. A poor result never triggers this: retrying
+# elsewhere would move work across a party boundary that a policy deliberately drew, which is
+# exactly the boundary a restricted repo is relying on. Transport failure is safe to fail over;
+# dissatisfaction is not.
+reachable() {
+  local u
+  u="$(printf '%s' "$1" | jq -r '.base_url // empty')"
+  [ -n "$u" ] || return 0 # nothing to probe: an ambient-auth agent has no endpoint of its own
+  command -v curl > /dev/null 2>&1 || return 0
+  curl -s -m 3 -o /dev/null "$u" 2> /dev/null && return 0
+  curl -s -m 3 -o /dev/null "${u%/}/models" 2> /dev/null && return 0
+  return 1
+}
+FAILED_OVER=""
+if [ -z "$AGENT_EXPLICIT" ] && ! reachable "$A"; then
+  for _cand in $(printf '%s' "$RESOLVED" | jq -r '.prefer[]?'); do
+    [ "$_cand" = "$AGENT" ] && continue
+    _A="$(printf '%s' "$RESOLVED" | jq -c --arg n "$_cand" '.agents[] | select(.name==$n)')"
+    [ -n "$_A" ] || continue
+    [ "$(printf '%s' "$_A" | jq -r '.backend // "cli"')" = "native" ] && continue # no endpoint to answer
+    if reachable "$_A"; then
+      FAILED_OVER="$AGENT"
+      AGENT="$_cand"
+      A="$_A"
+      break
+    fi
+  done
+  [ -n "$FAILED_OVER" ] || die "agent '$AGENT' is unreachable and no permitted agent below it answered" 70
+fi
+get() { printf '%s' "$A" | jq -r "$1 // empty"; }
+
+MODE_POLICY="$(printf '%s' "$RESOLVED" | jq -r '.mode // "manual"')"
+[ "$MODE_POLICY" = "off" ] && die "delegation is disabled in this scope (mode: off)" 78
+
+# ----------------------------------------------------------------------------- check mode ---
+# No consent, no state directory, no copy: the brief is read where it is and nothing is written.
+if [ "$CHECK" -eq 1 ]; then
+  brief_checks "$TASK_FILE" "check" "${NEVER_FROM:-$TASK_FILE}"
+  emit --arg a "$AGENT" '{status:"clear", agent:$a}'
+  exit 0
+fi
+ADAPTER="$(get '.adapter')"
+PARTY="$(get '.party')"
+MAX_ROUNDS="$(get '.max_question_rounds')"
+[ -n "$ALLOW" ] || ALLOW="$(get '.allow_tools')"
+[ -n "$TURNS" ] || TURNS="$(get '.max_turns')"
+[ -n "$TIMEOUT" ] || TIMEOUT="$(get '.timeout')"
+mkdir -p "$DISPATCH" "$RESULTS" "$APPROVALS"
+
+# ------------------------------------------------------------------ consent: record mode ---
+if [ -n "$APPROVE_ID" ]; then
+  case "$APPROVE_ID" in */* | ..*) die "--approve id must be a plain slug" ;; esac
+  [ -n "$CLASS" ] || die "--approve needs --class (what kind of work was approved)"
+  emit --arg id "$APPROVE_ID" --arg c "$CLASS" --arg a "$AGENT" --arg al "$ALLOW" \
+    --arg p "$PARTY" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    '{task:$id, class:$c, agent:$a, allow:$al, party:$p, approved_at:$at}' \
+    > "${APPROVALS}/${APPROVE_ID}.json"
+  emit --arg id "$APPROVE_ID" --arg a "$AGENT" --arg p "$PARTY" \
+    '{status:"approved", task:$id, agent:$a, party:$p}'
+  exit 0
+fi
+
+# ------------------------------------------------------------------------ routing checks ---
+# The kind is declared by the caller and validated against what this agent is FOR. Letting the
+# orchestrator decide the kind in the moment would make auto mode a judgement call with no record;
+# writing it into the dispatch means "why did this go here" has a written answer.
+AGENT_KINDS="$(get '.kinds[]?' 2> /dev/null || true)"
+if [ -n "$KIND" ]; then
+  case "$KIND" in
+    */* | ..*) die "--kind must be a plain slug" ;;
+  esac
+  if ! printf '%s' "$RESOLVED" | jq -e --arg n "$AGENT" --arg k "$KIND" \
+    '.agents[] | select(.name==$n) | (.kinds | index("*") or index($k))' > /dev/null 2>&1; then
+    emit --arg id "n/a" --arg a "$AGENT" --arg k "$KIND" \
+      --arg ks "$(printf '%s' "$AGENT_KINDS" | tr '\n' ',' | sed 's/,$//')" \
+      '{status:"misrouted", agent:$a, kind:$k, agent_kinds:$ks,
+        reason:("agent " + $a + " does not serve kind " + $k)}'
+    exit 77
+  fi
+fi
+
+# Auto mode removes the PROMPT for kinds you pre-approved; it never removes the gate for anything
+# else. And a pre-approved dispatch must still be one whose mistakes are recoverable: read-only, or
+# isolated in a worktree. Auto-approving an unreviewed write is the failure you cannot detect after
+# the fact, so it is refused rather than trusted.
+AUTO_OK=0
+if [ "$MODE_POLICY" = "auto" ] && [ -n "$KIND" ] && [ -z "$APPROVED_ID" ]; then
+  if printf '%s' "$RESOLVED" | jq -e --arg n "$AGENT" --arg k "$KIND" \
+    '.agents[] | select(.name==$n) | (.auto_approve | index($k))' > /dev/null 2>&1; then
+    WRITES=0
+    printf '%s' "$ALLOW" | grep -qiE '(^|,)[[:space:]]*(edit|write|multiedit)' && WRITES=1
+    [ "$MODE" = "acceptEdits" ] && WRITES=1
+    if [ "$WRITES" -eq 1 ] && [ "$WORKTREE" -ne 1 ]; then
+      die "kind '$KIND' is auto-approved, but this dispatch can write outside a worktree — add --worktree or approve it explicitly" 77
+    fi
+    AUTO_OK=1
+  fi
+fi
+
+# ------------------------------------------------------------------ consent: enforce mode ---
+if [ -z "$APPROVED_ID" ] && [ "$AUTO_OK" -ne 1 ]; then
+  die "refusing to dispatch without --approved TASK_ID; record consent first with --approve" 78
+fi
+if [ -n "$APPROVED_ID" ]; then
+  case "$APPROVED_ID" in */* | ..*) die "--approved id must be a plain slug" ;; esac
+  APPROVAL="${APPROVALS}/${APPROVED_ID}.json"
+  [ -f "$APPROVAL" ] || die "no approval on file for task '$APPROVED_ID' — the consent gate was skipped" 78
+  [ "$(jq -r '.agent // empty' "$APPROVAL")" = "$AGENT" ] \
+    || die "task '$APPROVED_ID' was approved for agent '$(jq -r .agent "$APPROVAL")', not '$AGENT'" 78
+  # Widening after approval is the escalation the gate exists to stop. Narrowing is fine, but the two
+  # are not reliably distinguishable textually, so any change bounces for re-approval.
+  [ "$ALLOW" = "$(jq -r '.allow // empty' "$APPROVAL")" ] \
+    || die "allowlist differs from what was approved for '$APPROVED_ID' — re-approve to change scope" 77
+fi
+
+if { [ -n "$TASK_FILE" ] && [ -n "$PROMPT" ]; } || { [ -z "$TASK_FILE" ] && [ -z "$PROMPT" ]; }; then
+  die "give exactly one of --task or --prompt"
+fi
+case "$MODE" in
+  dontAsk | acceptEdits | plan | default) ;;
+  bypassPermissions) die "bypassPermissions is never permitted for a delegated dispatch" 77 ;;
+  *) die "bad --mode $MODE" ;;
+esac
+
+ID="$(date -u +%Y%m%dT%H%M%SZ)-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+BRIEF="${DISPATCH}/${ID}.task.md"
+RAW="${RESULTS}/${ID}.raw"
+LAST="${RESULTS}/${ID}.last.txt"
+LOG="${RESULTS}/${ID}.log"
+SCHEMA="${RESULTS}/${ID}.schema.json"
+SPEC="${RESULTS}/${ID}.spec.json"
+
+if [ -n "$TASK_FILE" ]; then
+  [ -r "$TASK_FILE" ] || die "cannot read $TASK_FILE"
+  cp "$TASK_FILE" "$BRIEF"
+else
+  printf '%s\n' "$PROMPT" > "$BRIEF"
+fi
+
+# Footprint veto. The kind chooses the tier; the footprint can only ever REFUSE it. A task whose
+# inputs will not fit the agent's window does not get truncated silently — truncation produces a
+# confident wrong answer, which is far more expensive than a refusal. Measured from the files the
+# brief actually names and that actually exist, so the number is checkable.
+CTX="$(get '.context')"
+if [ -n "$CTX" ] && [ "$CTX" != "null" ]; then
+  BYTES=0
+  for _p in $(grep -oE '[A-Za-z0-9_./-]+\.[A-Za-z0-9]+' "$BRIEF" 2> /dev/null | sort -u); do
+    [ -f "$_p" ] || continue
+    _sz=$(wc -c < "$_p" 2> /dev/null | tr -d ' ')
+    BYTES=$((BYTES + _sz))
+  done
+  EST=$((BYTES / 4))
+  BUDGET=$((CTX * 70 / 100))
+  if [ "$EST" -gt "$BUDGET" ]; then
+    emit --arg id "$ID" --arg a "$AGENT" --argjson e "$EST" --argjson b "$BUDGET" --argjson c "$CTX" \
+      '{status:"misrouted", id:$id, agent:$a, est_tokens:$e, budget_tokens:$b, context:$c,
+        reason:"the files this brief names do not fit the agent context window — split the task or pick a larger tier"}'
+    exit 77
+  fi
+fi
+
+brief_checks "$BRIEF" "$ID"
+
+# Written on ONE line on purpose. The adapter contract is one argv element per line, so a value
+# containing a newline is split into several arguments — a multi-line schema reached the CLI as
+# fragments and was rejected as invalid JSON.
+printf '%s\n' '{"type":"object","required":["status"],"additionalProperties":false,"properties":{"status":{"type":"string","enum":["done","needs_input","blocked"]},"result":{"type":"string"},"question":{"type":"string"},"context":{"type":"string"}}}' > "$SCHEMA"
+
+jq -nc --arg at "$ALLOW" --arg m "$MODE" --argjson mt "$TURNS" --argjson to "$TIMEOUT" \
+  --arg sf "$SCHEMA" --arg pf "$BRIEF" --arg lm "$LAST" --arg rf "$RAW" --arg r "$RESUME" \
+  --argjson wt "$([ "$WORKTREE" -eq 1 ] && echo true || echo false)" \
+  '{allow_tools:$at, mode:$m, max_turns:$mt, timeout:$to, schema_file:$sf, prompt_file:$pf,
+    last_message_file:$lm, raw_file:$rf, resume:$r, worktree:$wt}' > "$SPEC"
+
+if [ "$DRY" -eq 1 ]; then
+  printf '%s' "$(jq -c -s '.[0] * .[1]' "$SPEC" <(printf '%s' "$A"))" \
+    | bash "${ADAPTERS}/${ADAPTER}.sh" build | tr '\n' ' '
+  echo
+  exit 0
+fi
+
+ROUNDS=0
+if [ -n "$RESUME" ]; then
+  RF="${STATE}/rounds-${RESUME}"
+  [ -f "$RF" ] && ROUNDS="$(cat "$RF")"
+  ROUNDS=$((ROUNDS + 1))
+  if [ "$ROUNDS" -gt "$MAX_ROUNDS" ]; then
+    emit --arg id "$ID" --argjson r "$ROUNDS" --argjson m "$MAX_ROUNDS" \
+      '{status:"misrouted", id:$id, rounds:$r, max_rounds:$m,
+        reason:"question-round cap reached — the brief was underspecified; rewrite it or keep the task"}'
+    exit 77
+  fi
+fi
+
+START=$(date +%s)
+set +e
+run_limited "$TIMEOUT" "$BRIEF" "$AGENT_BIN" --agent "$AGENT" --spec "$SPEC" > "$RAW" 2> "$LOG"
+RC=$?
+set -e
+DURATION=$(($(date +%s) - START))
+
+if [ "$RC" -eq 124 ] || [ "$RC" -eq 137 ] || [ "$RC" -eq 143 ]; then
+  emit --arg id "$ID" --arg l "$LOG" --argjson d "$DURATION" '{status:"timeout", id:$id, duration_s:$d, log:$l}'
+  exit 75
+fi
+if [ "$RC" -ne 0 ] || [ ! -s "$RAW" ]; then
+  emit --arg id "$ID" --arg l "$LOG" --argjson rc "$RC" --argjson d "$DURATION" \
+    '{status:"error", id:$id, exit_code:$rc, duration_s:$d, log:$l}'
+  exit 70
+fi
+
+# Scan what came BACK before any of it reaches the orchestrator's context. A sub-agent that read a
+# credential and echoed it must not be the reason a secret lands in this session's transcript,
+# which persists to disk and cannot be redacted after the fact.
+scan_secrets "$RAW" "return this result"
+
+NORM="$(printf '%s' "$(jq -c -s '.[0] * .[1]' "$SPEC" <(printf '%s' "$A"))" \
+  | bash "${ADAPTERS}/${ADAPTER}.sh" parse 2> /dev/null || true)"
+[ -n "$NORM" ] || {
+  emit --arg id "$ID" --arg raw "$RAW" '{status:"malformed", id:$id, raw:$raw}'
+  exit 65
+}
+SESSION="$(printf '%s' "$NORM" | jq -r '.session_id // empty')"
+INNER="$(printf '%s' "$NORM" | jq -r '.result // empty')"
+[ -n "$SESSION" ] && printf '%s' "$ROUNDS" > "${STATE}/rounds-${SESSION}"
+
+# A tool call rendered as prose means nothing executed, and the run "succeeds" having done nothing —
+# the most expensive shape of failure, because it looks like an answer. There are two causes and
+# they are easy to confuse: the model genuinely lacks native function calling, or the adapter
+# exposed it no tools at all. Observed here as the latter, so the message names both.
+if printf '%s' "$INNER" | grep -qE '<tool_call>|<function='; then
+  emit --arg id "$ID" --arg a "$AGENT" --arg ad "$ADAPTER" --argjson d "$DURATION" --arg l "$LOG" \
+    '{status:"blocked", id:$id, agent:$a, adapter:$ad, duration_s:$d, log:$l,
+      reason:"the model emitted a tool call as text, so no tool ran. Either the model lacks native function calling, or no tools were exposed to it — check the adapter\u0027s tool scoping before blaming the model."}'
+  exit 70
+fi
+
+STATUS="$(printf '%s' "$INNER" | jq -r '.status // empty' 2> /dev/null || true)"
+case "$STATUS" in
+  needs_input)
+    Q="$(printf '%s' "$INNER" | jq -r '.question // empty')"
+    # A question that is really a permissions request is not a question. Forwarding it would let the
+    # sub-agent negotiate its own scope through the orchestrator, making the allowlist advisory.
+    if printf '%s' "$Q" | grep -qiE 'bypasspermissions|--allow|allowedtools|grant me|wider (access|scope|permission)|unscoped bash'; then
+      emit --arg id "$ID" --arg q "$Q" '{status:"misrouted", id:$id, question:$q,
+        reason:"sub-agent asked to widen its own scope — scope changes are a re-brief, not a question"}'
+      exit 77
+    fi
+    emit --arg id "$ID" --arg s "$SESSION" --arg q "$Q" \
+      --arg c "$(printf '%s' "$INNER" | jq -r '.context // empty')" \
+      --argjson d "$DURATION" --argjson r "$ROUNDS" --argjson m "$MAX_ROUNDS" \
+      '{status:"question", id:$id, session_id:$s, question:$q, context:$c, duration_s:$d, round:$r, max_rounds:$m}'
+    exit 66
+    ;;
+  blocked)
+    emit --arg id "$ID" --arg s "$SESSION" --arg l "$LOG" --argjson d "$DURATION" \
+      --arg r "$(printf '%s' "$INNER" | jq -r '.result // "no reason given"')" \
+      '{status:"blocked", id:$id, session_id:$s, reason:$r, duration_s:$d, log:$l}'
+    exit 70
+    ;;
+  done) OUT="$(printf '%s' "$INNER" | jq -r '.result // empty')" ;;
+  *) OUT="$INNER" ;;
+esac
+
+emit --arg id "$ID" --arg a "$AGENT" --arg ad "$ADAPTER" --arg p "$PARTY" --arg s "$SESSION" \
+  --arg o "$OUT" --arg raw "$RAW" --arg l "$LOG" --argjson d "$DURATION" \
+  --arg fo "$FAILED_OVER" \
+  '{status:"ok", id:$id, agent:$a, adapter:$ad, party:$p, duration_s:$d,
+    session_id:$s, result:$o, raw:$raw, log:$l}
+   + (if $fo == "" then {} else {failed_over_from:$fo} end)'

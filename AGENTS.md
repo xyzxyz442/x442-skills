@@ -232,3 +232,52 @@ lists the lanes and the live search tier. Route by **intent**:
   turn and each commit, so do not rebuild it by hand.
 
 <!-- graph-hooks:end -->
+
+<!-- delegate:begin (managed by setup-delegate-agent — do not edit between markers) -->
+
+## Delegation to a cheaper agent
+
+Mechanical work can be handed to a cheaper agent, so this session's context and quota go on
+judgment instead of bulk. An agent is either native, which the primary assistant runs from an agent
+file, or cli, which runs as a separate CLI process.
+
+Primary assistant here is **`claude`**. Delegation mode is **`manual`**.
+
+Agents in this scope, **tried in this order** —
+
+| #   | Agent         | Backend                | Adapter | Model | Context | Party          | Good for |
+| --- | ------------- | ---------------------- | ------- | ----- | ------- | -------------- | -------- |
+| 1   | `sonnet-high` | native (`sonnet-high`) | —       | —     | —       | **same-party** | `*`      |
+
+A native agent is dispatched with the `Agent` tool and the agent file named in its roster row.
+
+Every brief names `.agents/delegate/worker.md` as the first file to read.
+
+Every agent here is either on this machine or already sees this code as your primary assistant, so delegating adds no new observer.
+
+Manual mode — every dispatch prompts before it runs.
+
+**Assess, ask, then dispatch — never dispatch first.**
+
+```text
+may_escalate = complexity(task) > CEILING
+delegate     = not may_escalate
+```
+
+Route by what the work _is_, not by how big it feels:
+
+| Signal                                                                  | Route              |
+| ----------------------------------------------------------------------- | ------------------ |
+| Mechanical bulk — codemods, renames, formatting, docstrings, log triage | delegate           |
+| Long batch where wall-clock does not matter                             | delegate           |
+| Needs this conversation's accumulated context                           | **keep it here**   |
+| Novel architecture, ambiguous requirements, security review             | **keep it here**   |
+| Touches `.env`, `.env.*`, `secrets/**`, `*.pem`, …                      | **never delegate** |
+
+Say **"don't delegate"** (or "do it yourself", "keep this here") to suppress delegation entirely
+for a request. That overrides everything below, including auto mode.
+
+Full discipline — the assessment rubric, how to write a brief, and the failure-mode table — lives
+in the `run-delegate-agent` skill. Load it before your first dispatch.
+
+<!-- delegate:end -->
