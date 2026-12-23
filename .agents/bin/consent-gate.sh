@@ -360,7 +360,8 @@ if [ "$TOOL" = "claude" ] && { [ "$TOOL_NAME" = "Agent" ] || [ "$TOOL_NAME" = "T
   # are read, each up to 1 MB. A path with a space in it is not seen.
   #   brief.txt  the prompt and every named file: the credential scan and the restricted stop.
   #   never.txt  the prompt, the named paths, and the named .md files: the never-delegate floor.
-  #              A brief is markdown. A source file that reads process.env is not a brief.
+  #              A brief is markdown. A source file that reads process.env is not a brief, and
+  #              neither is AGENTS.md, whose delegation block lists the never-delegate paths.
   # The agent name prints before the files are built and "built" after, so a failure part way
   # through is a match without "built", which denies instead of passing.
   MATCH="$(printf '%s' "$PAYLOAD" | python3 -I -c '
@@ -396,7 +397,7 @@ for tok in re.findall(r"[A-Za-z0-9_./~-]+", prompt):
     except OSError:
         continue  # this user cannot read it, so neither can the subagent
     brief.append(text)
-    if real.endswith(".md"):
+    if real.endswith(".md") and os.path.basename(real) != "AGENTS.md":
         never.append(text)
 for name, parts in (("brief.txt", brief), ("never.txt", never)):
     with open(os.path.join(sys.argv[2], name), "w", encoding="utf-8", errors="replace") as fh:
