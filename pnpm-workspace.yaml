@@ -8,4 +8,8 @@ overrides:
   fast-uri@>=3.0.0 <3.1.9: ^3.1.9
   fast-uri@>=4.0.0 <4.1.5: ^4.1.5
   ip-address@<=10.7.3: ^10.7.4
+  # prettier-plugin-sh 0.20.2 pins sh-syntax ^0.7.0. Its wasm garbage collector crashes
+  # ("memory access out of bounds") on large scripts, such as the handoff script.
+  # Remove this entry when the plugin declares sh-syntax 0.8 or later.
+  'prettier-plugin-sh>sh-syntax': ^0.8.7
   undici@>=7.0.0 <7.30.1: ^7.30.1

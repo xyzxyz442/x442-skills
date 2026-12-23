@@ -37,6 +37,21 @@ echo "husky: verify-payload-version --staged"
 scripts/verify-payload-version.sh --staged \
   || fail "a payload changed without its payload.version bump (see above)."
 
+# lint-staged formats staged files after this script. A payload file that it changes no longer
+# matches the fixture copies that the check below approved, so refuse it here while both can be
+# fixed. The CLI and the selftests have no fixture copy, so lint-staged may format those.
+echo "husky: prettier --check on the mirrored payload"
+mirrored=()
+while IFS= read -r file; do mirrored+=("$file"); done < <(
+  git diff --cached --name-only --diff-filter=ACMR -- \
+    skills/engineering/setup-handoff/scripts/payload skills/engineering/setup-handoff/assets \
+    ':!skills/engineering/setup-handoff/scripts/payload/handoff' ':!*.selftest.sh'
+)
+if [ "${#mirrored[@]}" -gt 0 ]; then
+  pnpm exec prettier --check --ignore-unknown "${mirrored[@]}" \
+    || fail "format the payload files above with: pnpm exec prettier --write FILE, then run: bash scripts/sync-fixture-boards.sh, and stage both."
+fi
+
 # Harness fixture boards mirror setup-handoff's payload. Three payload bumps in a row shipped
 # without the mirrors, and the graders were the first thing to notice. Whole tree, not staged
 # files: a bump to payload.version is what makes every fixture stale, and the fixtures are not
