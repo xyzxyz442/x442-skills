@@ -26,6 +26,7 @@ import re
 import shlex
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -91,14 +92,21 @@ def err_path(log: Path) -> Path:
 def write_settings(dest: Path, cfg: Config) -> Path:
     """Write the settings file of one session at dest, mode 600, and reset its sub-agent count.
 
-    The count file sits next to dest, so each session needs its own folder.
+    The count file sits next to dest, so each session needs its own folder. The hook command holds
+    absolute paths only, because it runs in the worktree of the session, with a PATH that may lack
+    python3. An exit code of 127 does not block a call, so a bare `python3` would let each call pass.
     """
+    if not sys.executable:
+        raise RuntimeError(
+            "cannot write the hook command: the Python interpreter path is unknown"
+        )
+    dest = dest.absolute()
     dest.parent.mkdir(parents=True, exist_ok=True)
     count = dest.parent / COUNT_FILE
     command = " ".join(
         shlex.quote(word)
         for word in (
-            "python3",
+            sys.executable,
             "-I",
             str(CAP_HOOK),
             str(count),
@@ -315,8 +323,8 @@ def _program(tool_input) -> str:
         return ""
     try:
         words = shlex.split(command)
-    except ValueError:
-        words = command.split()
+    except ValueError:  # an open quote: any word could be a part of a value
+        return ""
     for word in words:
         if not _ASSIGNMENT.match(word):
             return " " + _UNSAFE.sub("?", os.path.basename(word))[:SHOWN]

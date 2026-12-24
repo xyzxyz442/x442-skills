@@ -194,6 +194,7 @@ class Outcome(Case):
                 "tool_input": {"command": 'KEY="k1 k2" /usr/bin/curl -H "k: v9"'},
             },
             {"tool_name": "Bash", "tool_input": {"command": "echo 'unbalanced"}},
+            {"tool_name": "Bash", "tool_input": {"command": 'KEY="aa bb'}},
             {"tool_name": "Bash", "tool_input": {"command": 42}},
             {"tool_name": "Bash", "tool_input": {"command": "  "}},
             {"tool_name": "Bash", "tool_input": {"command": "x\n| y"}},
@@ -203,10 +204,10 @@ class Outcome(Case):
         got = self.go()
         self.assertEqual(
             got.denials,
-            ("Bash git", "Bash curl", "Bash echo", "Bash", "Bash", "Bash x", "Edit"),
+            ("Bash git", "Bash curl", "Bash", "Bash", "Bash", "Bash", "Bash x", "Edit"),
         )
         joined = " ".join(got.denials)
-        for secret in ("abc123", "k1", "KEY", "v9", "secret", "unbalanced"):
+        for secret in ("abc123", "k1", "KEY", "v9", "secret", "unbalanced", "bb"):
             self.assertNotIn(secret, joined)
 
     def test_odd_denials_are_skipped_or_made_safe(self):
@@ -558,7 +559,10 @@ class Settings(unittest.TestCase):
         self.cfg = afkconfig.load(Path(tmp.name), Path(tmp.name))
 
     def written(self) -> dict:
-        return json.loads(self.dest.read_text())
+        return self.written_at(self.dest)
+
+    def written_at(self, path: Path) -> dict:
+        return json.loads(path.read_text())
 
     def test_settings_deny_push(self):
         self.assertEqual(session.write_settings(self.dest, self.cfg), self.dest)
@@ -597,7 +601,7 @@ class Settings(unittest.TestCase):
         (hook,) = entry["hooks"]
         self.assertEqual(hook["type"], "command")
         words = shlex.split(hook["command"])
-        self.assertEqual(words[:2], ["python3", "-I"])
+        self.assertEqual(words[:2], [sys.executable, "-I"])
         self.assertEqual(Path(words[2]), CAP)
         self.assertEqual(Path(words[3]), self.dest.parent / "agent-count")
         self.assertEqual(words[4], str(self.cfg.agents_per_session))
@@ -615,6 +619,45 @@ class Settings(unittest.TestCase):
         self.assertEqual([o.returncode for o in outs], [0, 0])
         self.assertEqual(outs[0].stdout, "")
         self.assertIn("deny", outs[1].stdout)
+
+    def test_the_hook_command_needs_no_python_on_the_path(self):
+        # Exit code 127 would not block, so a bare python3 off the PATH would let every call pass.
+        cfg = dataclasses.replace(self.cfg, agents_per_session=1)
+        session.write_settings(self.dest, cfg)
+        command = self.written()["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        outs = [
+            subprocess.run(
+                ["/bin/sh", "-c", command],
+                input="{}",
+                capture_output=True,
+                text=True,
+                env={"PATH": ""},
+                check=False,
+            )
+            for _ in range(2)
+        ]
+        self.assertEqual([o.returncode for o in outs], [0, 0])
+        self.assertEqual(outs[0].stdout, "")
+        self.assertIn("deny", outs[1].stdout)
+
+    def test_no_interpreter_path_is_an_error(self):
+        with mock.patch.object(sys, "executable", ""):
+            with self.assertRaisesRegex(RuntimeError, "interpreter"):
+                session.write_settings(self.dest, self.cfg)
+        self.assertFalse(self.dest.exists())
+
+    def test_a_relative_dest_gives_an_absolute_count_path(self):
+        old = os.getcwd()
+        os.chdir(self.dest.parent.parent)
+        self.addCleanup(os.chdir, old)
+        rel = Path("rel") / "settings.json"
+        got = session.write_settings(rel, self.cfg)
+        self.assertTrue(got.is_absolute())
+        self.assertEqual(got, Path(os.getcwd()) / rel)
+        words = shlex.split(
+            self.written_at(got)["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        )
+        self.assertEqual(Path(words[3]), Path(os.getcwd()) / "rel" / "agent-count")
 
     def test_a_new_session_starts_its_count_at_zero(self):
         session.write_settings(self.dest, self.cfg)
