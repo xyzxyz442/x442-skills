@@ -76,6 +76,39 @@ class KeyTests(Base):
         )
         self.assertEqual(self.settings.read_bytes(), before)
 
+    def test_write_key_list_round_trip(self):
+        before = self.seed()
+        self.assertTrue(
+            owned.write_key(self.settings, "disabledSkills", ["a", "b"], False)
+        )
+        self.assertEqual(owned.read_list(self.settings, "disabledSkills"), ["a", "b"])
+        after = json.loads(self.settings.read_text())
+        self.assertEqual(list(after), [*before, "disabledSkills"])
+
+    def test_write_key_empty_list_removes_key(self):
+        self.seed()
+        owned.write_key(self.settings, "disabledSkills", ["a"], False)
+        self.assertTrue(owned.write_key(self.settings, "disabledSkills", [], False))
+        self.assertNotIn("disabledSkills", json.loads(self.settings.read_text()))
+
+    def test_write_key_empty_list_on_missing_key_is_no_change(self):
+        self.seed()
+        before = self.settings.read_bytes()
+        self.assertFalse(owned.write_key(self.settings, "disabledSkills", [], False))
+        self.assertEqual(self.settings.read_bytes(), before)
+
+    def test_read_list_wrong_shape_is_empty(self):
+        for bad in ("a", {"a": True}, ["a", 1]):
+            with self.subTest(bad=bad):
+                self.settings.parent.mkdir(parents=True, exist_ok=True)
+                self.settings.write_text(json.dumps({"disabledSkills": bad}))
+                self.assertEqual(owned.read_list(self.settings, "disabledSkills"), [])
+
+    def test_read_list_sorts(self):
+        self.settings.parent.mkdir(parents=True, exist_ok=True)
+        self.settings.write_text(json.dumps({"disabledSkills": ["b", "a"]}))
+        self.assertEqual(owned.read_list(self.settings, "disabledSkills"), ["a", "b"])
+
     def test_write_key_empty_on_missing_file_creates_nothing(self):
         self.assertFalse(owned.write_key(self.settings, "skillOverrides", {}, False))
         self.assertFalse(self.settings.exists())

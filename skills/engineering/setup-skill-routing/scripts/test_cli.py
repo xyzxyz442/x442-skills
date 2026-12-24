@@ -732,5 +732,186 @@ class PackCheckTests(PackBase):
         self.assertIn("[warn] pack.undefined", self.run_cli("check").stdout)
 
 
+class CopilotBase(PackBase):
+    IGNORE = ".github/copilot/settings.local.json"
+    TOOLS = ["claude", "copilot"]
+
+    def setUp(self):
+        super().setUp()
+        for name in ("x442-a", "x442-repair-b", "acme-c"):
+            path = self.home / ".agents" / "skills" / name / "SKILL.md"
+            path.parent.mkdir(parents=True)
+            path.write_text(f"---\nname: {name}\ndescription: Use for {name}\n---\n")
+        self.user_copilot = self.home / ".copilot" / "settings.json"
+        self.local_copilot = self.repo / self.IGNORE
+        self.git_repo(ignore_pack=True)
+        self.gitignore = self.repo / ".gitignore"
+        self.claude_only = self.gitignore.read_text()
+        self.gitignore.write_text(self.claude_only + f"{self.IGNORE}\n")
+
+    def snapshot(self) -> dict:
+        files = (self.user_copilot, self.local_copilot, self.record)
+        return {
+            **super().snapshot(),
+            **{p: p.read_bytes() for p in files if p.is_file()},
+        }
+
+    def write_layer(self, **changes) -> None:
+        write_json(self.layer, {**USER_LAYER, "tools": self.TOOLS, **changes})
+
+    def copilot_synced(self, **changes) -> None:
+        self.write_layer(**changes)
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def names(self, path: Path) -> list:
+        data = json.loads(path.read_text()) if path.is_file() else {}
+        return data.get("disabledSkills", [])
+
+
+class CopilotSyncTests(CopilotBase):
+    def test_without_tools_no_copilot_file(self):
+        self.synced()
+        self.assertFalse((self.home / ".copilot").exists())
+        self.assertFalse((self.repo / ".github").exists())
+
+    def test_sync_writes_user_and_local_lists(self):
+        # x442-a is off at home and on in the place; acme-c is off only in the place.
+        self.copilot_synced()
+        self.assertEqual(self.names(self.user_copilot), [])
+        self.assertEqual(self.names(self.local_copilot), ["acme-c"])
+
+    def test_name_hidden_everywhere_goes_to_the_user_file(self):
+        self.copilot_synced(places=[{"paths": ["~/work/repo"]}])
+        self.assertEqual(self.names(self.user_copilot), ["x442-a"])
+        self.assertFalse(self.local_copilot.exists())
+
+    def test_sync_keeps_other_copilot_keys(self):
+        write_json(self.user_copilot, {"theme": "dark", "model": "m"})
+        self.copilot_synced(places=[])
+        data = json.loads(self.user_copilot.read_text())
+        self.assertEqual(
+            list(data.items()),
+            [("theme", "dark"), ("model", "m"), ("disabledSkills", ["x442-a"])],
+        )
+
+    def test_sync_twice_no_change_with_copilot(self):
+        self.copilot_synced()
+        before = self.snapshot()
+        proc = self.run_cli("sync")
+        self.assertIn("no change", proc.stdout)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_existing_name_that_the_map_hides_is_not_drift(self):
+        write_json(self.local_copilot, {"disabledSkills": ["acme-c"]})
+        self.copilot_synced()
+        self.assertEqual(self.names(self.local_copilot), ["acme-c"])
+
+    def test_existing_name_that_the_map_shows_is_drift(self):
+        write_json(self.local_copilot, {"disabledSkills": ["acme-c", "acme-mine"]})
+        self.write_layer()
+        before = self.snapshot()
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn(f"drift: {self.local_copilot} disabledSkills", proc.stdout)
+        self.assertIn("'skills' in ~/.agents/skills.json", proc.stdout)
+        self.assertIn("--discard", proc.stdout)
+        self.assertNotIn("Import the entries", proc.stdout)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_removed_name_is_drift_after_a_render(self):
+        self.copilot_synced()
+        write_json(self.local_copilot, {"disabledSkills": []})
+        self.assertEqual(self.run_cli("sync").returncode, 2)
+
+    def test_discard_replaces_a_hand_edit(self):
+        write_json(self.local_copilot, {"disabledSkills": ["acme-mine"]})
+        self.write_layer()
+        proc = self.run_cli("sync", "--discard")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(self.names(self.local_copilot), ["acme-c"])
+
+    def test_commented_settings_stop_sync(self):
+        self.user_copilot.parent.mkdir()
+        self.user_copilot.write_text('// mine\n{"theme": "dark"}\n')
+        self.write_layer()
+        before = self.snapshot()
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(str(self.user_copilot), proc.stdout)
+        self.assertEqual(self.snapshot(), before)
+
+    def refused(self) -> None:
+        self.write_layer()
+        before = self.snapshot()
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(f"refused: {self.local_copilot}", proc.stdout)
+        self.assertIn(f"**/{self.IGNORE}", proc.stdout)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_guard_refuses_unignored_copilot_file(self):
+        self.gitignore.write_text(self.claude_only)
+        self.refused()
+        self.assertFalse(self.local_copilot.exists())
+
+    def test_guard_refuses_tracked_copilot_file(self):
+        write_json(self.local_copilot, {"theme": "dark"})
+        subprocess.run(
+            ["git", "-C", str(self.repo), "add", "-f", self.IGNORE],
+            check=True,
+            env=self.env(),
+        )
+        self.refused()
+
+    def test_guard_is_quiet_when_nothing_would_change(self):
+        self.gitignore.write_text(self.claude_only)
+        self.copilot_synced(places=[{"paths": ["~/work/repo"]}])
+
+    def test_target_without_git_is_skipped_with_a_warning(self):
+        plain = self.home / "work" / "plain"
+        plain.mkdir()
+        self.write_layer(
+            places=[{"paths": ["~/work/plain"], "skills": {"acme-*": "off"}}]
+        )
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("[warn] copilot.no_repo", proc.stdout)
+        self.assertIn(str(plain), proc.stdout)
+        self.assertFalse((plain / ".github").exists())
+
+    def test_name_shown_in_a_target_without_git_stays_visible(self):
+        (self.home / "work" / "plain").mkdir()
+        self.copilot_synced(
+            places=[{"paths": ["~/work/plain"], "skills": {"x442-a": "on"}}]
+        )
+        self.assertEqual(self.names(self.user_copilot), [])
+
+    def test_tools_removed_clears_the_keys(self):
+        write_json(self.user_copilot, {"theme": "dark"})
+        write_json(self.local_copilot, {"theme": "light"})
+        place = {"paths": ["~/work/repo"], "skills": {"acme-*": "off"}}
+        self.copilot_synced(places=[place])
+        self.assertEqual(self.names(self.user_copilot), ["x442-a"])
+        self.assertEqual(self.names(self.local_copilot), ["acme-c"])
+        self.copilot_synced(places=[place], tools=["claude"])
+        self.assertEqual(json.loads(self.user_copilot.read_text()), {"theme": "dark"})
+        self.assertEqual(json.loads(self.local_copilot.read_text()), {"theme": "light"})
+        self.assertNotIn("disabledSkills", self.record.read_text())
+
+    def test_folder_that_left_git_is_cleared(self):
+        self.copilot_synced()
+        (self.repo / ".git").rename(self.repo / "old-git")
+        self.copilot_synced()
+        self.assertEqual(self.names(self.local_copilot), [])
+
+    def test_dry_run_writes_no_copilot_file(self):
+        self.write_layer()
+        proc = self.run_cli("sync", "--dry-run")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn(f"would write {self.local_copilot} disabledSkills", proc.stdout)
+        self.assertFalse(self.local_copilot.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -24,6 +24,7 @@ if sys.version_info < (3, 9):
     )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copilot  # noqa: E402
 import owned  # noqa: E402
 import pointer  # noqa: E402
 import routing  # noqa: E402
@@ -47,6 +48,10 @@ class Target:
     @property
     def pointer(self) -> Path:
         return self.file.parent / "skills" / self.key / "SKILL.md"
+
+
+def _copilot_target(file: Path, new: list[str]) -> Target:
+    return Target(file, copilot.KEY, "copilot", new, owned.read_list(file, copilot.KEY))
 
 
 def _pack_target(local: Path, key: str, new: str | None) -> Target:
@@ -77,7 +82,29 @@ def _memory_md(home: Path) -> Path:
 
 
 def _empty(value: object) -> bool:
-    return value is None or value == {}
+    return value is None or value == {} or value == []
+
+
+def _some(paths: list[Path]) -> str:
+    """At most three of `paths`, then how many more there are."""
+    more = f" and {len(paths) - 3} more" if len(paths) > 3 else ""
+    return ", ".join(str(p) for p in paths[:3]) + more
+
+
+def _plan_copilot(home: Path, repo: Path) -> tuple[list[Target], list[tuple[str, str]]]:
+    """The user list, one list for each git repo, and a warning for the other folders."""
+    names, by_target = copilot.resolve(home, routing.repo_targets(home, repo))
+    targets = [_copilot_target(copilot.user_file(home), names)]
+    no_repo = []
+    for target, new in by_target.items():
+        if (target / ".git").exists():
+            targets.append(_copilot_target(copilot.local_file(target), new))
+        elif new:
+            no_repo.append(target)
+    if not no_repo:
+        return targets, []
+    msg = f"{len(no_repo)} not the top of a git repo, so Copilot reads no list there: "
+    return targets, [("copilot.no_repo", msg + _some(no_repo))]
 
 
 def plan(
@@ -117,6 +144,10 @@ def plan(
             targets.append(
                 _pack_target(local, f"{routing.POINTER_PREFIX}{p.name}", text)
             )
+    if "copilot" in user.tools:
+        found_targets, found = _plan_copilot(home, repo)
+        targets += found_targets
+        warnings += found
     seen = {t.rkey for t in targets}
     for rkey in owned.load_record(home):
         file, _, key = rkey.rpartition("#")
@@ -127,6 +158,8 @@ def plan(
             targets.append(Target(path, key, "repo", {}, owned.read_key(path, key)))
         elif key.startswith(routing.POINTER_PREFIX):
             targets.append(_pack_target(path, key, None))
+        elif key == copilot.KEY:
+            targets.append(_copilot_target(path, []))
     return targets, warnings
 
 
@@ -135,6 +168,9 @@ def _hand_edit(t: Target, record: dict[str, str]) -> bool:
         return False  # a deleted pointer holds no edit; the next sync writes it again
     if t.rkey in record:
         return owned.fingerprint(t.current) != record[t.rkey]
+    if t.kind == "copilot":
+        # The first sync can meet a list made by hand. A name the map also hides is no edit.
+        return not set(t.current) <= set(t.new)
     return not _empty(t.current)
 
 
@@ -162,6 +198,22 @@ def _unignored(targets: list[Target]) -> list[Path]:
             and not _git_ok(repo, "check-ignore", "-q", str(t.pointer))
         ):
             out.append(t.pointer)
+    return out
+
+
+def _unignored_copilot(home: Path, targets: list[Target]) -> list[Path]:
+    """Copilot local files the render would change that git tracks or does not ignore."""
+    out = []
+    for t in targets:
+        if t.kind != "copilot" or t.file == copilot.user_file(home):
+            continue
+        repo = t.file.parents[2]
+        if (
+            t.current != t.new
+            and _git_ok(repo, "rev-parse", "--is-inside-work-tree")
+            and not _git_ok(repo, "check-ignore", "-q", copilot.IGNORE)
+        ):
+            out.append(t.file)
     return out
 
 
@@ -220,7 +272,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
     for check_id, msg in warnings:
         print(f"[warn] {check_id} {msg}")
     unignored, tracked = _unignored(targets), _tracked(targets)
-    if unignored or tracked:
+    unignored_copilot = _unignored_copilot(home, targets)
+    if unignored or tracked or unignored_copilot:
         for path in unignored:
             print(
                 f"refused: {path} is not ignored by git. Add {PACK_IGNORE} to .gitignore "
@@ -231,6 +284,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 f"refused: {path} is tracked by git, so a commit would carry the routing "
                 "map. Untrack it (git rm --cached), or keep it local with "
                 "git update-index --skip-worktree."
+            )
+        for path in unignored_copilot:
+            print(
+                f"refused: {path} is tracked or not ignored by git. Untrack it, and add "
+                f"**/{copilot.IGNORE} to the global ignore file."
             )
         print("Nothing written.")
         return 1
@@ -245,9 +303,18 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 "A pointer is generated: move the edit into ~/.agents/skills.json, or "
                 "rerun with --discard."
             )
-        print(
-            "Import the entries you want to keep, or rerun with --discard. Nothing written."
-        )
+        if any(t.kind == "copilot" for t in drifted):
+            print(
+                "Copilot's list is generated: add each name to 'skills' in "
+                "~/.agents/skills.json, or rerun with --discard."
+            )
+        if any(t.kind != "copilot" for t in drifted):
+            print(
+                "Import the entries you want to keep, or rerun with --discard. "
+                "Nothing written."
+            )
+        else:
+            print("Nothing written.")
         return 2
     changed = 0
     for t in targets:
