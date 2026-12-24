@@ -1,6 +1,6 @@
 # x442-run-afk — design
 
-Status: draft, waits for the owner. A builder check ran on 2026-12-25, and its findings are in. The owner picked approach B on 2026-12-25 and set three requirements:
+Status: approved by the owner on 2026-12-25. A builder check ran on 2026-12-25, and its findings are in. The owner picked approach B on 2026-12-25 and set three requirements:
 
 - a cap that follows the subscription limits
 - a run branch for chained work
@@ -60,9 +60,16 @@ library only). The skill has three parts: prepare a run, start it, and return fr
 ```text
 run-afk.py plan ID... [--retro]     show the plan, start nothing (the default)
 run-afk.py run ID... [--retro]      show the plan, ask for a yes in the terminal, then run
+run-afk.py run --retro              the self-improvement run: a retro, then its fixes
 run-afk.py usage                    show the limits now
 run-afk.py stop                     end the run after the current session
 ```
+
+**One skill starts both kinds of run.** The self-improvement run (RSI, recursive self-improvement) is a run
+with `--retro` and no ids. It is not a second skill: that would wrap the same command, and the two would
+compete for the same phrases. The description of `x442-run-afk` carries both sets of phrases, such as
+"work on this while I sleep" and "start the self-improvement run". The skill prepares the run and prints
+the command. The owner types it.
 
 `ID` is a handoff or a bundle. A bundle stands for its children that are open, not leased, not
 restricted and not waiting for review. The yes covers the ids that the plan names. With `--retro`, the
