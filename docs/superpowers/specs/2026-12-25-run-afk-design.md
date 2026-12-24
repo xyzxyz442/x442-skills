@@ -65,11 +65,11 @@ run-afk.py usage                    show the limits now
 run-afk.py stop                     end the run after the current session
 ```
 
-**One skill starts both kinds of run.** The self-improvement run (RSI, recursive self-improvement) is a run
-with `--retro` and no ids. It is not a second skill: that would wrap the same command, and the two would
-compete for the same phrases. The description of `x442-run-afk` carries both sets of phrases, such as
-"work on this while I sleep" and "start the self-improvement run". The skill prepares the run and prints
-the command. The owner types it.
+**One skill starts both kinds of run.** `x442-run-afk` holds the content. The self-improvement run (RSI,
+recursive self-improvement) is a run with `--retro` and no ids. `x442-run-rsi` is an alias that the owner
+types for it. The alias is a skill of a few lines with `disable-model-invocation: true`, so it adds nothing
+to a session's listing and competes for no phrase. It lands with the retro loop, because it has nothing
+to start before that. The skill prepares the run and prints the command. The owner types it.
 
 `ID` is a handoff or a bundle. A bundle stands for its children that are open, not leased, not
 restricted and not waiting for review. The yes covers the ids that the plan names. With `--retro`, the
@@ -107,15 +107,16 @@ Maximum sessions are `handoffs × (2 + 2 × fixRounds) + 1` for the retro. With 
 
 The words are those of `x442-swarm-handoff`:
 
-| Result                                                                        | Word    |
-| ----------------------------------------------------------------------------- | ------- |
-| Verdict `ship`, `verify` is green, no open call, no judge changed             | PASS    |
-| Open call, verdict still `fix`, `verify` is red, judge changed, or conflict   | ISSUES  |
-| Verdict `rework` or `reject`, a denied permission, or a dependency not merged | BLOCKED |
-| No commit, no verdict, or a session that ended on an error or a time limit    | GAP     |
+| Result                                                                       | Word    |
+| ---------------------------------------------------------------------------- | ------- |
+| Verdict `ship`, `verify` is green, no open call, no judge changed            | PASS    |
+| Open call, verdict still `fix`, `verify` is red, judge changed, or conflict  | ISSUES  |
+| Verdict `rework` or `reject`, a result `blocked`, or a dependency not merged | BLOCKED |
+| No commit, no verdict, or a session that ended on an error or a time limit   | GAP     |
 
 A handoff that is not PASS does not stop the run. Its dependents become BLOCKED and do not start.
-Two GAP results in a row stop the run.
+Two GAP results in a row stop the run. The report lists each denied call. A denied call alone does not make
+a handoff BLOCKED, because the session can find an allowed way.
 
 A dependency is met when the board says `done`, or when this run merged it into the run branch.
 Work of an earlier run that still waits for review is not met. So a run never builds on work that the
