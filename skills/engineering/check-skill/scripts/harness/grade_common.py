@@ -412,8 +412,8 @@ def isolated_git_target(target: Path) -> tuple[Path, "callable"]:
     wired fixtures score below 1.00 when run in place.
 
     When `target` is already its own git root, grade it in place (cleanup is a no-op). Otherwise
-    copy it to a fresh temp dir and `git init` there, so the toplevel *is* the fixture. Callers
-    must invoke `cleanup()` (a `finally:` is idiomatic) to remove the temp copy.
+    copy it to a fresh temp dir and `git init` there, so the toplevel *is* the fixture. `cleanup()`
+    leaves the temp copy for the OS to reap, because shipped tooling never deletes a tree (ADR 0028).
     """
     target = Path(target).resolve()
     if _git_toplevel(target) == target:
@@ -425,7 +425,7 @@ def isolated_git_target(target: Path) -> tuple[Path, "callable"]:
     dest = (tmp / target.name).resolve()
     shutil.copytree(target, dest, symlinks=True)
     git_init_commit(dest)
-    return dest, (lambda: shutil.rmtree(tmp, ignore_errors=True))
+    return dest, (lambda: None)
 
 
 def eval_kind(workspace_here: Path, eval_id: str | None) -> str | None:
@@ -641,7 +641,7 @@ def _selftest() -> int:
             assert git_diff_empty(graded)["passed"], "isolated copy must be clean"
         finally:
             cleanup()
-        assert not graded.exists(), "cleanup must remove the temp copy"
+        assert graded.is_dir(), "cleanup must leave the temp copy (ADR 0028)"
 
         # A commit must not leave a background process that adds and deletes files in .git.
         traced = root / "traced"

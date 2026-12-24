@@ -2,7 +2,7 @@
 
 Skill evaluation harness for x442-skills. The design doc is
 [../docs/harness-structure.md](../docs/harness-structure.md) — it owns the contracts
-(file formats, `lib/` API surface, exit codes, fixture guidance). This file says what is
+(file formats, library API surface, exit codes, fixture guidance). This file says what is
 here and how to run it, and does not restate them.
 
 A skill is prose that changes an assistant's behavior, so "does it work" is an
@@ -13,13 +13,14 @@ repeatable.
 
 ## Layout
 
+The shared library is not here. It ships with the
+[`check-skill`](../skills/engineering/check-skill/SKILL.md) skill, in `scripts/harness/`, so a repo that
+has the skill can grade its own skills. `LIB` below stands for that folder.
+
 ```text
 harness/
 ├── README.md                       # this file
-├── lib/                            # shared, skill-agnostic helpers
-│   ├── grade_common.py             # reusable assertions + run_verify_script() + isolation helper
-│   ├── aggregate.py                # grading.json -> benchmark.json + benchmark.md
-│   └── reorg.py                    # normalize raw run outputs into eval-<id>/<config>/run-N/
+├── lib/                            # the fake tracker and approval fixtures of some selftests
 ├── initial-project-workspace/      # one workspace per skill under test
 ├── setup-project-tooling-workspace/
 ├── setup-graph-hooks-workspace/
@@ -79,16 +80,20 @@ The verifier stays the single source of truth for "wired correctly."
 ## Grading every scripted case (no agent)
 
 Post-state, precondition and behavioral cases need no agent: their fixture already is the state
-to grade. `harness/lib/run-evals.py` grades every one of them on a scratch copy of its fixture
-and exits non-zero if any assertion fails. Pre-state cases are skipped, because they are inputs
-that fail by design until an agent runs the skill. `pnpm run ci` runs it as the `harness` job,
+to grade. `LIB/run-evals.py` grades every one of them on a scratch copy of its fixture
+and exits non-zero if any assertion fails. A pre-state case is an input that fails by design until
+an agent runs the skill, so it is graded untouched and must fail. `pnpm run ci` runs it as the `harness` job,
 and the `harness` workflow runs it on `main`.
 
 ```bash
-uv run --no-project --python 3.12 harness/lib/run-evals.py [--workspace NAME]
+uv run --no-project --python 3.12 skills/engineering/check-skill/scripts/harness/run-evals.py [--workspace NAME]
 ```
 
 ## Running an eval (agent-driven)
+
+`LIB/ab-eval.py NAME-workspace` plans, runs and grades an A/B. It starts no session by default. See
+[tier 2 of `check-skill`](../skills/engineering/check-skill/SKILL.md#tier-2--measure-a-skill). The
+steps below are the same work by hand.
 
 Only step 1 needs an agent. **Steps 2-4 make no LLM calls** — they post-process local files,
 so they are always safe to rerun by hand or in CI.
@@ -101,13 +106,13 @@ so they are always safe to rerun by hand or in CI.
    fixture nested inside this repo, it copies it to its own temp git root first, so the bundled
    `verify-*.sh` and the git-clean check grade the fixture, not x442-skills. You can grade a
    post-state fixture in place without staging it out yourself.
-3. `python3 lib/aggregate.py <iteration-dir>` → `benchmark.json` + `benchmark.md`
+3. `python3 -I LIB/aggregate.py <iteration-dir>` → `benchmark.json` + `benchmark.md`
 4. Write `analyst_notes.md` — what the deltas mean and what to change in the skill.
 
 Self-test the shared library at any time:
 
 ```bash
-for m in grade_common aggregate reorg; do python3 harness/lib/$m.py --selftest; done
+for m in grade_common aggregate reorg; do python3 -I skills/engineering/check-skill/scripts/harness/$m.py --selftest; done
 ```
 
 ## Keeping fixture boards in sync with the payload
@@ -157,7 +162,7 @@ and getting explicit confirmation. Default to at most 3 runs per configuration.
 
 ## Status
 
-- **`lib/`** — implemented and self-tested. `grade_common.py` (assertions, verifier wrapper,
+- **The library** (in `check-skill`) — implemented and self-tested. `grade_common.py` (assertions, verifier wrapper,
   shared `grade.py` CLI), `aggregate.py` (→ `benchmark.json`/`.md` with with/without/delta),
   `reorg.py` (raw runs → canonical tree).
 - **`initial-project-workspace/`** — fixtures `nest-new` (fresh), `nest-existing`
@@ -216,7 +221,7 @@ and getting explicit confirmation. Default to at most 3 runs per configuration.
   with its own message while leaving the doc byte-for-byte unchanged).
 - **`release-announcement-workspace/`** — the harness's first **text-output** grader: the skill
   ships no scripts and produces prose, so there is no `verify-*.sh` to wrap (`evals.json` omits
-  `verify_script`; nothing in `lib/` reads it) and the produced `ANNOUNCEMENT.md` is graded
+  `verify_script`; nothing in the library reads it) and the produced `ANNOUNCEMENT.md` is graded
   directly against the skill's own `## Rules`/`## Verification` sections — structure, attribution
   (the non-public upstream is never named), no marketing language, no invented numbers (every
   digit run must trace to the input files), status promotions stated, no destructive commands.

@@ -25,7 +25,9 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "lib"))
+sys.path.insert(
+    0, str(HERE.parents[1] / "skills/engineering/check-skill/scripts/harness")
+)
 import grade_common as gc  # noqa: E402
 
 REPO = gc.repo_root(HERE)
@@ -2500,11 +2502,13 @@ def grade_layout_migration(target):
             f"commands: {cmds}",
         )
     )
+    # One entry for each --kind. A fixed count went stale when ADR 0031 added pretool-shell.
+    kinds = [m.group(1) for c in cmds for m in re.finditer(r"--kind (\S+)", c)]
     e.append(
         gc.expectation(
             "no duplicated hook groups (old marker was recognized as ours)",
-            len(cmds) == 4,
-            f"{len(cmds)} hook entries: {cmds}",
+            cmds and len(kinds) == len(cmds) == len(set(kinds)),
+            f"{len(cmds)} hook entries, kinds: {kinds}",
         )
     )
 

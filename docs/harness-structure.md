@@ -7,7 +7,7 @@ read-only `verify-*.sh` checkers each skill already ships.
 
 This document is the **contract**; [harness/](../harness/README.md) is the implementation.
 
-- **All porting-checklist steps are done.** `harness/lib/` (three self-tested modules), the
+- **All porting-checklist steps are done.** The shared library (in the `check-skill` skill), the
   `.gitignore` entries, `harness/README.md`, and **twenty-one** workspaces. Twenty cover every
   shipped skill:
   - the project-setup and graph suites: `initial-project-workspace/`,
@@ -111,15 +111,12 @@ of what the repo looked like before and no notion of a case that was supposed to
 ```text
 harness/
 ├── README.md                       # how the harness works + how to run/grade an eval
-├── lib/                            # shared, skill-agnostic helpers (DRY)
-│   ├── grade_common.py             # reusable assertions + run_verify_script() wrapper
-│   ├── aggregate.py                # per-run grading.json -> benchmark.json + benchmark.md
-│   └── reorg.py                    # normalize raw run outputs -> eval-<id>/<config>/run-N/
+├── lib/                            # helpers of the selftests: fake-tracker.sh, approval-fixtures/
 └── <skill>-workspace/              # one workspace per skill under test
     ├── evals/
     │   └── evals.json              # eval cases: { id, prompt, fixture, expected_output }
     ├── fixtures/                   # input projects, one directory per scenario
-    ├── grade.py                    # skill-specific grader; imports ../lib/grade_common.py
+    ├── grade.py                    # skill-specific grader; imports the library of check-skill
     └── iterations/                 # results, one directory per benchmark run
         └── iteration-1/
             ├── benchmark.json      # aggregated, machine-readable
@@ -167,9 +164,12 @@ graph installer replaced the whole `hooks` subtree and deleted every handoff enf
 instances follow the same two-case shape: does the assertion class exist in every copy, and do the
 real installers, run for real into one repo, leave each other's work alone.
 
-## `lib/` API surface
+## Library API surface
 
-Three modules, shared by every workspace. All are read-only, make zero LLM calls, and are therefore
+The library ships with [`check-skill`](../skills/engineering/check-skill/SKILL.md), in `scripts/harness/`.
+`harness/lib/` holds only the fake tracker and the approval fixtures that some selftests use.
+
+The three modules below are shared by every workspace. All are read-only, make zero LLM calls, and are therefore
 always safe to run by hand or in CI. Each carries a `--selftest`.
 
 ### `grade_common.py`
@@ -316,7 +316,7 @@ fields are nullable, which is the honest answer for a deterministic, LLM-free ru
 }
 ```
 
-### `iterations/iteration-N/benchmark.json` (written by `lib/aggregate.py`)
+### `iterations/iteration-N/benchmark.json` (written by `aggregate.py`)
 
 ```json
 {
@@ -340,7 +340,7 @@ fields are nullable, which is the honest answer for a deterministic, LLM-free ru
 When a configuration has no runs, its `pass_rate` is `null` and so is the delta — the keys are
 always present.
 
-### `iterations/iteration-N/benchmark.md` (written by `lib/aggregate.py`)
+### `iterations/iteration-N/benchmark.md` (written by `aggregate.py`)
 
 A header (skill, executor model, timestamp, evals, runs per configuration) followed by two tables:
 **Pass rate (across all runs)** with `with_skill` / `without_skill` / `**delta**` rows, and
@@ -372,7 +372,7 @@ harness content.
 
 Result runs are bulky and regenerable; the summaries are the durable record. Commit:
 
-- `evals/evals.json`, everything under `fixtures/`, `grade.py`, and `harness/lib/`.
+- `evals/evals.json`, everything under `fixtures/`, `grade.py`, and the library in `check-skill`.
 - Per iteration: `benchmark.json`, `benchmark.md`, `analyst_notes.md`.
 
 Ignore the raw per-run artifacts — but ignoring them is only half the job. This repo's
@@ -403,7 +403,10 @@ landed and `.gitignore` does not retroactively untrack files.
 
 ## Running an eval
 
-There is no in-repo runner; execution is agent-driven. Per case and configuration:
+`ab-eval.py` in the `check-skill` skill plans, runs and grades an A/B with `claude plugin eval`. Its
+[SKILL.md](../skills/engineering/check-skill/SKILL.md#tier-2--measure-a-skill) owns the procedure and
+the limits ([ADR 0046](adr/0046-an-ab-run-is-preregistered-and-grades-a-copy.md)). Without it, do the
+same by hand for each case and configuration. `LIB` is the `scripts/harness/` folder of that skill:
 
 1. Copy the fixture to a scratch workspace and `git init` it. For `with_skill` the agent has the
    skill loaded; for `without_skill` it does not.
@@ -411,7 +414,7 @@ There is no in-repo runner; execution is agent-driven. Per case and configuratio
    `run-N/timing.json`.
 3. `python3 grade.py <produced-project-dir> <eval-id> --out <run-N>/grading.json` — runs the skill's
    `verify-*.sh` and adds the eval-specific assertions.
-4. `python3 ../lib/aggregate.py <iteration-dir>` — roll the runs into `benchmark.json` and
+4. `python3 -I LIB/aggregate.py <iteration-dir>` — roll the runs into `benchmark.json` and
    `benchmark.md`.
 5. Write `analyst_notes.md` — what the deltas mean and what to change in the skill.
 
@@ -450,8 +453,8 @@ decisions.
 
 Each step is independently verifiable; do them in order.
 
-1. `mkdir -p harness/lib`, port the three modules, and confirm each with
-   `python3 harness/lib/<module>.py --selftest`. All three must print `... selftest OK`.
+1. Install the `check-skill` skill, which holds the library, and confirm each module with
+   `python3 -I LIB/<module>.py --selftest`. All three must print `... selftest OK`.
 2. Add the two `.gitignore` entries above — before any eval runs.
 3. Build **`initial-project-workspace/`** first. It has the simplest verifier and the clearest
    branches: fresh / preserve-existing / idempotent. Its `grade.py` locates the repo root by walking
@@ -493,7 +496,7 @@ Each step is independently verifiable; do them in order.
    agent runs the skill, then re-graded to 0 failed.
 
 9. **Done — `release-announcement-workspace/`.** The first **text-output** workspace: the skill
-   ships no scripts by design, so its `evals.json` **omits `verify_script`** (nothing in `lib/`
+   ships no scripts by design, so its `evals.json` **omits `verify_script`** (nothing in the library
    reads that key — graders hardcode their verifier path, and this grader wraps none) and grades
    the produced `ANNOUNCEMENT.md` directly against the skill's own `## Rules`/`## Verification`
    sections. Fixtures: `release-input` (pre-state input; its changelog is engineered to exercise
@@ -536,10 +539,8 @@ Distinct from the inherited list above — these are current to this repo's own 
   skill's own tooling applied to the pre-state fixture, `without_skill` is the untouched fixture, and
   the benchmark shows a `+1.00` delta. This is **deterministic** (executor `deterministic (no LLM)`),
   so the delta is _structural_ — it proves the grade → aggregate → benchmark pipeline end-to-end and
-  establishes the template, but does not measure whether the skill helps a _model_. The remaining
-  work is a true **agent A/B** (spawn subagents to perform each eval prompt with vs without the skill
-  in context) for the judgment-heavy skills; it needs LLM runs and the batch-cap confirmation, so it
-  is deferred. See the [Iterations](#iterations) note.
+  establishes the template, but does not measure whether the skill helps a _model_. A true
+  **agent A/B** runs through `ab-eval.py`. The first subject is `review-handoff-workspace`.
 - **`register-cross-repo-graph`'s `single-sibling` case depends on the graph tools — made explicit
   (closed).** It requires `code-review-graph` (the grader fails fast with a legible precondition when
   it is absent, instead of a confusing verifier cascade), and the graphify merged-graph facet is
@@ -556,7 +557,8 @@ Distinct from the inherited list above — these are current to this repo's own 
   (`fresh-wired`, `fresh`, `nest-new`, `nest-existing`, `broken-json`, `missing-core`) are _inputs_
   an agent must run the skill against, so graded raw they score ~0 by design — they are the
   `without_skill` baseline. `grade_common.pre_state_hint` prints a one-line note on such a raw grade,
-  so the expected 0.00 never reads as a broken grader.
+  so the expected 0.00 never reads as a broken grader. `run-evals.py` grades each one
+  untouched and fails when it passes.
 
 ## Iterations
 
@@ -564,6 +566,6 @@ An iteration is one committed A/B run under `<workspace>/iterations/iteration-N/
 travel with the repo — `benchmark.json`, `benchmark.md`, `analyst_notes.md`, and each
 `eval-<id>/{with_skill,without_skill}/run-N/grading.json` + `timing.json`; the produced project trees
 (`run-N/outputs/`) are gitignored. Regenerate a benchmark from the committed grading.json without any
-re-run: `python3 harness/lib/aggregate.py <workspace>/iterations/iteration-1`. `aggregate.py` reads
+re-run: `python3 -I skills/engineering/check-skill/scripts/harness/aggregate.py <workspace>/iterations/iteration-1`. `aggregate.py` reads
 only `summary.pass_rate` per run and handles a single run per arm (stddev `0.0`, non-null delta), so
 the deterministic iterations are fully reproducible from what is committed.

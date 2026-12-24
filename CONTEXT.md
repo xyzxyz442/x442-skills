@@ -38,6 +38,14 @@ The committed count of tier 0 findings for each file and each rule, kept in `.ch
 A count above it fails the check, and so does a count below it until the baseline is lowered.
 _Avoid_: allowlist, suppressions
 
+**Arm**:
+One side of a tier 2 comparison: the sessions that have the skill, or the sessions that do not.
+_Avoid_: variant, group
+
+**Preregistration**:
+The committed bars, decisions and stop rules of a tier 2 run, written before its first session.
+_Avoid_: eval plan, success criteria
+
 **Routing map**:
 The `.agents/skills.json` cascade that decides which skills and plugins a session sees in each
 repository. `sync` renders it into Claude Code's switches and, on opt in, into GitHub Copilot's. It is

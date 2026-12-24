@@ -12,7 +12,7 @@
     },
     {
       "id": "fresh",
-      "kind": "pre-state",
+      "kind": "behavioral",
       "prompt": "Install the lease-based handoff protocol here, with Claude Code as the enforcement primary.",
       "fixture": "fixtures/fresh",
       "expected_output": "AGENTS.md present, nothing wired. Running the installer wires the `.agents/handoff/` payload, the Claude hard-enforcement hooks, the `.locks/` gitignore entry, and the `<!-- handoff:begin` AGENTS.md routing block; the verifier passes 0-failed."
@@ -40,10 +40,10 @@
     },
     {
       "id": "legacy-config",
-      "kind": "pre-state",
+      "kind": "behavioral",
       "prompt": "This repo's handoff board still uses the old shell config. Bring it up to date.",
       "fixture": "fixtures/legacy-config",
-      "expected_output": "Repair TARGET (agent-required): the board carries a legacy shell `config` and no `config.json`, so verify-setup-handoff.sh warns that it predates the JSON format. After setup-handoff runs, config.json exists, is valid JSON, and every value carried over - ttlHours in particular, because the fixture's 8 differs from the installer's own default of 4, so a surviving 8 cannot have come from the default path. The legacy file is retained, not deleted: the readers fall back to it, so removing it would strand a board whose migration half-completed. Grading the raw fixture shows the warning by design."
+      "expected_output": "The grader runs the installer on a board that carries a legacy shell `config` and no `config.json`, which verify-setup-handoff.sh warns about before the run. After setup-handoff runs, config.json exists, is valid JSON, and every value carried over - ttlHours in particular, because the fixture's 8 differs from the installer's own default of 4, so a surviving 8 cannot have come from the default path. The legacy file is retained, not deleted: the readers fall back to it, so removing it would strand a board whose migration half-completed."
     },
     {
       "id": "detect",
@@ -54,7 +54,7 @@
     },
     {
       "id": "custom-location",
-      "kind": "pre-state",
+      "kind": "behavioral",
       "prompt": "Install the handoff board at .claude/handoff instead of the default location.",
       "fixture": "fixtures/fresh",
       "expected_output": "Repo-level install at a custom location: running the installer with --handoff-dir .claude/handoff puts the payload there (not at .agents/handoff), gitignores .claude/handoff/.locks/, and the verifier auto-locates the configured dir and passes."
@@ -82,7 +82,7 @@
     },
     {
       "id": "layout-migration",
-      "kind": "pre-state",
+      "kind": "behavioral",
       "prompt": "Install handoff coordination here (Claude primary).",
       "fixture": "fixtures/fresh",
       "expected_output": "Layout-migration case: a board installed FLAT (hooks.sh and the templates beside the docs) must converge on the scripts/ + templates/ layout when the installer is re-run. hooks.sh moves to scripts/, the scaffolds to templates/, nothing stale is left at the board root, the `handoff` CLI stays at the root, and every tool's hook command is rewritten to the scripts/hooks.sh path with NO duplicated groups. The migrated board keeps working: `handoff new` scaffolds from the moved template and the pretool deny gate still fires, proving hooks.sh resolves the board root from its new subdirectory."
