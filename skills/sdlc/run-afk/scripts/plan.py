@@ -1,0 +1,264 @@
+"""plan — the checks before a run, and the plan that they make.
+
+`make_plan` checks everything that can be checked now (claude, the usage, the power, `verify`, the
+worker rules, the lock, the guard) and chooses the handoffs. It writes nothing. `print_plan` shows
+the result, and the owner types `yes` for it. `dependency_block` says why a dependency stops a
+handoff.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import afkconfig
+import board
+import guard
+import report
+import usage
+from common import Env, Refused, afk_home, say
+from lock import Lock
+from procs import git_has, names
+
+MIN_CLAUDE = (2, 1, 259)
+WORKER_RULES = os.path.join(".agents", "delegate", "worker.md")
+CONTRACT = "The AFK contract"
+LID = "Leave the lid open: a closed lid can still put the Mac to sleep."
+
+
+# --- the plan -----------------------------------------------------------------------------------
+
+
+@dataclass
+class Plan:
+    repo: Path
+    cfg: afkconfig.Config
+    bd: board.Board
+    claude: str | None = None
+    version: str = "unknown"
+    patterns: tuple[str, ...] = ()
+    reading: usage.Usage | None = None
+    medians: dict[str, float] = field(default_factory=dict)
+    work: list[board.Doc] = field(default_factory=list)
+    refused: list[tuple[str, str]] = field(default_factory=list)
+    blocked: dict[str, str] = field(default_factory=dict)
+    estimate: dict[str, int | None] = field(default_factory=dict)
+    problems: list[str] = field(default_factory=list)
+
+
+def tasks_in(text: str) -> int:
+    return len(re.findall(r"(?m)^#{2,4}\s+Task\s+\d+", text))
+
+
+def dependency_block(bd: board.Board, doc: board.Doc) -> str | None:
+    """Why a dependency stops the handoff, or None. Nothing is merged in this slice."""
+    for dep in doc.depends_on:
+        try:
+            state = bd.doc(dep).status
+        except board.BoardError:
+            return f"waits on {dep}, which cannot be read on the board"
+        if state != "done":
+            return f"waits on {dep}, which the board does not call done"
+    return None
+
+
+def claude_version(claude: str) -> tuple[str, str | None]:
+    try:
+        done = subprocess.run(
+            [claude, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError) as err:
+        return "unknown", f"claude --version failed ({type(err).__name__})"
+    found = re.search(r"(\d+)\.(\d+)\.(\d+)", done.stdout)
+    if done.returncode != 0 or not found:
+        return "unknown", "claude --version printed no version"
+    version = tuple(int(n) for n in found.groups())
+    text = ".".join(found.groups())
+    if version < MIN_CLAUDE:
+        need = ".".join(str(n) for n in MIN_CLAUDE)
+        return text, f"Claude Code {text} is older than {need}"
+    return text, None
+
+
+def make_plan(
+    repo: Path, cfg: afkconfig.Config, env: Env, ids: list[str], lock: Lock
+) -> Plan:
+    """Check everything that can be checked now and choose the handoffs. Nothing is written."""
+    try:
+        bd = board.Board(repo, "plan")
+    except board.BoardError as err:
+        raise Refused(str(err))
+    plan = Plan(repo, cfg, bd)
+    bad = plan.problems.append
+
+    plan.claude = shutil.which("claude")
+    if plan.claude is None:
+        bad("claude is not on PATH")
+    else:
+        plan.version, why = claude_version(plan.claude)
+        if why:
+            bad(why)
+        try:
+            plan.reading = usage.read(plan.claude)
+        except usage.UsageError as err:
+            bad(f"the usage cannot be read, so no session may start: {err}")
+        if plan.reading and plan.reading.rows is None and cfg.usd_per_run is None:
+            bad("this account has no plan limits, so limits.usdPerRun must be set")
+    if env.system() == "Darwin":
+        try:
+            power = subprocess.run(
+                ["pmset", "-g", "batt"], capture_output=True, text=True, timeout=30
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            power = ""
+        if "AC Power" not in power:
+            bad("the Mac is not on AC power, or the power source cannot be read")
+    if not cfg.verify:
+        bad(
+            "verify is not set: put `verify` in .agents/afk.json (the repository decides it)"
+        )
+    try:
+        rules = (repo / WORKER_RULES).read_text(encoding="utf-8")
+    except OSError:
+        rules = ""
+    if CONTRACT not in rules:
+        bad(
+            f"{WORKER_RULES} has no section {CONTRACT!r}: run the setup-delegate-agent skill"
+        )
+    held = lock.holder()
+    if held:
+        bad(
+            f"another run holds the lock (process {held['pid']}, run {held.get('run')})"
+        )
+    try:
+        plan.patterns = guard.protected_patterns(repo, cfg)
+        guard.snapshot(repo, plan.patterns)
+    except guard.GuardError as err:
+        bad(f"the guard cannot read the repository: {err}")
+    if not git_has(repo, "rev-parse", "--verify", "--quiet", "HEAD"):
+        bad("the repository has no commit")
+    plan.medians = report.medians(afk_home() / "runs", "build")
+
+    try:
+        work, refused = bd.select(ids, cfg.handoffs)
+    except board.BoardError as err:
+        raise Refused(f"the board cannot be read: {err}")
+    plan.refused = list(refused)
+    for doc in work:
+        plan.estimate[doc.id] = None
+        if doc.plan:
+            path = repo / doc.plan
+            try:
+                n = tasks_in(path.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                plan.refused.append(
+                    (doc.id, f"the plan file {doc.plan} cannot be read")
+                )
+                continue
+            if n:
+                estimate = n * 3 + 1
+                if estimate > cfg.agents_per_session:
+                    plan.refused.append(
+                        (
+                            doc.id,
+                            f"the plan has {n} tasks, so about {estimate} sub-agents, "
+                            f"and agentsPerSession is {cfg.agents_per_session}",
+                        )
+                    )
+                    continue
+                plan.estimate[doc.id] = estimate
+        plan.work.append(doc)
+        why = dependency_block(bd, doc)
+        if why:
+            plan.blocked[doc.id] = why
+    return plan
+
+
+def _percent(value) -> str:
+    return "unknown" if value is None else f"{value:g} %"
+
+
+def print_plan(plan: Plan, env: Env) -> None:
+    cfg, one = plan.cfg, report.line
+    model = cfg.models["build"]
+    say(f"AFK plan for {plan.repo}")
+    say("")
+    say(f"Handoffs, in order ({len(plan.work)} of at most {cfg.handoffs}):")
+    for n, doc in enumerate(plan.work, 1):
+        branch, tree = names(plan.repo, doc.id)
+        agents = plan.estimate.get(doc.id)
+        say(f"  {n}. {one(doc.id)} — {one(doc.title) or 'no title'}")
+        say(f"     branch {branch}, worktree {tree}")
+        say(f"     plan {doc.plan or 'none; the build session writes one first'}")
+        say(
+            "     sub-agents "
+            + (
+                f"about {agents}"
+                if agents
+                else f"unknown; ceiling {cfg.agents_per_session}"
+            )
+        )
+        if doc.id in plan.blocked:
+            say(f"     BLOCKED, no session: {one(plan.blocked[doc.id])}")
+    if not plan.work:
+        say("  none")
+    if plan.refused:
+        say("Refused:")
+        for id_, why in plan.refused:
+            say(f"  {one(id_)} — {one(why)}")
+    say("")
+    say(
+        f"Sessions: at most {len(plan.work)}, one build session for each handoff in this slice"
+    )
+    say(f"Model: build {model.name}, effort {model.effort}")
+    say(f"setup:  {one(cfg.setup) if cfg.setup else 'none'}")
+    say(f"verify: {one(cfg.verify) if cfg.verify else 'NOT SET'}")
+    say("These commands run on this machine, in each worktree, with the git guard on.")
+    say(
+        f"Ceilings: ${cfg.usd_per_session:g} and {cfg.minutes_per_session} minutes for a session, "
+        f"{cfg.agents_per_session} sub-agents, {cfg.hours:g} hours for the run"
+    )
+    cap = "none" if cfg.usd_per_run is None else f"${cfg.usd_per_run:g}"
+    say(f"          run cap {cap}, hard stop at {cfg.hard_stop} %")
+    say(
+        f"Limits: session stop at {cfg.session_stop} % ({cfg.session_on_reach}), week stop at "
+        f"{cfg.weekly_stop} %, at most {cfg.weekly_max_run} points of week for this run"
+    )
+    if plan.reading is None:
+        say("Use now: unknown")
+    elif plan.reading.rows is None:
+        say("Use now: no plan limits on this account")
+    else:
+        say(
+            f"Use now: session {_percent(usage.session(plan.reading, model.name))}, "
+            f"week {_percent(usage.week(plan.reading, model.name))}"
+        )
+    m = plan.medians
+    say(
+        "Past build sessions (median of the last 10): "
+        + (
+            f"session {_num(m, 'session', '{:g} points')}, week {_num(m, 'weekly', '{:g} points')}, "
+            f"${_num(m, 'usd', '{:.2f}')}, {_num(m, 'minutes', '{:.0f} minutes')}"
+            if m
+            else "session unknown, week unknown, cost unknown, time unknown"
+        )
+    )
+    say(f"Claude Code {plan.version}")
+    say(LID)
+    if plan.problems:
+        say("")
+        say("The preflight REFUSES this run:")
+        for why in plan.problems:
+            say(f"  - {one(why)}")
+
+
+def _num(medians: dict[str, float], key: str, fmt: str) -> str:
+    return fmt.format(medians[key]) if key in medians else "unknown"

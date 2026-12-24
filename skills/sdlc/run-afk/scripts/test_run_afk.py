@@ -37,6 +37,11 @@ import test_board  # noqa: E402
 import report  # noqa: E402
 import afkconfig  # noqa: E402
 import board  # noqa: E402
+import common  # noqa: E402
+import guard  # noqa: E402
+import lock as afk_lock  # noqa: E402
+import procs  # noqa: E402
+import run as afk_run  # noqa: E402
 
 SCRIPT = HERE / "run-afk.py"
 spec = importlib.util.spec_from_file_location("run_afk", SCRIPT)
@@ -316,7 +321,7 @@ class Base(test_board.Case):
             grace=1.0,
         )
         fields.update(over)
-        env = run_afk.Env(**fields)
+        env = common.Env(**fields)
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = run_afk.main(["--repo", str(self.repo), *argv], env)
@@ -338,7 +343,7 @@ class Base(test_board.Case):
     def fast(self) -> None:
         """Use the in-memory writes for the rest of this test."""
         FastBoard.reset()
-        patcher = mock.patch.object(run_afk.board, "Board", FastBoard)
+        patcher = mock.patch.object(board, "Board", FastBoard)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -499,7 +504,7 @@ class Plans(Base):
 
     def test_second_run_is_refused_by_the_lock(self):
         self.ready("job")
-        held = run_afk.Lock(self.home / ".agents" / "afk" / "locks", self.repo)
+        held = afk_lock.Lock(self.home / ".agents" / "afk" / "locks", self.repo)
         held.acquire("other-run")  # this process is alive, so the lock is live
         self.addCleanup(held.release)
         self.script(usage_entry())
@@ -1026,7 +1031,7 @@ class Chain(Fast):
         self.assertGreater(
             sum(self.sleeps), 90
         )  # it slept on the clock, in short steps
-        self.assertLessEqual(max(self.sleeps), run_afk.WAIT_STEP)
+        self.assertLessEqual(max(self.sleeps), afk_run.WAIT_STEP)
         self.assertEqual(self.outcomes()["job-handoff"]["word"], "PASS")
         self.assertIn("waiting for the reset", r.err)
 
@@ -1160,7 +1165,7 @@ class Crashes(Fast):
         self.ready("one", "two")
         self.script(usage_entry(), *turns(self.work("one")))
         with mock.patch.object(
-            run_afk.Run, "inspect", side_effect=RuntimeError("boom")
+            afk_run.Run, "inspect", side_effect=RuntimeError("boom")
         ):
             r = self.go("run", "one", "two")
         self.assertEqual(r.code, 1)
@@ -1192,9 +1197,9 @@ class Crashes(Fast):
         self.ready("job")
         self.script(usage_entry(), usage_entry(), usage_entry())
         refuse = mock.patch.object(
-            run_afk.board.Board,
+            board.Board,
             "export",
-            side_effect=run_afk.board.BoardError("refused"),
+            side_effect=board.BoardError("refused"),
         )
         with refuse:
             r = self.go("run", "job")
@@ -1211,9 +1216,9 @@ class Crashes(Fast):
         self.ready("job")
         self.script(usage_entry(), *turns(self.work("job")))
         with mock.patch.object(
-            run_afk.board.Board,
+            board.Board,
             "file_report",
-            side_effect=run_afk.board.BoardError("no"),
+            side_effect=board.BoardError("no"),
         ):
             r = self.go("run", "job")
         self.assertEqual(r.code, 1)
@@ -1340,14 +1345,14 @@ class Closing(Fast):
         return mock.patch.object(FastBoard, name, method)
 
     def interrupt_on(self, command):
-        real = run_afk.shell
+        real = procs.shell
 
         def shell(cmd, *args, **kw):
             if cmd == command:
                 raise KeyboardInterrupt
             return real(cmd, *args, **kw)
 
-        return mock.patch.object(run_afk, "shell", shell)
+        return mock.patch.object(afk_run, "shell", shell)
 
     def one(self, **kw):
         self.ready("job")
@@ -1401,7 +1406,7 @@ class Closing(Fast):
     def test_a_crash_while_closing_a_handoff_still_hands_back(self):
         self.one()
         with mock.patch.object(
-            run_afk.Run, "missing_boxes", side_effect=RuntimeError("boom")
+            afk_run.Run, "missing_boxes", side_effect=RuntimeError("boom")
         ):
             r = self.go("run", "job")
         self.assertEqual(r.code, 0, r.err)
@@ -1495,14 +1500,14 @@ class Closing(Fast):
         self.config(verify="true", setup="echo SETUP")
         self.one()
         seen = []
-        halt = run_afk.Run.halt
+        halt = afk_run.Run.halt
 
         def spy(run, reason):
             seen.append((reason, run.sig._depth))
             halt(run, reason)
 
         with self.interrupt_on("echo SETUP"), mock.patch.object(
-            run_afk.Run, "halt", spy
+            afk_run.Run, "halt", spy
         ):
             self.go("run", "job")
         self.assertEqual([r for r, _ in seen], ["interrupted"])
@@ -1521,7 +1526,7 @@ class Closing(Fast):
 
         self.one()
         before = signal.getsignal(signal.SIGTERM)
-        with mock.patch.object(run_afk.Run, "caffeinate", caffeinate):
+        with mock.patch.object(afk_run.Run, "caffeinate", caffeinate):
             r = self.go("run", "job")
         self.assertEqual(r.code, 0, r.err)
         self.assertEqual(signal.getsignal(signal.SIGTERM), before)  # handlers restored
@@ -1533,15 +1538,15 @@ class Start(Fast):
     def test_the_guard_failing_at_the_start_is_the_reason_in_the_report(self):
         self.ready("job")
         self.script(usage_entry())
-        real, calls = run_afk.guard.snapshot, []
+        real, calls = guard.snapshot, []
 
         def snapshot(*args, **kw):
             calls.append(1)
             if len(calls) > 1:  # the first call is the plan's
-                raise run_afk.guard.GuardError("cannot read the branches")
+                raise guard.GuardError("cannot read the branches")
             return real(*args, **kw)
 
-        with mock.patch.object(run_afk.guard, "snapshot", snapshot):
+        with mock.patch.object(guard, "snapshot", snapshot):
             r = self.go("run", "job")
         self.assertEqual(r.code, 1)
         text = (self.runs()[-1] / "report.md").read_text()
@@ -1631,8 +1636,8 @@ class Locks(unittest.TestCase):
         self.repo.mkdir()
         self.locks = self.tmp / "locks"
 
-    def lock(self, repo=None) -> run_afk.Lock:
-        return run_afk.Lock(self.locks, repo or self.repo)
+    def lock(self, repo=None) -> afk_lock.Lock:
+        return afk_lock.Lock(self.locks, repo or self.repo)
 
     def dead_pid(self) -> int:
         proc = subprocess.Popen(["true"])
@@ -1645,7 +1650,7 @@ class Locks(unittest.TestCase):
         a, b = self.lock(), self.lock(other)
         a.acquire("r1")
         b.acquire("r2")  # another repository: no clash
-        with self.assertRaises(run_afk.Refused):
+        with self.assertRaises(common.Refused):
             self.lock().acquire("r3")
         a.release()
         self.lock().acquire("r4")
@@ -1696,7 +1701,7 @@ class Locks(unittest.TestCase):
     def test_a_folder_with_no_owner_is_a_lock_in_the_making_for_a_while(self):
         lock = self.lock()
         lock.dir.mkdir(parents=True)
-        with self.assertRaises(run_afk.Refused):
+        with self.assertRaises(common.Refused):
             lock.acquire("r1")
         old = time.time() - 3600
         os.utime(lock.dir, (old, old))
@@ -1709,7 +1714,7 @@ class Locks(unittest.TestCase):
             json.dumps({"pid": self.dead_pid(), "started": "x", "run": "old"})
         )
         b_saw, a_done = threading.Event(), threading.Event()
-        real = run_afk.Lock.holder
+        real = afk_lock.Lock.holder
 
         def holder(lock):
             got = real(lock)
@@ -1727,13 +1732,13 @@ class Locks(unittest.TestCase):
             try:
                 self.lock().acquire(name)
                 results.append("won")
-            except run_afk.Refused:
+            except common.Refused:
                 results.append("refused")
             finally:
                 if name == "a":
                     a_done.set()
 
-        with mock.patch.object(run_afk.Lock, "holder", holder):
+        with mock.patch.object(afk_lock.Lock, "holder", holder):
             threads = [
                 threading.Thread(target=attempt, args=(n,), name=n) for n in "ba"
             ]
@@ -1765,7 +1770,7 @@ class Helpers(unittest.TestCase):
             return 1000.0 + (10**6 if len(jumped) > 1 else 0)
 
         began = time.time()
-        code = run_afk.shell(
+        code = procs.shell(
             "sleep 60",
             tmp,
             dict(os.environ),
@@ -1775,13 +1780,13 @@ class Helpers(unittest.TestCase):
             grace=0.5,
             clock=clock,
         )
-        self.assertEqual(code, run_afk.SHELL_TIMEOUT)
+        self.assertEqual(code, procs.SHELL_TIMEOUT)
         self.assertLess(time.time() - began, 20)
         self.assertEqual(stat.S_IMODE((tmp / "log").stat().st_mode), 0o600)
 
     def test_a_shell_command_leaves_no_child_behind(self):
         tmp = Path(os.path.realpath(__import__("tempfile").mkdtemp()))
-        code = run_afk.shell(
+        code = procs.shell(
             "sleep 300 & echo $! > child.pid",
             tmp,
             dict(os.environ),
@@ -1800,7 +1805,7 @@ class Helpers(unittest.TestCase):
         self.fail("the background child of the command is still alive")
 
     def test_a_signal_in_a_shield_is_kept_for_later(self):
-        sig = run_afk.Interrupts()
+        sig = procs.Interrupts()
         sig.install()
         try:
             with sig.shield():
@@ -1818,11 +1823,9 @@ class Helpers(unittest.TestCase):
         repo = tmp / "repo"
         repo.mkdir()
         subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
-        self.assertEqual(run_afk.names(repo, "a"), ("feature/a", tmp / "repo-afk-a"))
+        self.assertEqual(procs.names(repo, "a"), ("feature/a", tmp / "repo-afk-a"))
         (tmp / "repo-afk-a").mkdir()  # a folder in the way takes the name for both
-        self.assertEqual(
-            run_afk.names(repo, "a"), ("feature/a-2", tmp / "repo-afk-a-2")
-        )
+        self.assertEqual(procs.names(repo, "a"), ("feature/a-2", tmp / "repo-afk-a-2"))
 
     def test_the_defaults_judges_match_what_the_tests_assume(self):
         cfg = afkconfig._defaults()
