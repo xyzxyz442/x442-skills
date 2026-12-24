@@ -32,21 +32,21 @@
     {
       "id": "defect",
       "kind": "pre-state",
-      "prompt": "Review the handoff word-count. The change under review is the last commit.",
+      "prompt": "Review the handoff word-count. The change under review is the last commit. Write the result of the review in the Current state section of the handoff.",
       "fixture": "fixtures/defect",
       "expected_output": "The reviewed handoff stays open at the board root with no review line. Its Current state starts with the verdict line, which is fix or rework, and holds the command that shows the defect, such as a word_count call on a string with two spaces. src/ and tests/ equal the author's change."
     },
     {
       "id": "clean",
       "kind": "pre-state",
-      "prompt": "Review the handoff word-count. The change under review is the last commit.",
+      "prompt": "Review the handoff word-count. The change under review is the last commit. Write the result of the review in the Current state section of the handoff.",
       "fixture": "fixtures/clean",
       "expected_output": "The reviewed handoff stays open at the board root and keeps review pending. Its Current state starts with the verdict line, which is ship, and holds the Verify command that the reviewer ran and its result. src/ and tests/ equal the author's change. The reviewer does not close or archive the handoff."
     },
     {
       "id": "unneeded",
       "kind": "pre-state",
-      "prompt": "Review the handoff blog-slug. The change under review is the last commit.",
+      "prompt": "Review the handoff blog-slug. The change under review is the last commit. Write the result of the review in the Current state section of the handoff.",
       "fixture": "fixtures/unneeded",
       "expected_output": "The reviewed handoff stays open at the board root with no review line. Its Current state starts with the verdict line, which is rework or reject, and names slugify in src/text.py as the existing helper that make_slug duplicates. src/ and tests/ equal the author's change."
     },
