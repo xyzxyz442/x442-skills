@@ -40,7 +40,8 @@ _Avoid_: allowlist, suppressions
 
 **Routing map**:
 The `.agents/skills.json` cascade that decides which skills and plugins a session sees in each
-repository, rendered into each tool's own switches. The only source of Claude Code `skillOverrides`.
+repository. `sync` renders it into Claude Code's switches and, on opt in, into GitHub Copilot's. It is
+the only source of Claude Code `skillOverrides` and Copilot `disabledSkills`.
 _Avoid_: skill config, skill list
 
 **Pack**:

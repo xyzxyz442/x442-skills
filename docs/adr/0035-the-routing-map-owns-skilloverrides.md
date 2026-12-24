@@ -40,3 +40,9 @@ nothing else:
 [ADR 0037](0037-the-render-owns-pack-pointers.md) adds a fourth owned thing: each pack pointer file,
 `<repo>/.claude/skills/pack-<name>/SKILL.md`. The render owns that file whole. A hand edit to it is
 drift, as for the keys above.
+
+## Amendment — 2026-12-24, ADR 0045
+
+[ADR 0045](0045-the-render-owns-copilots-disabled-skills.md) adds a fifth owned thing, for a user who
+opts in. It is GitHub Copilot's `disabledSkills` key, in the user file and in each routed repo's local
+file.
