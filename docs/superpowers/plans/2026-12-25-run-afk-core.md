@@ -36,16 +36,8 @@ This plan covers slice 1 of the spec. The review session, the run branch and mer
 
 ## Before Task 1 — the live probe
 
-The main session runs this, not a sub-agent. It starts one real session, so the owner approves it first: one `claude-haiku-5-5` session with one sub-agent and `--max-budget-usd 0.50`. The probe files live in the scratchpad and are not committed.
-
-It answers these questions in a scratch repository:
-
-- [ ] A `PreToolUse` hook returns `ask` under `--permission-prompts none`. Is the call denied, and does the session go on?
-- [ ] The guard hook of Task 3 is set through `GIT_CONFIG_*`. Does it refuse a commit on `main` from the session and from its sub-agent?
-- [ ] Does a deny rule in a `--settings` file stop `git push` in auto mode?
-- [ ] Which fields of the `result` event hold the cost, the denials and the sub-agent count?
-
-Write the answers into the spec under "Verification". If the first or second answer is no, stop and take it to the owner.
+Done on 2026-12-25, with the owner's approval. Every check passed. The answers are in the spec, under
+"Verification".
 
 ## File structure
 
@@ -266,13 +258,16 @@ The settings file denies `Bash(git push)`, `Bash(git push *)`, `Bash(gh pr *)`, 
   - `test_ok_session_reads_cost_turns_and_denials`.
   - `test_error_result_is_error`: `is_error` true, also with exit code 0.
   - `test_no_result_event_is_error`.
+  - `test_several_result_events_are_joined`: denials in the first event, then an event with 0 turns. The
+    denials are kept, the turns are summed, and cost and sub-agents come from the last event. `text` is the last
+    result that is not empty.
   - `test_timeout_uses_the_wall_clock`: the clock is a parameter, and a jump past the limit ends the session at the next check.
   - `test_tick_can_end_the_session`: `hard-stop` comes back, and no child process is left.
   - `test_cap_denies_call_21`: feed `agent-cap.py` 21 payloads in parallel. Exactly one gets `deny`.
   - `test_settings_deny_push`.
 
 - [ ] **Step 2: Run them and see them fail.** Run: `python3 -I skills/sdlc/run-afk/scripts/test_session.py`.
-- [ ] **Step 3: Implement both scripts.** Use the field names that the probe recorded in the spec.
+- [ ] **Step 3: Implement both scripts.** Use the field names that the probe recorded in the spec, under "Verification".
 - [ ] **Step 4: Run the tests.** Expected: `OK`, in less than 20 seconds.
 - [ ] **Step 5: Commit** as `feat(feature): run one bounded claude session`.
 

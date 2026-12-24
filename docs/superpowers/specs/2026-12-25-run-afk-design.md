@@ -307,10 +307,13 @@ command of a handoff.
 
 ## Verification
 
-- **First, a live probe.** Two facts are not tested yet. The docs say that a call that would ask is denied under
-  `--permission-prompts none`; the probe checks that for a hook that asks too. The probe also checks that
-  the git guard holds inside a real session and inside its sub-agent. One short session tests both before
-  any other code. The owner approves its cost first.
+- **The live probe passed on 2026-12-25** with Claude Code 2.1.352, one Haiku session and one sub-agent, 0.14 USD.
+  - A hook that asks is denied under `--permission-prompts none`, and the session goes on.
+  - The guard refused a commit on `main` from the session and from its sub-agent.
+  - A deny rule in the `--settings` file stopped `git push` in auto mode.
+  - One session can send more than one `result` event, because a background sub-agent starts a new turn.
+    `total_cost_usd` and `subagent_stats.spawned` are totals, so the last event counts. `permission_denials`
+    and `num_turns` belong to one event, so the runner joins them. The last event can have no turn.
 - Unit tests drive the runner with a fake `claude` that replays fixed output. They cover each word,
   each limit, the wait, the chain and the fail-closed cases. No test makes an LLM call.
 - The guard tests use real git in a scratch folder. Each must fail when its hook is removed.
