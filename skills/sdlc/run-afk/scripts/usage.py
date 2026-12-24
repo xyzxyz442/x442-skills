@@ -192,6 +192,12 @@ def week(usage: Usage, model: str) -> float | None:
     return max(r.percent for r in rows) if rows else None
 
 
+def session(usage: Usage, model: str) -> float | None:
+    """The highest session percent that applies to model, or None when there is none."""
+    rows = [r for r in usage.rows or () if _applies(r, model) and _is_session(r)]
+    return max(r.percent for r in rows) if rows else None
+
+
 def _pct(value: float) -> str:
     return f"{value:g}%"
 

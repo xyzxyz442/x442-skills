@@ -168,6 +168,23 @@ class Week(unittest.TestCase):
         self.assertIsNone(usage.week(usage.Usage(None), SONNET))
 
 
+class SessionReading(unittest.TestCase):
+    def test_session_is_the_highest_applicable_session_row(self):
+        u = usage_of(
+            [
+                session(41),
+                limit("session_scoped", 70, group="session", model="Fable"),
+                limit("weekly_all", 90),
+            ]
+        )
+        self.assertEqual(usage.session(u, FABLE), 70)
+        self.assertEqual(usage.session(u, SONNET), 41)
+
+    def test_session_is_none_without_a_session_row(self):
+        self.assertIsNone(usage.session(usage_of([limit("weekly_all", 14)]), SONNET))
+        self.assertIsNone(usage.session(usage.Usage(None), SONNET))
+
+
 class Decide(unittest.TestCase):
     def setUp(self):
         root = Path(tempfile.mkdtemp())

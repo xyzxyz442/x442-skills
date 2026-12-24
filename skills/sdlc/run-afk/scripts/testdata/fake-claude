@@ -19,6 +19,8 @@ A plan entry is an object. Every key is optional, and the keys act in this order
    "lines": [{"type": "result", "is_error": false, "total_cost_usd": 0.4, "num_turns": 3}],
    "exit": 0}
 
+`--version` prints FAKE_CLAUDE_VERSION, or "2.1.352 (Claude Code)", and is not a call of the plan.
+
 A `/usage` call (`-p /usage`) plays an entry in the same way, so its entry holds the usage events in
 "lines". Any other call reads its prompt from stdin, as `claude -p` does.
 
@@ -44,6 +46,10 @@ SHOWN = ("AFK_", "GIT_CONFIG_", "FAKE_")
 
 def main() -> int:
     args = sys.argv[1:]
+    if args == ["--version"]:
+        # not a call of the plan: it is not recorded and it reads no prompt
+        print(os.environ.get("FAKE_CLAUDE_VERSION", "2.1.352 (Claude Code)"))
+        return 0
     prompt = None
     if "-p" in args:
         i = args.index("-p")

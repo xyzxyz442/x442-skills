@@ -513,3 +513,6 @@ docs/usage/diagrams/*.visual-check.json
 .delegate-agent/
 # The consent gate runs from here in every clone and worktree, but [Bb]in above ignores the folder.
 !.agents/bin/
+
+# run-afk: the brief copy that a build session leaves in its worktree
+.agents/afk/
