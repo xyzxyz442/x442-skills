@@ -60,6 +60,14 @@ def read_key(settings: Path, key: str) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def read_list(settings: Path, key: str) -> list[str]:
+    """The sorted list of text at `key`, or [] when it is absent. Another shape is refused."""
+    value = load_json(settings).get(key, [])
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ValueError(f"{settings}: '{key}' must be a list of text")
+    return sorted(value)
+
+
 def _indent(settings: Path) -> str:
     """The indent of the first indented line, so a rewrite keeps the file's own style."""
     if settings.is_file():
@@ -70,9 +78,9 @@ def _indent(settings: Path) -> str:
     return "  "
 
 
-def write_key(settings: Path, key: str, value: dict, dry_run: bool) -> bool:
+def write_key(settings: Path, key: str, value: dict | list, dry_run: bool) -> bool:
     data = load_json(settings)
-    if data.get(key, {}) == value:
+    if data.get(key, type(value)()) == value:
         return False
     if value:
         data[key] = value
@@ -190,11 +198,11 @@ def fingerprint(value: object) -> str:
     return hashlib.sha256(canon.encode()).hexdigest()[:16]
 
 
-def load_record(home: Path) -> dict[str, str]:
+def load_record(home: Path) -> dict:
     return load_json(home / RECORD)
 
 
-def save_record(home: Path, record: dict[str, str]) -> None:
+def save_record(home: Path, record: dict) -> None:
     _write(home / RECORD, json.dumps(dict(sorted(record.items())), indent=2) + "\n")
 
 

@@ -55,6 +55,10 @@ class ReadDescriptionTests(Base):
     def test_literal_block(self):
         self.assertEqual(self.read("description: |\n  one\n  two\n"), "one two")
 
+    def test_read_field_reads_another_key(self):
+        path = self.skill("s", 'name: "Debug Issue"\ndescription: Use for a\n')
+        self.assertEqual(pointer.read_field(path, "name"), "Debug Issue")
+
     def test_no_frontmatter_is_none(self):
         self.assertIsNone(pointer.read_description(self.skill("s", None)))
 

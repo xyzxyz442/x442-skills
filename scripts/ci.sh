@@ -90,6 +90,7 @@ job_installer() {
   step "test_owned.py" skills/engineering/setup-skill-routing/scripts python3 -I test_owned.py || rc=1
   step "test_cli.py" skills/engineering/setup-skill-routing/scripts python3 -I test_cli.py || rc=1
   step "test_pointer.py" skills/engineering/setup-skill-routing/scripts python3 -I test_pointer.py || rc=1
+  step "test_copilot.py" skills/engineering/setup-skill-routing/scripts python3 -I test_copilot.py || rc=1
   step "audit-skills test_fingerprint.py" skills/engineering/audit-skills/scripts python3 -I test_fingerprint.py || rc=1
   step "audit-skills test_inventory.py" skills/engineering/audit-skills/scripts python3 -I test_inventory.py || rc=1
   step "audit-skills test_use.py" skills/engineering/audit-skills/scripts python3 -I test_use.py || rc=1

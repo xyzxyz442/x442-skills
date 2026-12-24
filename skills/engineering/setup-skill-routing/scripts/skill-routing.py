@@ -15,7 +15,7 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 if sys.version_info < (3, 9):
@@ -24,6 +24,7 @@ if sys.version_info < (3, 9):
     )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copilot  # noqa: E402
 import owned  # noqa: E402
 import pointer  # noqa: E402
 import routing  # noqa: E402
@@ -39,6 +40,7 @@ class Target:
     kind: str
     new: object
     current: object
+    kept: list[str] = field(default_factory=list)  # Copilot names that are not ours
 
     @property
     def rkey(self) -> str:
@@ -47,6 +49,23 @@ class Target:
     @property
     def pointer(self) -> Path:
         return self.file.parent / "skills" / self.key / "SKILL.md"
+
+
+def _copilot_target(home: Path, file: Path, new: list[str] | None) -> Target:
+    """One Copilot list. `new` is None for a list that the map no longer writes.
+
+    A name that the last render did not write is the person's own when no installed skill has it.
+    The map cannot say anything about such a name, so it is kept and is never drift.
+    """
+    t = Target(file, copilot.KEY, "copilot", new or [], [])
+    listed = owned.read_list(file, copilot.KEY)
+    ours = {*t.new, *owned.load_record(home).get(t.rkey, [])}
+    t.kept = [name for name in listed if name not in ours]
+    if new is not None:
+        repo = None if file == copilot.user_file(home) else file.parents[2]
+        t.kept = copilot.unrecognized(home, repo, t.kept)
+    t.current = [name for name in listed if name not in t.kept]
+    return t
 
 
 def _pack_target(local: Path, key: str, new: str | None) -> Target:
@@ -77,7 +96,29 @@ def _memory_md(home: Path) -> Path:
 
 
 def _empty(value: object) -> bool:
-    return value is None or value == {}
+    return value is None or value == {} or value == []
+
+
+def _some(paths: list[Path]) -> str:
+    """At most three of `paths`, then how many more there are."""
+    more = f" and {len(paths) - 3} more" if len(paths) > 3 else ""
+    return ", ".join(str(p) for p in paths[:3]) + more
+
+
+def _plan_copilot(home: Path, repo: Path) -> tuple[list[Target], list[tuple[str, str]]]:
+    """The user list, one list for each git repo, and a warning for the other folders."""
+    names, by_target = copilot.resolve(home, routing.repo_targets(home, repo))
+    targets = [_copilot_target(home, copilot.user_file(home), names)]
+    no_repo = []
+    for target, new in by_target.items():
+        if (target / ".git").exists():
+            targets.append(_copilot_target(home, copilot.local_file(target), new))
+        elif new:
+            no_repo.append(target)
+    if not no_repo:
+        return targets, []
+    msg = f"{len(no_repo)} not the top of a git repo, so Copilot reads no list there: "
+    return targets, [("copilot.no_repo", msg + _some(no_repo))]
 
 
 def plan(
@@ -117,6 +158,10 @@ def plan(
             targets.append(
                 _pack_target(local, f"{routing.POINTER_PREFIX}{p.name}", text)
             )
+    if "copilot" in user.tools:
+        found_targets, found = _plan_copilot(home, repo)
+        targets += found_targets
+        warnings += found
     seen = {t.rkey for t in targets}
     for rkey in owned.load_record(home):
         file, _, key = rkey.rpartition("#")
@@ -127,10 +172,20 @@ def plan(
             targets.append(Target(path, key, "repo", {}, owned.read_key(path, key)))
         elif key.startswith(routing.POINTER_PREFIX):
             targets.append(_pack_target(path, key, None))
+        elif key == copilot.KEY:
+            targets.append(_copilot_target(home, path, None))
     return targets, warnings
 
 
-def _hand_edit(t: Target, record: dict[str, str]) -> bool:
+def _copilot_edits(t: Target, record: dict) -> tuple[list[str], list[str]]:
+    """The names that a person added against the map, and the names that they removed."""
+    current, new, last = set(t.current), set(t.new), set(record.get(t.rkey, []))
+    return sorted(current - new - last), sorted((new & last) - current)
+
+
+def _hand_edit(t: Target, record: dict) -> bool:
+    if t.kind == "copilot":
+        return any(_copilot_edits(t, record))
     if t.kind == "pack" and t.current is None:
         return False  # a deleted pointer holds no edit; the next sync writes it again
     if t.rkey in record:
@@ -138,7 +193,7 @@ def _hand_edit(t: Target, record: dict[str, str]) -> bool:
     return not _empty(t.current)
 
 
-def _drift(t: Target, record: dict[str, str]) -> bool:
+def _drift(t: Target, record: dict) -> bool:
     return t.current != t.new and _hand_edit(t, record)
 
 
@@ -163,6 +218,33 @@ def _unignored(targets: list[Target]) -> list[Path]:
         ):
             out.append(t.pointer)
     return out
+
+
+def _unignored_copilot(home: Path, targets: list[Target]) -> list[Path]:
+    """Copilot local files that hold a list, or will, and that git tracks or does not ignore."""
+    out = []
+    for t in targets:
+        if t.kind != "copilot" or t.file == copilot.user_file(home):
+            continue
+        repo = t.file.parents[2]
+        if (
+            (t.current or t.new)
+            and _git_ok(repo, "rev-parse", "--is-inside-work-tree")
+            and not _git_ok(repo, "check-ignore", "-q", copilot.IGNORE)
+        ):
+            out.append(t.file)
+    return out
+
+
+def _untrusted(home: Path, targets: list[Target]) -> list[Path]:
+    """Repos with a Copilot list that Copilot ignores, because it does not trust the folder."""
+    trusted = copilot.trusted(home)
+    repos = [
+        t.file.parents[2]
+        for t in targets
+        if t.kind == "copilot" and t.new and t.file != copilot.user_file(home)
+    ]
+    return [repo for repo in repos if not copilot.is_trusted(repo, trusted)]
 
 
 def _tracked_local(repo: Path) -> bool:
@@ -220,7 +302,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
     for check_id, msg in warnings:
         print(f"[warn] {check_id} {msg}")
     unignored, tracked = _unignored(targets), _tracked(targets)
-    if unignored or tracked:
+    unignored_copilot = _unignored_copilot(home, targets)
+    if unignored or tracked or unignored_copilot:
         for path in unignored:
             print(
                 f"refused: {path} is not ignored by git. Add {PACK_IGNORE} to .gitignore "
@@ -232,6 +315,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 "map. Untrack it (git rm --cached), or keep it local with "
                 "git update-index --skip-worktree."
             )
+        for path in unignored_copilot:
+            print(
+                f"refused: {path} is tracked or not ignored by git. Untrack it, and add "
+                f"**/{copilot.IGNORE} to the global ignore file."
+            )
         print("Nothing written.")
         return 1
     record = owned.load_record(home)
@@ -240,14 +328,30 @@ def cmd_sync(args: argparse.Namespace) -> int:
         for t in drifted:
             where = t.pointer if t.kind == "pack" else f"{t.file} {t.key}"
             print(f"drift: {where} changed since the last render")
+            if t.kind == "copilot":
+                extra, lost = _copilot_edits(t, record)
+                if extra:
+                    print(f"  the map does not hide: {', '.join(extra)}")
+                if lost:
+                    print(f"  the map hides, but the file lacks: {', '.join(lost)}")
         if any(t.kind == "pack" for t in drifted):
             print(
                 "A pointer is generated: move the edit into ~/.agents/skills.json, or "
                 "rerun with --discard."
             )
-        print(
-            "Import the entries you want to keep, or rerun with --discard. Nothing written."
-        )
+        if any(t.kind == "copilot" for t in drifted):
+            print(
+                "The map rules these names. To hide a skill, set its folder name to off "
+                "under 'skills' in ~/.agents/skills.json, or rerun with --discard to drop "
+                "the edit."
+            )
+        if any(t.kind != "copilot" for t in drifted):
+            print(
+                "Import the entries you want to keep, or rerun with --discard. "
+                "Nothing written."
+            )
+        else:
+            print("Nothing written.")
         return 2
     changed = 0
     for t in targets:
@@ -256,6 +360,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 did = owned.write_block(t.file, t.new, args.dry_run)
             elif t.kind == "pack":
                 did = owned.write_pointer(t.pointer, t.new, args.dry_run)
+            elif t.kind == "copilot":
+                names = sorted({*t.new, *t.kept})
+                did = t.current != t.new and owned.write_key(
+                    t.file, t.key, names, args.dry_run
+                )
             else:
                 did = owned.write_key(t.file, t.key, t.new, args.dry_run)
         except OSError as exc:
@@ -278,6 +387,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
         for t in targets:
             if _empty(t.new):
                 new_record.pop(t.rkey, None)
+            elif t.kind == "copilot":
+                new_record[t.rkey] = t.new  # the names, so a later sync knows its own
             else:
                 new_record[t.rkey] = owned.fingerprint(t.new)
         if new_record != record:
@@ -420,6 +531,9 @@ def cmd_check(args: argparse.Namespace) -> int:
             check_id, where = "memory.block", t.file
         elif t.kind == "pack":
             check_id, where = "repo.pack", t.pointer
+        elif t.kind == "copilot":
+            is_user = t.file == copilot.user_file(home)
+            check_id, where = f"copilot.{'user' if is_user else 'repo'}", t.file
         else:
             check_id, where = f"{t.kind}.{t.key}", t.file
         if t.current == t.new:
@@ -429,6 +543,18 @@ def cmd_check(args: argparse.Namespace) -> int:
             line("FAIL", check_id, f"{where}: {why}")
     for path in _unignored(targets):
         line("FAIL", "repo.pack_ignored", f"{path}: git does not ignore it")
+    for path in _unignored_copilot(home, targets):
+        line(
+            "FAIL", "copilot.local_ignored", f"{path}: git tracks or does not ignore it"
+        )
+    untrusted = _untrusted(home, targets)
+    if untrusted:
+        line(
+            "warn",
+            "copilot.untrusted",
+            f"{len(untrusted)} not trusted in Copilot, so it ignores the list there: "
+            + _some(untrusted),
+        )
     for target in routing.repo_targets(home, repo):
         states = routing.repo_states(target, home)
         for p in routing.resolve_packs(target, home)[0]:
@@ -442,12 +568,17 @@ def cmd_check(args: argparse.Namespace) -> int:
                         f"{routing.POINTER_PREFIX}{p.name} lists it twice",
                     )
     installed = routing.installed_skills(home / ".claude" / "skills")
+    if "copilot" in user.tools:
+        installed |= set(copilot.installed(home, None))
     missing = {k for k in user.skills if not routing.is_pattern(k)} - installed
     for p in user.places:
         # A place repo's own .claude/skills folder holds skills that only it lists.
         here = installed | routing.installed_skills(
             *(path / ".claude" / "skills" for path in p.paths)
         )
+        if "copilot" in user.tools:
+            for path in p.paths:
+                here |= set(copilot.installed(home, path))
         missing |= {k for k in p.skills if not routing.is_pattern(k)} - here
     if missing:
         line("warn", "skill.not_installed", ", ".join(sorted(missing)))
