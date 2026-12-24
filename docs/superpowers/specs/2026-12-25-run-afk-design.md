@@ -139,27 +139,36 @@ session gets a brief and returns a result. This is the contract of `x442-swarm-h
 
 ## Skills in a run
 
-The run does not copy a skill. Each session follows the installed one, as an attended session does.
+The x442 suite comes first. An outside skill fills a step only where the suite has no owner. The run copies
+no skill: each session follows the installed one, as an attended session does.
 
-| Step   | Skills                                                                                     |
-| ------ | ------------------------------------------------------------------------------------------ |
-| Plan   | `superpowers:writing-plans`, only when the handoff has no `plan:`                          |
-| Build  | `superpowers:subagent-driven-development` (SDD) with `superpowers:test-driven-development` |
-| Bug    | `x442-debug` finds the cause before the build, when the handoff reports a defect           |
-| Review | `x442-review-handoff` with its own tiers, so a big diff gets its two axis sub-agents       |
-| Fix    | `superpowers:receiving-code-review`, on the proven findings only                           |
-| Learn  | `x442-retro` in AFK mode                                                                   |
+| Step            | Owner                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------- |
+| Pick up, slice  | `x442-run-handoff`: the claim, the slices and the boxes in `## Verify`                    |
+| Brief, dispatch | `x442-swarm-handoff`: its worker prompt, worker rules, result words and `export`/`import` |
+| Sub-agents      | `x442-run-delegate-agent`: the permitted agents, the brief rules and the consent gate     |
+| Find a cause    | `x442-debug`, before the build, when the handoff reports a defect                         |
+| Check the text  | `x442-check-skill`, at each commit                                                        |
+| Review          | `x442-review-handoff` with its own tiers, so a big diff gets its two axis sub-agents      |
+| Fix             | The build owner again, on the proven findings only                                        |
+| Learn           | `x442-retro` in AFK mode, with the newest `x442-audit-skills` diff as evidence            |
+| Return, close   | `x442-review-handoff` and `x442-run-handoff`, with the owner present                      |
+| Write a plan    | outside: `superpowers:writing-plans`, only when the handoff has no `plan:`                |
+| Build the plan  | outside: `superpowers:subagent-driven-development` (SDD), which also works test first     |
 
+- The two outside steps follow the accepted SDLC plan of 2026-12-03, phases 3 and 5. The suite routes to a
+  plan engine and does not rebuild one (ADR 0001). `x442-swarm-handoff` already builds with SDD.
+- A run is a swarm of one worker at a time, with the yes given before the owner leaves. The swarm skill
+  itself does not run, because it waits for a yes in the session and starts workers in parallel.
 - SDD already runs without a pause between tasks. It records each ruling that it makes alone. The build
   session returns those rulings as open calls when a person must judge them.
-- A plan with one task is built in the session, with `superpowers:executing-plans`.
+- Without the superpowers plugin, the build falls back as the swarm's worker prompt says.
 - A step that waits for a person does not run: `superpowers:brainstorming`, `grilling` and
   `superpowers:finishing-a-development-branch`. The rules file `.agents/delegate/worker.md` gets an AFK
   section that says so. It says to return an open call in place of a question.
 - When a skill needs a yes to a sub-agent count, the yes to the plan covers it, up to `agentsPerSession`.
 - Sub-agents use the agents that the repository permits in `delegate.json`. The consent gate stays on.
   On 2026-12-25 it let two plain sub-agent requests pass with no question.
-- `x442-swarm-handoff` does not run here, because a run builds one handoff at a time.
 
 **Count.** The plan shows sessions and sub-agents apart. The estimate for a build is `tasks × 3 + 1`, as in the
 swarm. A review adds at most 2. A handoff with no plan shows `unknown`, and `agentsPerSession` is
