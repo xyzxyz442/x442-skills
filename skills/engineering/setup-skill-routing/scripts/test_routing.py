@@ -341,5 +341,42 @@ class PackTests(Base):
         self.assertNotIn("x442-a", states)
 
 
+class ToolsTests(Base):
+    def test_tools_default_is_claude(self):
+        self.user({"skills": {}})
+        self.assertEqual(routing.user_layer(self.home).tools, ("claude",))
+
+    def test_tools_reads_copilot(self):
+        self.user({"tools": ["claude", "copilot"]})
+        self.assertEqual(routing.user_layer(self.home).tools, ("claude", "copilot"))
+
+    def test_tools_shape_refused(self):
+        for bad in (
+            "copilot",
+            [],
+            ["copilot"],
+            ["claude", "acme"],
+            ["claude", 1],
+            {"claude": True},
+        ):
+            with self.subTest(bad=bad):
+                self.user({"tools": bad})
+                with self.assertRaisesRegex(routing.LayerError, "'tools' must") as ctx:
+                    routing.user_layer(self.home)
+                self.assertTrue(str(ctx.exception).startswith(str(self.home)))
+
+    def test_tools_only_in_user(self):
+        write_json(self.repo / ".agents" / "skills.json", {"tools": ["claude"]})
+        with self.assertRaisesRegex(
+            routing.LayerError, "'tools'.*not allowed in a repo layer"
+        ):
+            routing.cascade(self.repo, self.home)
+
+    def test_repo_states_takes_installed(self):
+        self.user({"skills": {"acme-*": "off"}})
+        states = routing.repo_states(self.home, self.home, {"acme-only-copilot"})
+        self.assertEqual(states, {"acme-only-copilot": "off"})
+
+
 if __name__ == "__main__":
     unittest.main()

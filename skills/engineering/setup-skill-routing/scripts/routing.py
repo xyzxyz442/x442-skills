@@ -14,9 +14,10 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 STATES = ("on", "off", "name-only", "user-invocable-only")
+TOOLS = ("claude", "copilot")
 LAYER_FILE = Path(".agents") / "skills.json"
 _KEYS = {
-    "user": {"skills", "memory", "places", "packs"},
+    "user": {"skills", "memory", "places", "packs", "tools"},
     "workspace": {"skills", "plugins", "packs"},
     "repo": {"skills", "plugins", "packs"},
 }
@@ -62,6 +63,7 @@ class Layer:
     memory: dict[str, str] | None = None
     places: list[Place] = field(default_factory=list)
     packs: dict = field(default_factory=dict)
+    tools: tuple[str, ...] = ("claude",)
 
 
 def _norm(path: Path) -> Path:
@@ -87,6 +89,18 @@ def _plugins(path: Path, data: object) -> dict[str, bool]:
     if not isinstance(data, dict) or any(v is not False for v in data.values()):
         raise LayerError(f"{path}: 'plugins' must map plugin ids to false")
     return dict(data)
+
+
+def _tools(path: Path, data: object) -> tuple[str, ...]:
+    if (
+        not isinstance(data, list)
+        or "claude" not in data
+        or any(tool not in TOOLS for tool in data)
+    ):
+        raise LayerError(
+            f"{path}: 'tools' must be a list of {list(TOOLS)} that holds 'claude'"
+        )
+    return tuple(data)
 
 
 def _pack_name(path: Path, name: object) -> None:
@@ -205,6 +219,7 @@ def load_layer(path: Path, kind: str, home: Path) -> Layer:
         memory,
         [parse_place(path, p, home) for p in places],
         packs,
+        _tools(path, data.get("tools", ["claude"])),
     )
 
 
@@ -278,9 +293,16 @@ def _repo_installed(target: Path, home: Path) -> set[str]:
     return installed_skills(home / ".claude" / "skills", target / ".claude" / "skills")
 
 
-def repo_states(target: Path, home: Path) -> dict[str, str]:
-    """Each named or matched skill's state in `target`. A skill absent here is `on`."""
-    installed = _repo_installed(target, home)
+def repo_states(
+    target: Path, home: Path, installed: set[str] | None = None
+) -> dict[str, str]:
+    """Each named or matched skill's state in `target`. A skill absent here is `on`.
+
+    `installed` is the set of skill folders that patterns expand to; None means the folders that
+    Claude Code reads.
+    """
+    if installed is None:
+        installed = _repo_installed(target, home)
     skills: dict[str, str] = {}
     for layer in cascade(target, home):
         skills.update(expand(layer.skills, installed))
