@@ -4,7 +4,9 @@ description: >-
   Use when committing a change that adds or edits a skill or a governance doc, when a pre-commit
   run fails with a check-skill ID such as W1 or F2, or when you set up the skill lint in a repo
   that authors skills. Runs a no-LLM check of frontmatter, links, emoji, destructive commands and
-  sentence length against a two-way baseline. Chains after setup-project-tooling.
+  sentence length against a two-way baseline. Also grades the harness of a skill and, on request,
+  measures what a skill changes — "does this skill help", "a/b this skill". Chains after
+  setup-project-tooling.
 ---
 
 # check-skill
@@ -14,7 +16,8 @@ only) reads the markdown files that a repo lists in `.check-skill.json`. It appl
 and compares the finding counts with a committed baseline.
 
 The check is tier 0 of the skill governance design. It is fast, offline and exact, so it can run
-at pre-commit. See the [design spec](../../../docs/superpowers/specs/2026-12-08-governance-check-skill-design.md)
+at pre-commit. [Tier 1](#tier-1--grade-the-harness) proves the graders of a skill, with no LLM.
+[Tier 2](#tier-2--measure-a-skill) measures a skill with real agent sessions, and only on request. See the [design spec](../../../docs/superpowers/specs/2026-12-08-governance-check-skill-design.md)
 for the reasons behind each rule.
 
 In this file, `SKILL_DIR` means the folder that holds this `SKILL.md`. The scripts live in
@@ -26,6 +29,8 @@ In this file, `SKILL_DIR` means the folder that holds this `SKILL.md`. The scrip
 - When a pre-commit run fails with a check-skill ID (`F1` to `W2`) and you must read the failure.
 - When you set up the check in a repo that authors skills.
 - When a fix lowers a finding count and the check asks you to lower the baseline.
+- When you add or change a harness workspace for a skill, and want to know that its graders work.
+- When the person asks if a skill helps an agent.
 
 A repo that has no `AGENTS.md` yet starts with [initial-project](../initial-project/SKILL.md).
 A repo that has no commit hooks yet starts with
@@ -230,12 +235,79 @@ It exits non-zero on any `[FAIL]`. With `--json` it prints every finding with a 
 | `check.clean`    | A warning, "check skipped", when `.check-skill.json` is absent         |
 | `hook.wired`     | A warning when no hook file calls `check-skill.py`                     |
 
-## What tier 0 does not cover yet
+## Tier 1 — grade the harness
 
-- Tiers 1 and 2: the harness extraction and the agent A/B run.
-- The suite audit, the upstream ledger and the monthly watch.
+A skill repo keeps one workspace for each skill in `harness/NAME-workspace/`. A workspace holds
+`evals/evals.json`, `fixtures/` and `grade.py`. The shared library is in `SKILL_DIR/scripts/harness/`.
+Tier 1 starts no LLM.
+
+```bash
+python3 -I SKILL_DIR/scripts/harness/run-evals.py [--root DIR] [--workspace NAME] [--out DIR]
+```
+
+- A `post-state`, `precondition` or `behavioral` case must pass every expectation.
+- A `pre-state` case is an input for an agent. It is graded untouched and must fail at least one
+  expectation. A message `passes untouched` means that its label or its grader is wrong.
+- A grader that runs the installer itself makes a `behavioral` case, not a `pre-state` case.
+
+| Module            | Purpose                                                                        |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `grade_common.py` | Assertions, the verifier wrapper, git isolation and the CLI of each `grade.py` |
+| `run-evals.py`    | Grades every case of every workspace                                           |
+| `aggregate.py`    | Rolls the `grading.json` files of an iteration into `benchmark.json` and `.md` |
+| `reorg.py`        | Puts raw run folders into the layout that `aggregate.py` reads                 |
+| `ab-eval.py`      | Plans, runs and grades tier 2                                                  |
+
+## Tier 2 — measure a skill
+
+`ab-eval.py` runs the `pre-state` cases of a workspace with and without the skill. It uses
+[`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), so it needs Claude Code. In
+another tool, say that tier 2 is not available there.
+
+1. Print the plan. It starts no session.
+
+   ```bash
+   python3 -I SKILL_DIR/scripts/harness/ab-eval.py NAME-workspace [--case ID] [--runs N] [--one-arm]
+   ```
+
+2. Write the preregistration in the `ab` key of `evals.json`, and commit it.
+3. Show the person the number of sessions and the estimate. Wait for a yes.
+4. Prove the setup with one session: `--case ID --one-arm --run --max-cost USD`.
+5. Ask again, then run the pilot: every case, both arms, one run.
+6. Ask again before `--runs 3`. The script refuses more than 3.
+
+The USD figure is the list price of the tokens. On a subscription the sessions count against the plan
+limits and no bill follows. State this when you ask.
+
+| Field of `ab`                  | Meaning                                                               |
+| ------------------------------ | --------------------------------------------------------------------- |
+| `model`                        | The model of every session                                            |
+| `session_estimate_usd`         | The measured cost of one session                                      |
+| `bars`                         | `with_skill_all` is the lowest rate, `shared_delta` the lowest gain   |
+| `decisions`                    | What you do for each outcome: `met`, `with_low`, `delta_low`          |
+| `stop`                         | The conditions that end the work early                                |
+| `skill_only`                   | The expectations that only a reader of the skill can meet             |
+| `copy`                         | Files to place in the workspace, from a repo path to a workspace path |
+| `max_turns`, `timeout_seconds` | The limits of a session. The defaults are 60 and 900                  |
+
+Read the result in this order:
+
+- `partial` or a `PROBLEM` line: there is no verdict. Fix the cause before another run.
+- `skill opened`: when the skill did not open, the run says nothing about its body. Fix the
+  `description` first.
+- `shared checks`: the delta that the bar applies to. `all checks` favours the skill, because the other
+  arm cannot know the conventions of the skill.
+
+Results go to `harness/NAME-workspace/iterations/iteration-N/`. Commit `ab.json`, `benchmark.json`,
+`benchmark.md`, each `grading.json` and `timing.json`, and your `analyst_notes.md`. The `outputs/`
+folders stay out of git. One run for each arm shows a direction, not a proof.
+
+## What this skill does not cover
+
+- A test that a description fires on the right prompts, a pressure test, and an LLM judge.
 - A copy of the check inside another repo. Other repos run it from the installed skill folder.
 - A check of handoff docs on a board.
 
-The [design spec](../../../docs/superpowers/specs/2026-12-08-governance-check-skill-design.md)
-lists these as non-goals and names the follow-up work.
+The [tier 0 design](../../../docs/superpowers/specs/2026-12-08-governance-check-skill-design.md) and
+the [tier 1 and 2 design](../../../docs/superpowers/specs/2026-12-24-check-skill-tiers-1-2-design.md)
+give the reasons.

@@ -31,4 +31,4 @@ it will reuse (same `eval-<id>/{with_skill,without_skill}/run-N/grading.json` la
 in an isolated checkout, not in-place), then graded. `without_skill` grades the fixture directly.
 Only `grading.json` + `timing.json` per run and `benchmark.{json,md}` are committed; the produced
 project trees (`outputs/`) are gitignored. Regenerate the benchmark from the committed grading.json
-with `python3 harness/lib/aggregate.py harness/setup-graph-hooks-workspace/iterations/iteration-1`.
+with `python3 skills/engineering/check-skill/scripts/harness/aggregate.py harness/setup-graph-hooks-workspace/iterations/iteration-1`.

@@ -5,7 +5,7 @@
   "notes": "x442-review-handoff is a discipline and ships no verify-*.sh, so grade.py checks what a reviewer agent leaves behind, as the debug grader does. `defect`, `clean` and `unneeded` are pre-state inputs (kind pre-state): the runner builds the repo with prepare(case) (the fixture as a baseline commit, then authors/<case>.patch as the author change), the agent reviews the handoff, then grade.py grades the produced git repo. Graded raw it fails by design: no verdict line. `proofs` is the post-state case that run-evals can score: it replays a committed good and several bad patch series on each case and asserts that the grader passes the good one and that each bad series fails exactly the expectations BAD names. A patch series stands in for a git history, because a committed fixture cannot hold a .git. The agent run is opt-in, through ab-eval.py and the `ab` key. CI starts no agent and no LLM call.",
   "ab": {
     "model": "claude-opus-5-6",
-    "session_estimate_usd": 0.83,
+    "session_estimate_usd": 0.4,
     "max_turns": 60,
     "timeout_seconds": 900,
     "copy": {
