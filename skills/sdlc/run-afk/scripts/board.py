@@ -27,6 +27,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import time
@@ -84,16 +85,40 @@ def _line(text: object) -> str:
     return " ".join(flat.split())
 
 
-def _block(text: object) -> str:
-    """Several lines, with the control characters other than the line break turned to spaces."""
+def _one(text: object) -> str:
+    """One line for the board: `_line`, and a comment mark made visible so that it opens nothing."""
+    return _line(text).replace("<!--", "&lt;!--")
+
+
+_HEADING_ANY = re.compile(r"^ {0,3}#{1,6}(?=\s|$)")
+_HEADING_TOP = re.compile(r"^ {0,3}#{1,2}(?=\s|$)")
+_RULE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+
+
+def _block(text: object, own_headings: bool = False) -> str:
+    """Several lines for the board, with each line that the board would read as structure escaped.
+
+    A line break stays. Any other control character becomes a space. A line that is a heading, a
+    setext underline or `---`, a code fence, or that holds a comment mark gets a visible escape (a
+    backslash in front, or `&lt;` for the comment), so that the text cannot make a section, a
+    frontmatter or a comment. With `own_headings`, a heading of the third level or deeper and a
+    code fence stay, because the runner writes them itself.
+    """
     rows = str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    flat = [
-        "".join(
+    out = []
+    for row in rows:
+        row = "".join(
             " " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in row
         ).rstrip()
-        for row in rows
-    ]
-    return "\n".join(flat).strip("\n")
+        head = _HEADING_TOP if own_headings else _HEADING_ANY
+        if (
+            head.match(row)
+            or _RULE.match(row)
+            or (not own_headings and _FENCE.match(row))
+        ):
+            row = "\\" + row
+        out.append(row.replace("<!--", "&lt;!--"))
+    return "\n".join(out).strip("\n")
 
 
 def _arg(text: str) -> str:
@@ -158,18 +183,41 @@ def _items(value: str) -> tuple[str, ...]:
     return tuple(part for part in parts if part)
 
 
-def _scan(lines: list[str]) -> list[tuple[str, str | None]]:
+def _comment_end(lines: list[str], i: int) -> tuple[int, int] | None:
+    """Where the comment that starts on line i ends: the line and the column after `-->`.
+
+    A comment never runs past a heading of any level, so one with no end before a heading is None.
+    """
+    first = lines[i]
+    at = first.find("-->", first.find("<!--") + 4)
+    if at >= 0:
+        return i, at + 3
+    for j in range(i + 1, len(lines)):
+        if _HEADING_ANY.match(lines[j]):
+            return None
+        at = lines[j].find("-->")
+        if at >= 0:
+            return j, at + 3
+    return None
+
+
+def _scan(lines: list[str], strict: bool = False) -> list[tuple[str, str | None]]:
     """For each line, the line with its comments cut out, and the heading it is, if any.
 
     A fenced block is text: a heading inside it is no heading, and a comment mark inside it is no
-    comment. A comment that never closes ends at the next `## ` heading. Only `## ` and `### `
-    lines are headings.
+    comment. Only `## ` and `### ` lines are headings.
+
+    By default a comment starts at `<!--` anywhere in a line, as the CLI reads a doc, and one that
+    never closes ends at the next `## ` heading. With `strict`, for text that a session wrote, only
+    a line that starts with `<!--` (after spaces) opens a comment, a comment with no end is text,
+    and no comment runs past a heading of any level.
     """
     out: list[tuple[str, str | None]] = []
     fence: str | None = None
     in_comment = False
-    for line in lines:
-        text = line
+    i = 0
+    while i < len(lines):
+        text = lines[i]
         if in_comment:
             if text.startswith("## "):
                 in_comment = False
@@ -178,28 +226,39 @@ def _scan(lines: list[str]) -> list[tuple[str, str | None]]:
                 in_comment = False
             else:
                 out.append(("", None))
+                i += 1
                 continue
         mark = _FENCE.match(text)
         if fence is not None:
             if mark and mark.group(1)[0] == fence:
                 fence = None
             out.append((text, None))
+            i += 1
             continue
         if mark:
             fence = mark.group(1)[0]
             out.append((text, None))
+            i += 1
             continue
-        while "<!--" in text:
-            before, rest = text.split("<!--", 1)
-            if "-->" in rest:
-                text = before + rest.split("-->", 1)[1]
-            else:
-                text = before
-                in_comment = True
-                break
+        if strict:
+            end = _comment_end(lines, i) if text.lstrip().startswith("<!--") else None
+            if end is not None:
+                out.extend(("", None) for _ in range(i, end[0]))
+                i = end[0]
+                text = lines[i][end[1] :]
+        else:
+            while "<!--" in text:
+                before, rest = text.split("<!--", 1)
+                if "-->" in rest:
+                    text = before + rest.split("-->", 1)[1]
+                else:
+                    text = before
+                    in_comment = True
+                    break
         trimmed = text.rstrip()
         is_head = trimmed.startswith("## ") or trimmed.startswith("### ")
         out.append((text, trimmed if is_head else None))
+        i += 1
     return out
 
 
@@ -280,17 +339,26 @@ def read_result(brief: Path) -> BriefResult | None:
     stop = next(
         (i for i in range(start + 1, len(lines)) if _END in lines[i]), len(lines)
     )
-    parts = _split(_scan(lines[start + 1 : stop]), "### ")
+    parts = _split(_scan(lines[start + 1 : stop], strict=True), "### ")
     evidence = parts.get("Evidence", "").strip()
     if not evidence:
         return None
-    calls = []
+    calls: list[str] = []
+    going = False  # the last line belongs to an item, so an indented line continues it
     for row in parts.get("Open questions and follow-ups", "").split("\n"):
-        row = row.strip()
-        if row[:2] in ("- ", "* "):
-            call = _line(row[2:])
-            if call and call.lower().strip(" .") not in NOTHING:
-                calls.append(call)
+        text = row.strip()
+        if not text:
+            going = False
+        elif going and row[:1] in (" ", "\t"):
+            # an indented line goes on with the call above it, so its RISK part is kept
+            more = text[2:] if text[:2] in ("- ", "* ") else text
+            calls[-1] = _line(f"{calls[-1]} {more}")
+        elif text[:2] in ("- ", "* "):
+            calls.append(_line(text[2:]))
+            going = True
+        else:
+            going = False
+    calls = [c for c in calls if c and c.lower().strip(" .") not in NOTHING]
     return BriefResult(status, evidence, tuple(calls))
 
 
@@ -377,23 +445,32 @@ class Board:
     def _exec(
         self, argv: list[str], cwd: Path, name: str
     ) -> subprocess.CompletedProcess:
+        """Run argv in its own process group. On a time limit the whole group is killed."""
         try:
-            return subprocess.run(
+            proc = subprocess.Popen(
                 argv,
                 cwd=cwd,
                 env=self._env,
                 stdin=subprocess.DEVNULL,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
                 errors="replace",
-                timeout=self.TIMEOUT,
+                start_new_session=True,
             )
-        except subprocess.TimeoutExpired as err:
-            raise BoardError(
-                f"{name} timed out after {self.TIMEOUT:g} seconds"
-            ) from err
         except OSError as err:
             raise BoardError(f"{name} could not start: {err}") from err
+        try:
+            out, err = proc.communicate(timeout=self.TIMEOUT)
+        except subprocess.TimeoutExpired as exc:
+            _kill(proc)
+            raise BoardError(
+                f"{name} timed out after {self.TIMEOUT:g} seconds"
+            ) from exc
+        except BaseException:
+            _kill(proc)
+            raise
+        return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
     def _cli(self, *args: str) -> str:
         """Run the board CLI from the repository. A failure raises with the end of its stderr."""
@@ -538,17 +615,26 @@ class Board:
         """Write the open calls into `## Open calls`, then publish with `handoff checkpoint`.
 
         The lease must be this run's. Text that is in the section already stays, and a call that is
-        in it already is not added again. An older doc gets the section.
+        in it already is not added again. An older doc gets the section. When the checkpoint fails,
+        the doc goes back to the bytes it had, because the next release publishes the whole doc.
+        No line of the text can make a heading, a fence or a comment (see `_block`).
         """
-        calls = [call for call in (_line(c) for c in open_calls) if call]
-        if calls:
-            _add_open_calls(self._path(id), calls)
+        calls = [call for call in (_one(c) for c in open_calls) if call]
         words = _block(text)
-        self._cli("checkpoint", id, *([_arg(words)] if words else []))
+        path = self._path(id)
+        original = path.read_bytes()
+        try:
+            if calls:
+                _add_open_calls(path, calls)
+            self._cli("checkpoint", id, *([_arg(words)] if words else []))
+        except BaseException:
+            # A refused checkpoint must leave nothing behind: the next release publishes the whole doc.
+            path.write_bytes(original)
+            raise
 
     def hand_back(self, id: str, note: str) -> None:
         """Release the lease and put the handoff up for review, with one line of note."""
-        words = _line(note)
+        words = _one(note)
         self._cli("release", id, "--for-review", *([_arg(words)] if words else []))
 
     def file_report(self, run: str, title: str, body: str) -> str:
@@ -557,6 +643,10 @@ class Board:
         The doc is committed alone and pushed. When the board is not a repository of its own, the
         file is left written and nothing is committed. A push that fails is a warning, because the
         next write to the board carries the commit. Any other failure raises. Return the doc id.
+
+        The body is pushed without a secret scan, because the CLI has no scan for the body of a
+        standalone doc. The caller must pass no unscanned worker text in the title or the body.
+        Headings of the third level and deeper, and code fences, stay in the body.
         """
         day = time.strftime("%Y-%m-%d")
         stem, n = f"afk-{day}", 1
@@ -570,13 +660,13 @@ class Board:
             "--role",
             "reference",
             "--title",
-            _line(title) or stem,
+            _arg(_one(title) or stem),
             "--note",
             _line(f"afk run {run}"),
         )
         path = self._path(stem)
         doc = _parse(path)
-        _put_summary(path, _block(body))
+        _put_summary(path, _block(body, own_headings=True))
         self._commit(path, doc.id)
         return doc.id
 
@@ -585,7 +675,13 @@ class Board:
         if top.returncode != 0 or os.path.realpath(
             top.stdout.strip()
         ) != os.path.realpath(self.board):
-            return  # not a repository of its own: the target repository is never committed here
+            # not a repository of its own: the target repository is never committed here
+            print(
+                f"run-afk: warning: the report {id} is written in {path} and not committed, "
+                "because the board is inside the target repository",
+                file=sys.stderr,
+            )
+            return
         for step in (
             ("add", "--", str(path)),
             (
@@ -615,6 +711,15 @@ class Board:
                 f"({_tail(pushed.stderr) or 'no reason given'}); the next board write carries it",
                 file=sys.stderr,
             )
+
+
+def _kill(proc: subprocess.Popen) -> None:
+    """Kill the process group of a call, so that no part of it goes on in the background."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    proc.communicate()
 
 
 # --- select, helpers ----------------------------------------------------------------------------

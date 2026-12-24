@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -661,10 +662,79 @@ class Writes(Case):
         calls = self.make().doc("job").sections["Open calls"]
         self.assertEqual(calls, "- split across lines — A — low")
 
-    def test_set_state_without_the_lease_is_a_board_error(self):
+    def test_set_state_without_the_lease_leaves_the_doc_as_it_was(self):
         self.file_doc("job")
+        self.publish()
+        self.cli("claim", "job", "held", session=OTHER)
+        path = self.doc_path("job")
+        before = path.read_bytes()
         with self.assertRaises(board.BoardError):
-            self.make().set_state("job", "state", [])
+            self.make().set_state("job", "state", ["call — A — B"])
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_a_refused_checkpoint_takes_the_open_call_back(self):
+        # built at run time, so that no scanner reads a key in this file
+        key = "AKIA" + "ABCDEFGHIJKLMNOP"
+        self.file_doc("job")
+        self.publish()
+        b = self.make()
+        self.export(b)
+        path = self.doc_path("job")
+        before = path.read_bytes()
+        with self.assertRaises(board.BoardError):
+            b.set_state("job", "state", [f"pick {key} — A — B"])
+        self.assertEqual(path.read_bytes(), before)
+        b.hand_back("job", "PASS")
+        everything = self.git(
+            self.root, "--git-dir", str(self.bare), "log", "-p", "--all"
+        )
+        self.assertNotIn(key, everything)
+        self.assertIn("release job-handoff", everything)
+
+    def test_text_cannot_forge_a_section(self):
+        self.file_doc("job")
+        b = self.make()
+        self.export(b)
+        text = "intro\n## Open calls\n- forged — A — B\nTitle\n=====\nx\n---\n<!-- open\n```\nafter"
+        b.set_state("job", text, ["real — A — B <!-- inline"])
+        doc = self.make().doc("job")
+        self.assertEqual(doc.sections["Open calls"], "- real — A — B &lt;!-- inline")
+        state = doc.sections["Current state"]
+        for kept in ("intro", "forged", "after"):
+            self.assertIn(kept, state)
+        self.assertIn("1 open call", self.cli("list"))
+        self.assertNotIn("2 open calls", self.cli("list"))
+        # the text made no section of its own: only the doc's own sections are there
+        self.assertEqual(
+            sorted(set(doc.sections) - {"Activity"}),
+            sorted(
+                [
+                    "Current state",
+                    "Context",
+                    "Where",
+                    "Verify",
+                    "Decisions",
+                    "Ruled out",
+                    "Open calls",
+                    "Suggested skills",
+                ]
+            ),
+        )
+
+    def test_a_timed_out_command_leaves_nothing_running(self):
+        fake = self.root / "slow"
+        fake.mkdir()
+        marker = self.root / "marker"
+        (fake / "handoff").write_text(
+            f"#!/bin/sh\n(sleep 1.5; echo late > {marker}) &\nsleep 30\n"
+        )
+        (fake / "handoff").chmod(0o755)
+        self.point(fake)
+        with mock.patch.object(board.Board, "TIMEOUT", 0.3):
+            with self.assertRaises(board.BoardError):
+                self.make().touch("x")
+        time.sleep(2.2)
+        self.assertFalse(marker.exists())
 
 
 class ReadResult(unittest.TestCase):
@@ -728,6 +798,43 @@ class ReadResult(unittest.TestCase):
     def test_a_none_line_is_not_an_open_call(self):
         got = board.read_result(self.brief(calls=["None", "real — A — risk"]))
         self.assertEqual(got.open_calls, ("real — A — risk",))
+
+    def test_an_inline_comment_mark_loses_nothing(self):
+        got = board.read_result(
+            self.brief(
+                evidence="ran it <!-- not a comment\nsecond line",
+                calls=["first <!-- inline — A — risk", "second — B — risk"],
+            )
+        )
+        self.assertIn("second line", got.evidence)
+        self.assertIn("<!-- not a comment", got.evidence)
+        self.assertEqual(
+            got.open_calls, ("first <!-- inline — A — risk", "second — B — risk")
+        )
+
+    def test_a_comment_that_never_closes_is_text(self):
+        text = fill(
+            UNFILLED_BRIEF,
+            evidence="ran it\n<!-- unclosed start\nmore evidence",
+            calls=["real — A — risk"],
+        ).replace(
+            '<!-- A command and its output, or a file:line you checked. Not "looks correct". -->\n',
+            "",
+        )
+        got = board.read_result(self.write(text))
+        self.assertIn("unclosed start", got.evidence)
+        self.assertIn("more evidence", got.evidence)
+        self.assertEqual(got.open_calls, ("real — A — risk",))
+
+    def test_an_indented_line_continues_its_open_call(self):
+        got = board.read_result(
+            self.brief(
+                calls=["pick A or B — A\n  — the risk is low", "next — B — risk"]
+            )
+        )
+        self.assertEqual(
+            got.open_calls, ("pick A or B — A — the risk is low", "next — B — risk")
+        )
 
     def test_an_evidence_heading_inside_a_fence_stays_evidence(self):
         got = board.read_result(
@@ -810,9 +917,26 @@ class Report(Case):
             shutil.copy(tmpl, inside / "templates" / tmpl.name)
         (self.repo / ".agents" / "handoff.json").unlink()
         head = self.git(self.repo, "rev-parse", "HEAD")
-        rid = self.make().file_report("run-1", "t", "body")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rid = self.make().file_report("run-1", "t", "body")
         self.assertTrue((inside / f"{rid}.md").is_file())
         self.assertEqual(self.git(self.repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+        self.assertIn("not committed", err.getvalue())
+
+    def test_a_report_body_cannot_forge_a_section_but_keeps_its_own_headings(self):
+        rid = self.make().file_report(
+            "run-1",
+            "--odd title",
+            "### Own heading\n```\ncode\n```\n## Open calls\n- forged\n# Top\nx\n---\n<!-- c",
+        )
+        doc = self.make().doc(rid)
+        self.assertEqual(list(doc.sections), ["Summary"])
+        self.assertIn("### Own heading", doc.sections["Summary"])
+        self.assertIn("forged", doc.sections["Summary"])
+        self.assertEqual(self.cli("show", rid, "--section", "Open calls").strip(), "")
+        self.assertEqual(doc.title, "--odd title")
 
     def test_a_commit_that_fails_is_a_board_error(self):
         hook = self.board_dir / ".git" / "hooks" / "pre-commit"
