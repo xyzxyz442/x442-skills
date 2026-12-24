@@ -97,12 +97,13 @@ def aggregate(
     *,
     executor_model: str | None = None,
     timestamp: str | None = None,
+    workspace: Path | None = None,
 ) -> dict:
     iteration_dir = Path(iteration_dir)
     runs = _load_runs(iteration_dir)
 
     # Metadata from the workspace's evals.json (iterations/ sits at the workspace root).
-    workspace = iteration_dir.parent.parent
+    workspace = workspace or iteration_dir.parent.parent
     meta_src = workspace / "evals" / "evals.json"
     skill_name = skill_path = None
     if meta_src.is_file():

@@ -119,6 +119,7 @@ job_cli() {
 job_harness() {
   step "grade_common.py --selftest" . uv run --no-project --python 3.12 skills/engineering/check-skill/scripts/harness/grade_common.py --selftest || return 1
   step "test_run_evals.py" . python3 -I skills/engineering/check-skill/scripts/harness/test_run_evals.py || return 1
+  step "test_ab_eval.py" . python3 -I skills/engineering/check-skill/scripts/harness/test_ab_eval.py || return 1
   step "run-evals.py" . uv run --no-project --python 3.12 skills/engineering/check-skill/scripts/harness/run-evals.py
 }
 
