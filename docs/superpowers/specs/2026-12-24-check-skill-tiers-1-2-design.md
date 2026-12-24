@@ -25,7 +25,7 @@ work, with no LLM. Tier 2 measures what a skill changes in the work of an agent.
 
 1. **`claude plugin eval` runs, `grade.py` grades (picked).** The command gives each run a temporary
    home with a working sign-in, a no-skill arm and a cost ceiling. Its own graders cannot see a file
-   that Claude only modified, so `grade.py` grades the workspace that `--keep-temp` leaves.
+   that Claude only modified, so `grade.py` grades a copy of the workspace.
 2. **An own runner over `claude -p`.** It needs its own isolation. A scratch `HOME` stops at "Not
    logged in", and the real `HOME` loads the skills and memory of the person.
 3. **Only the built-in graders.** They cost nothing to write, but they cannot grade an edited handoff.
@@ -62,8 +62,19 @@ work, with no LLM. Tier 2 measures what a skill changes in the work of an agent.
   checks. The delta bar applies to the shared checks.
 - **Results** go to `iterations/iteration-N/` in the shape that `aggregate.py` reads.
 
-The no-skill arm has no plugin at all, so the delta covers the skill and the skills it links to. A run
+The plugin of the no-skill arm holds no skill, so the delta covers the skill and the skills it links to. A run
 does not load the `AGENTS.md` of the fixture on its own. This is the same in both arms.
+
+## Change on 2026-12-24 — a hook copies the workspace out
+
+The first test session showed that `claude plugin eval` 2.1.352 moves a kept workspace to a folder with
+no permissions. This is a safeguard, because an agent may have written anything there. The script does
+not open that folder. A Stop hook in the staged plugin copies the workspace and the transcript out
+before the seal. Both arms have the same hook. The git config and the git hooks of the session are not
+copied to the graded tree. The owner picked this over opening the seal and over the built-in graders.
+
+Each arm is one `claude plugin eval` call. The no-skill arm gets a plugin that holds only the hook, so
+a workspace always belongs to a known arm.
 
 ## Gates
 

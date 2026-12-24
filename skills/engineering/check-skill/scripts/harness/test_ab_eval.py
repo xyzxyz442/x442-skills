@@ -16,7 +16,8 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parent / "ab-eval.py"
 
 # Stands in for `claude plugin eval`: runs each scaffold, edits the workspace as an agent would
-# (`shared.txt` always, `skill.txt` only when the plugin holds a skill), and writes the JSON result.
+# (`shared.txt` always, `skill.txt` only when the plugin holds a skill), fires the Stop hook of the
+# plugin, takes the workspace away as the real command does, and writes the JSON result.
 FAKE = """#!{python}
 import json, os, subprocess, sys, tempfile
 from pathlib import Path
@@ -41,8 +42,16 @@ for case in sorted((plugin / "evals").iterdir()):
         (ws / "shared.txt").write_text("x")
         if skills:
             (ws / "skill.txt").write_text("x")
-        if mode == "lost":
-            ws.rename(str(ws) + "-gone")
+        hooks = json.loads((plugin / "hooks/hooks.json").read_text())["hooks"]["Stop"]
+        env = {{**os.environ, "CLAUDE_PLUGIN_ROOT": str(plugin), "CLAUDE_PROJECT_DIR": str(ws)}}
+        talk = state / "talk.jsonl"
+        talk.write_text("talk\\n")
+        fires = {{"lost": 0, "twice": 2}}.get(mode, 1)
+        for k in range(fires):
+            (ws / "round.txt").write_text(str(k))
+            subprocess.run(hooks[0]["hooks"][0]["command"], shell=True, cwd=state, env=env,
+                           input=json.dumps({{"transcript_path": str(talk)}}), text=True, check=True)
+        ws.rename(str(ws) + "-gone")
         out.append({{"error": "timed out after 900s" if mode == "error" else None,
                     "costUsd": 0.5, "graders": [{{"name": "skill-opened", "passed": bool(skills)}}]}})
     cases.append({{"name": case.name, "arms": {{"with": out}}}})
@@ -238,8 +247,9 @@ class AbEval(unittest.TestCase):
         self.ab("--run", "--max-cost", "5")
         first, second = self.calls()
         for argv in (first, second):
-            for flag in ("--no-publish", "--keep-temp", "--scaffold", "--trust-plugin"):
+            for flag in ("--no-publish", "--scaffold", "--trust-plugin"):
                 self.assertIn(flag, argv)
+            self.assertNotIn("--keep-temp", argv)
             self.assertEqual(argv[argv.index("--ablation") + 1], "none")
             self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-6")
             self.assertEqual(argv[argv.index("--disallow-tools") + 1], "Agent")
@@ -260,6 +270,33 @@ class AbEval(unittest.TestCase):
             check=True,
         ).stdout
         self.assertNotIn("bin/", status)
+
+    def test_the_last_copy_and_the_transcript_are_kept(self):
+        self.ab("--case", "one", "--one-arm", "--run", "--max-cost", "5", mode="twice")
+        out = self.ws / "iterations/iteration-1/eval-one/with_skill/run-1/outputs"
+        self.assertEqual((out / "one/round.txt").read_text(), "1")
+        self.assertEqual((out / "transcript.jsonl").read_text(), "talk\n")
+
+    def test_the_graded_copy_has_our_git_config_and_no_hook(self):
+        # An agent can write a git config or a hook that runs a program on the next git command.
+        self.write("tool.sh", "echo hi\n")
+        fake = self.tmp / "bin/claude"
+        fake.write_text(
+            fake.read_text().replace(
+                '(ws / "shared.txt").write_text("x")',
+                '(ws / "shared.txt").write_text("x")\n'
+                '        (ws / ".git/config").write_text("[core]\\n\\tfsmonitor = evil\\n")\n'
+                '        (ws / ".git/hooks").mkdir(exist_ok=True)\n'
+                '        (ws / ".git/hooks/post-index-change").write_text("evil")',
+            )
+        )
+        self.ab("--case", "one", "--one-arm", "--run", "--max-cost", "5")
+        git = (
+            self.ws
+            / "iterations/iteration-1/eval-one/with_skill/run-1/outputs/one/.git"
+        )
+        self.assertNotIn("evil", (git / "config").read_text())
+        self.assertFalse((git / "hooks").exists())
 
     def test_a_second_run_gets_the_next_iteration(self):
         for _ in range(2):
@@ -285,7 +322,7 @@ class AbEval(unittest.TestCase):
             "--case", "one", "--one-arm", "--run", "--max-cost", "5", mode="lost"
         )
         self.assertEqual(r.returncode, 1)
-        self.assertIn("one/with_skill/run-1: the workspace is gone", r.stdout)
+        self.assertIn("one/with_skill/run-1: no copy of the workspace", r.stdout)
 
     def test_a_cost_ceiling_reports_partial_and_gives_no_verdict(self):
         r = self.ab("--runs", "2", "--run", "--max-cost", "5", mode="partial")

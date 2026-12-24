@@ -2,8 +2,9 @@
 """Measure what a skill changes: run its pre-state cases with and without it, then grade both arms.
 
 Prints a plan and starts nothing, unless --run is given. A run calls `claude plugin eval`
-(https://code.claude.com/docs/en/plugin-evals), which gives each session a temporary home, and
-then grades the workspace of each session with the grade.py of the workspace.
+(https://code.claude.com/docs/en/plugin-evals), which gives each session a temporary home. That
+command closes the workspace of a session when it ends. So a Stop hook in the staged plugin copies the
+workspace out first, and the grade.py of the workspace grades the copy.
 
 Usage:
     python3 -I ab-eval.py WORKSPACE [--root DIR] [--case ID ...] [--runs N] [--one-arm]
@@ -45,6 +46,21 @@ REQUIRED = ("model", "session_estimate_usd", "bars", "decisions", "stop")
 TELLING = re.compile(r"\b(evals?|judges?|graders?|rubrics?)\b", re.I)
 SKILL_LINK = re.compile(r"\]\((\.\./[^)#]*SKILL\.md)")
 OPENED = "skill-opened"
+# The Stop hook of both arms. It can fire more than once in a session, so each copy gets a number.
+EXPORT = """\
+import json, os, shutil, sys
+from pathlib import Path
+
+talk = json.load(sys.stdin).get("transcript_path")
+source = Path(os.environ["CLAUDE_PROJECT_DIR"]).resolve()
+base = Path({exports!r}) / str(source).strip("/").replace("/", "_")
+base.mkdir(parents=True, exist_ok=True)
+copy = base / str(len(list(base.iterdir())))
+copy.mkdir()
+if talk and Path(talk).is_file():
+    shutil.copyfile(talk, copy / "transcript.jsonl")
+shutil.copytree(source, copy / "tree", symlinks=True)
+"""
 
 
 class Refusal(Exception):
@@ -99,11 +115,20 @@ def stage(
                 ["git", "-C", str(tree), "config", f"user.{key}", value], check=True
             )
     skill_name = next(iter(skills))
+    command = 'python3 -I "${CLAUDE_PLUGIN_ROOT}/hooks/copy.py"'
+    hook = {"type": "command", "command": command, "timeout": 60}
     for arm in ARMS:
         plugin = dest / arm
         (plugin / ".claude-plugin").mkdir(parents=True)
         (plugin / ".claude-plugin/plugin.json").write_text(
             json.dumps({"name": "team", "version": "1.0.0", "description": "Skills"})
+        )
+        (plugin / "hooks").mkdir()
+        (plugin / "hooks/hooks.json").write_text(
+            json.dumps({"hooks": {"Stop": [{"hooks": [hook]}]}})
+        )
+        (plugin / "hooks/copy.py").write_text(
+            EXPORT.format(exports=str(dest / "exports"))
         )
         if arm == "with_skill":
             for name, src in skills.items():
@@ -131,7 +156,7 @@ def stage(
             (cdir / "scaffold.sh").write_text(
                 "#!/usr/bin/env bash\nset -euo pipefail\n"
                 f"cp -R {shlex.quote(str(trees[case['id']]))}/. .\n"
-                f"printf '%s\\n' \"$PWD\" >> {shlex.quote(str(log))}\n"
+                f"pwd -P >> {shlex.quote(str(log))}\n"
             )
     return trees
 
@@ -139,7 +164,7 @@ def stage(
 def run_arm(plugin: Path, runs: int, model: str, budget: float, out: Path) -> dict:
     """One `claude plugin eval` call. Returns its result document."""
     cmd = ["claude", "plugin", "eval", str(plugin)]
-    cmd += ["--trust-plugin", "--scaffold", "--keep-temp", "--no-publish"]
+    cmd += ["--trust-plugin", "--scaffold", "--no-publish"]
     cmd += ["--ablation", "none", "--threshold", "0", "--runs", str(runs)]
     cmd += ["--model", model, "--max-cost-usd", f"{budget:.2f}"]
     cmd += ["--allow-tools", "Bash", "Write", "Edit", "--disallow-tools", "Agent"]
@@ -155,12 +180,26 @@ def run_arm(plugin: Path, runs: int, model: str, budget: float, out: Path) -> di
         }
 
 
-def keep_outputs(workspace: Path, tree: Path, dest: Path) -> None:
-    """Copy a session's workspace. Its git config and hooks are not trusted, so use our own."""
-    shutil.copytree(workspace, dest, symlinks=True)
-    shutil.copy2(tree / ".git/config", dest / ".git/config")
-    for hook in (dest / ".git/hooks").glob("*"):
-        hook.chmod(0o644)
+def last_copy(exports: Path, workspace: str) -> Path | None:
+    """The newest copy that the Stop hook made of this workspace."""
+    base = exports / workspace.strip("/").replace("/", "_")
+    copies = sorted(base.iterdir(), key=lambda p: int(p.name)) if base.is_dir() else []
+    return copies[-1] if copies and (copies[-1] / "tree").is_dir() else None
+
+
+def keep_outputs(copy: Path, tree: Path, outputs: Path, case: str) -> Path:
+    """Copy a session's result. Its git config and hooks are not trusted, so they stay behind."""
+
+    def untrusted(folder: str, names: list) -> list:
+        return [
+            n for n in names if Path(folder).name == ".git" and n in ("config", "hooks")
+        ]
+
+    shutil.copytree(copy / "tree", outputs / case, symlinks=True, ignore=untrusted)
+    shutil.copy2(tree / ".git/config", outputs / case / ".git/config")
+    if (copy / "transcript.jsonl").is_file():
+        shutil.copyfile(copy / "transcript.jsonl", outputs / "transcript.jsonl")
+    return outputs / case
 
 
 def grade_run(ws: Path, case: str, target: Path, run_dir: Path) -> dict | None:
@@ -226,7 +265,12 @@ def execute(root, ws, cases, arms, args, data, skills) -> int:
                 run_dir = iteration / f"eval-{cid}" / arm / f"run-{i + 1}"
                 run_dir.mkdir(parents=True)
                 sessions += 1
-                timing = {"cost_usd": result.get("costUsd"), "error": result["error"]}
+                timing = {
+                    "cost_usd": result.get("costUsd"),
+                    "duration_s": result.get("durationSeconds"),
+                    "turns": result.get("turns"),
+                    "error": result["error"],
+                }
                 (run_dir / "timing.json").write_text(
                     json.dumps(timing, indent=2) + "\n"
                 )
@@ -236,11 +280,13 @@ def execute(root, ws, cases, arms, args, data, skills) -> int:
                     g.get("name") == OPENED and g.get("passed")
                     for g in result.get("graders", [])
                 )
-                if i >= len(places) or not Path(places[i]).is_dir():
-                    problems.append(f"{label}: the workspace is gone")
+                copy = (
+                    last_copy(dest / "exports", places[i]) if i < len(places) else None
+                )
+                if copy is None:
+                    problems.append(f"{label}: no copy of the workspace")
                     continue
-                target = run_dir / "outputs" / cid
-                keep_outputs(Path(places[i]), trees[cid], target)
+                target = keep_outputs(copy, trees[cid], run_dir / "outputs", cid)
                 grading = grade_run(ws, cid, target, run_dir)
                 if grading is None:
                     problems.append(f"{label}: grade.py gave no result")
