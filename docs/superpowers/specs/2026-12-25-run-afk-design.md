@@ -1,7 +1,10 @@
 # x442-run-afk — design
 
-Status: draft, waits for the owner. A builder check ran on 2026-12-25, and its findings are in. The owner picked approach B on 2026-12-25 and set two
-requirements: a cap that follows the subscription limits, and a run branch for chained work.
+Status: draft, waits for the owner. A builder check ran on 2026-12-25, and its findings are in. The owner picked approach B on 2026-12-25 and set three requirements:
+
+- a cap that follows the subscription limits
+- a run branch for chained work
+- sessions that use the skills suite, SDD and review included.
 
 ## Intent
 
@@ -121,16 +124,46 @@ session gets a brief and returns a result. This is the contract of `x442-swarm-h
 
 - Each session is `claude -p` with `--permission-mode auto`, `--permission-prompts none`, a USD cap, and
   a time limit. It is not `--bare`, because the secret guard is a user-level hook and must run.
-- `Agent` and `Workflow` are off. So one session is one session in the count.
-- A review runs inline at any size. `x442-review-handoff` asks for sub-agents on a big diff, so it gets a
-  short AFK rule. The report marks such a review `big diff`, and the owner can review it again.
-- The review session is read-only: it has no `Edit` or `Write`, and the runner checks that the worktree
-  did not change.
+- A session can use sub-agents, because the suite needs them. `Workflow` is off. "Skills in a run" says
+  which skills run and how the calls are counted.
+- The runner raises `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` to the session time limit. The default ends a
+  background sub-agent 10 minutes after the last turn.
+- The review session never edits the change. It has no `Edit` or `Write`, and the runner checks that the
+  worktree did not change.
 - The run's settings deny `git push`, `gh pr`, `gh release` and package publishing. The runner pushes
   the board through the handoff CLI, outside the sessions.
 - `models` sets the model and effort for `build`, `review` and `retro`. The plan shows them. Proposed
   default: `claude-sonnet-5-5` for a build and `claude-opus-5-6` for a review and a retro, all at high
-  effort. A build is scoped work with a brief. A review and a retro are judgment.
+  effort. A build is scoped work with a brief. A review and a retro are judgment. SDD picks the model of
+  its sub-agents by its own rules, inside the agents that the repository permits.
+
+## Skills in a run
+
+The run does not copy a skill. Each session follows the installed one, as an attended session does.
+
+| Step   | Skills                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------ |
+| Plan   | `superpowers:writing-plans`, only when the handoff has no `plan:`                          |
+| Build  | `superpowers:subagent-driven-development` (SDD) with `superpowers:test-driven-development` |
+| Bug    | `x442-debug` finds the cause before the build, when the handoff reports a defect           |
+| Review | `x442-review-handoff` with its own tiers, so a big diff gets its two axis sub-agents       |
+| Fix    | `superpowers:receiving-code-review`, on the proven findings only                           |
+| Learn  | `x442-retro` in AFK mode                                                                   |
+
+- SDD already runs without a pause between tasks. It records each ruling that it makes alone. The build
+  session returns those rulings as open calls when a person must judge them.
+- A plan with one task is built in the session, with `superpowers:executing-plans`.
+- A step that waits for a person does not run: `superpowers:brainstorming`, `grilling` and
+  `superpowers:finishing-a-development-branch`. The rules file `.agents/delegate/worker.md` gets an AFK
+  section that says so. It says to return an open call in place of a question.
+- When a skill needs a yes to a sub-agent count, the yes to the plan covers it, up to `agentsPerSession`.
+- Sub-agents use the agents that the repository permits in `delegate.json`. The consent gate stays on.
+  On 2026-12-25 it let two plain sub-agent requests pass with no question.
+- `x442-swarm-handoff` does not run here, because a run builds one handoff at a time.
+
+**Count.** The plan shows sessions and sub-agents apart. The estimate for a build is `tasks × 3 + 1`, as in the
+swarm. A review adds at most 2. A handoff with no plan shows `unknown`, and `agentsPerSession` is
+its ceiling. A hook in the run's settings counts the `Agent` calls and denies each call above it.
 
 ## Limits
 
@@ -139,23 +172,26 @@ Tested on 2026-12-25 with Claude Code 2.1.352: it returned the `session`, `weekl
 `weekly_scoped` rows with 0 turns and 0 USD. The docs call this shape experimental
 ([SDKUsageReport](https://code.claude.com/docs/en/agent-sdk/typescript)).
 
-| Setting                 | Default | Effect                                                              |
-| ----------------------- | ------- | ------------------------------------------------------------------- |
-| `session.stopAtPercent` | 80      | No new session starts at or above this use of the session window    |
-| `session.onReach`       | `wait`  | `wait` for the reset inside the `hours` limit, or `stop`            |
-| `weekly.stopAtPercent`  | 60      | The run stops at this use of any weekly row that applies            |
-| `weekly.maxRunPercent`  | 15      | The run stops when the week rose by this many points since it began |
-| `hardStopPercent`       | 95      | A running session is ended when any row reaches this                |
-| `usdPerSession`         | 5       | Passed as `--max-budget-usd`. A list-price estimate, not a bill     |
-| `usdPerRun`             | none    | Required when the account has no plan limits, such as an API key    |
-| `handoffs`              | 3       | Handoffs that one run may start, retro picks included               |
-| `fixRounds`             | 1       | Fix and second-review rounds for each handoff                       |
-| `minutesPerSession`     | 120     | A longer session is ended                                           |
-| `hours`                 | 10      | No session starts after this                                        |
+| Setting                 | Default | Effect                                                                       |
+| ----------------------- | ------- | ---------------------------------------------------------------------------- |
+| `session.stopAtPercent` | 80      | No new session starts at or above this use of the session window             |
+| `session.onReach`       | `wait`  | `wait` for the reset inside the `hours` limit, or `stop`                     |
+| `weekly.stopAtPercent`  | 60      | The run stops at this use of any weekly row that applies                     |
+| `weekly.maxRunPercent`  | 15      | The run stops when the week rose by this many points since it began          |
+| `hardStopPercent`       | 95      | A running session is ended when any row reaches this                         |
+| `agentsPerSession`      | 20      | Sub-agents that one session may start. A bigger plan is refused at plan time |
+| `usdPerSession`         | 10      | Passed as `--max-budget-usd`, sub-agents included. An estimate, not a bill   |
+| `usdPerRun`             | none    | Required when the account has no plan limits, such as an API key             |
+| `handoffs`              | 3       | Handoffs that one run may start, retro picks included                        |
+| `fixRounds`             | 1       | Fix and second-review rounds for each handoff                                |
+| `minutesPerSession`     | 180     | A longer session is ended                                                    |
+| `hours`                 | 10      | No session starts after this                                                 |
 
 - **Measure.** The ledger records the percent before and after each session, its USD estimate and its
   time. The plan shows the median of past sessions for each kind. The windows count the whole
   account, so the owner's own use is in the numbers.
+- **First values.** `usdPerSession`, `agentsPerSession` and `minutesPerSession` are first guesses. No SDD
+  session was measured yet. The supervised run gives the first numbers, and the owner sets them again.
 - **Fit.** A session does not start when the current percent plus that median passes a ceiling.
 - **Watch.** While a session runs, the runner reads the usage every five minutes for `hardStopPercent`.
 - **Fail closed.** When the usage cannot be read on a subscription, no session starts.
@@ -256,7 +292,8 @@ command of a handoff.
 
 - **First, a live probe.** Two facts are not tested yet. The docs say that a call that would ask is denied under
   `--permission-prompts none`; the probe checks that for a hook that asks too. The probe also checks that
-  the git guard holds inside a real session. One short session tests both before any other code. The owner approves its cost first.
+  the git guard holds inside a real session and inside its sub-agent. One short session tests both before
+  any other code. The owner approves its cost first.
 - Unit tests drive the runner with a fake `claude` that replays fixed output. They cover each word,
   each limit, the wait, the chain and the fail-closed cases. No test makes an LLM call.
 - The guard tests use real git in a scratch folder. Each must fail when its hook is removed.
@@ -266,7 +303,7 @@ command of a handoff.
 
 ## Order of work
 
-1. **Runner core**: config, plan, limits, guard, build session, report. Live proof with one handoff.
+1. **Runner core**: config, plan, limits, guard, build session with SDD, report. Live proof with one handoff.
 2. **Review and chain**: review session, fix round, run branch, return flow.
 3. **Retro loop**: AFK mode, predictions, score.
 
