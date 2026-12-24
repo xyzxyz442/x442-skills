@@ -108,6 +108,13 @@ class Base(unittest.TestCase):
         self.git("worktree", "add", "-q", str(path), branch)
         return path
 
+    def reinstall(self):
+        """Install again, after a test added a remote to the guarded repository."""
+        self.session = {
+            **self.plain,
+            **guard.install(self.guard_dir, self.repo, WORK),
+        }
+
     def bare_remote(self, name="remote.git") -> Path:
         path = self.root / name
         self.git("init", "-q", "--bare", "-b", "main", str(path), cwd=self.root)
@@ -178,6 +185,8 @@ class Refusals(Base):
         self.assertEqual(refs, "")
 
     def test_another_repository_is_free(self):
+        self.git("remote", "add", "origin", str(self.bare_remote()))
+        self.reinstall()
         other = self.root / "other"
         other.mkdir()
         self.git("init", "-q", "-b", "main", str(other), cwd=self.root)
@@ -289,6 +298,77 @@ class Refusals(Base):
             self.assertEqual(r.returncode == 0, expect_ok, f"{state}: {r.stderr}")
 
 
+class Pushes(Base):
+    """A push that skips the pre-push hook is refused by the url rewrite of install."""
+
+    def setUp(self):
+        super().setUp()
+        self.remote = self.bare_remote()
+        self.git("remote", "add", "origin", str(self.remote))
+        self.git("push", "-q", "origin", "main")  # the remote starts with one ref
+        self.reinstall()
+        self.wt = self.worktree()
+        self.commit(self.wt, "work")
+        self.before = self.git("for-each-ref", cwd=self.remote).stdout
+
+    def assert_remote_unchanged(self):
+        self.assertEqual(self.git("for-each-ref", cwd=self.remote).stdout, self.before)
+
+    def test_push_no_verify_to_the_remote_name_is_refused(self):
+        r = run(self.wt, self.session, "push", "--no-verify", "origin", WORK)
+        self.assertNotEqual(r.returncode, 0)
+        self.assert_remote_unchanged()
+
+    def test_push_no_verify_to_the_url_is_refused(self):
+        r = run(self.wt, self.session, "push", "--no-verify", str(self.remote), WORK)
+        self.assertNotEqual(r.returncode, 0)
+        self.assert_remote_unchanged()
+
+    def test_push_no_verify_through_git_c_is_refused(self):
+        r = run(
+            self.root,
+            self.session,
+            "-C",
+            str(self.wt),
+            "push",
+            "--no-verify",
+            "origin",
+            WORK,
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assert_remote_unchanged()
+
+    def test_fetch_from_the_same_remote_still_works(self):
+        r = run(self.wt, self.session, "fetch", "origin")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = run(self.wt, self.session, "ls-remote", "origin")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_remote_url_is_read_raw_not_rewritten(self):
+        self.git("config", f"url.{self.root}/.insteadOf", "alias:")
+        self.git("remote", "add", "second", "alias:remote.git")
+        got = guard.install(self.root / "guard5", self.repo, WORK)
+        values = [v for k, v in got.items() if k.startswith("GIT_CONFIG_VALUE_")]
+        self.assertIn("alias:remote.git", values)
+        self.assertIn(str(self.remote), values)
+
+    def test_the_hooks_path_entry_stays_last(self):
+        n = int(self.session["GIT_CONFIG_COUNT"])
+        self.assertEqual(self.session[f"GIT_CONFIG_KEY_{n - 1}"], "core.hooksPath")
+        self.assertEqual(self.session["GIT_CONFIG_KEY_0"], guard.PUSH_KEY)
+        self.assertEqual(self.session["GIT_CONFIG_VALUE_0"], str(self.remote))
+
+    def test_known_gap_send_pack_is_not_refused(self):
+        # The guard is a barrier against mistakes, not a sandbox. `git send-pack` skips the
+        # pre-push hook and the url rewrite of a push. This test pins the gap, so a change in
+        # git or in the guard shows up here. Fix the docstring of guard.py when it fails.
+        r = run(self.wt, self.session, "send-pack", str(self.remote), WORK)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(
+            f"refs/heads/{WORK}", self.git("for-each-ref", cwd=self.remote).stdout
+        )
+
+
 class RepositoryHooks(Base):
     def _enable_husky(self, where: Path, body: str):
         script(where / ".husky" / "pre-commit", body)
@@ -389,6 +469,21 @@ class RepositoryHooks(Base):
         # With the folder named by the repository itself, the hook runs once and stops.
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_an_entry_after_the_guard_entry_does_not_hide_the_repository_hook(self):
+        n = int(self.session["GIT_CONFIG_COUNT"])
+        env = {
+            **self.session,
+            "GIT_CONFIG_COUNT": str(n + 1),
+            f"GIT_CONFIG_KEY_{n}": "user.name",
+            f"GIT_CONFIG_VALUE_{n}": "Later Entry",
+        }
+        wt = self.worktree()
+        script(wt / ".husky" / "pre-commit", 'echo "husky says no" >&2\nexit 1\n')
+        self.git("config", "core.hooksPath", ".husky")
+        r = self.commit(wt, "no", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("husky says no", r.stderr)
+
     def test_existing_git_config_entries_survive(self):
         with mock.patch.dict(
             os.environ,
@@ -463,6 +558,16 @@ class Install(Base):
             got["AFK_GUARD_COMMON_DIR"], os.path.realpath(self.repo / ".git")
         )
 
+    def test_a_repository_without_a_remote_installs_without_url_entries(self):
+        self.assertEqual(self.git("remote").stdout.strip(), "")
+        self.assertEqual(self.session["GIT_CONFIG_COUNT"], "1")
+        self.assertEqual(self.session["GIT_CONFIG_KEY_0"], "core.hooksPath")
+
+    def test_a_count_that_is_not_ascii_digits_raises_guard_error(self):
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "\u00b2"}):
+            with self.assertRaises(guard.GuardError):
+                guard.install(self.root / "guard6", self.repo, WORK)
+
     def test_install_refuses_an_empty_branch(self):
         with self.assertRaises(guard.GuardError):
             guard.install(self.root / "guard4", self.repo, "")
@@ -490,6 +595,35 @@ class Protected(Base):
         self.git("remote", "set-head", "origin", "main")
         got = guard.protected_patterns(self.repo, self.cfg())
         self.assertEqual(got, ("main", "master", "develop", "release/*"))
+
+    def test_an_ambiguous_short_name_still_adds_the_default_branch(self):
+        remote = self.bare_remote()
+        self.git("remote", "add", "origin", str(remote))
+        self.git("branch", "-m", "main", "trunk")
+        self.git("push", "-q", "origin", "trunk")
+        self.git("remote", "set-head", "origin", "trunk")
+        self.git(
+            "branch", "origin/trunk"
+        )  # makes the short name of the remote ref ambiguous
+        self.assertEqual(
+            self.git(
+                "symbolic-ref", "--short", "refs/remotes/origin/HEAD"
+            ).stdout.strip(),
+            "remotes/origin/trunk",
+        )
+        got = guard.protected_patterns(self.repo, self.cfg())
+        self.assertEqual(got, ("main", "master", "develop", "release/*", "trunk"))
+
+    def test_a_git_that_times_out_or_is_missing_raises(self):
+        cfg = self.cfg()
+        for err in (subprocess.TimeoutExpired("git", 30), FileNotFoundError("git")):
+            with mock.patch.object(guard.subprocess, "run", side_effect=err):
+                with self.assertRaises(guard.GuardError):
+                    guard.protected_patterns(self.repo, cfg)
+
+    def test_a_folder_that_is_no_repository_raises(self):
+        with self.assertRaises(guard.GuardError):
+            guard.protected_patterns(self.root / "missing", self.cfg())
 
     def test_without_origin_head_the_config_stands(self):
         got = guard.protected_patterns(self.repo, self.cfg())

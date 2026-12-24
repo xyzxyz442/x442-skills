@@ -1,10 +1,23 @@
 """guard — keep an unattended session off every branch and tag but its own, for run-afk.
 
+The guard is a barrier against mistakes. It is not a sandbox, and a program that means to get
+around it can. It stops the usual slips of a session and of its sub-agents, and the runner checks
+the protected branches after each session as the second layer.
+
 `install` copies the hook into a folder and returns the environment of one session. The session
 sets `core.hooksPath` through GIT_CONFIG_*, so no config file of any repository changes. The hook
 (`guard-hook.sh`) refuses a ref update outside the work branch and every push, in the guarded
-repository only. `snapshot` and `moved` are the second check: the protected branches before and
-after a session.
+repository only. A push that skips the hook (`git push --no-verify`) meets a second barrier: for
+each remote URL of the guarded repository, `url.SCHEME.pushInsteadOf` rewrites a push to a helper
+that does not exist, and the push fails. A fetch is not affected. `snapshot` and `moved` are the
+second check: the protected branches before and after a session.
+
+Known gaps, which a test pins or the runner check catches:
+- `git send-pack` pushes without the hook and without the rewrite.
+- A remote with an explicit `pushurl` is not rewritten, because the rewrite reads `remote.*.url`.
+- `git -c core.hooksPath=...` replaces the hook folder of the session.
+- A remote added after `install`, or a URL typed in another form, is not rewritten. A rewrite
+  matches the start of a URL, so it also stops a push to a URL that starts with a remote URL.
 
 The module runs `git` and writes the hook folder. It never touches a repository.
 """
@@ -59,9 +72,15 @@ class GuardError(Exception):
     """The guard cannot be installed, or a snapshot cannot be taken."""
 
 
-def _git(repo: Path, *args: str) -> str:
+# A scheme that no remote helper handles: git runs `git-remote-afk-guard-refuses-push`, finds none
+# and fails the push. The `::` form makes git read the scheme as a helper name.
+PUSH_SCHEME = "afk-guard-refuses-push::"
+PUSH_KEY = f"url.{PUSH_SCHEME}.pushInsteadOf"
+
+
+def _run(repo: Path, *args: str) -> subprocess.CompletedProcess:
     try:
-        r = subprocess.run(
+        return subprocess.run(
             ["git", "-C", os.fspath(repo), *args],
             capture_output=True,
             text=True,
@@ -69,34 +88,59 @@ def _git(repo: Path, *args: str) -> str:
         )
     except (OSError, subprocess.SubprocessError) as err:
         raise GuardError(f"git {args[0]} in {repo}: {err}") from err
+
+
+def _git(repo: Path, *args: str) -> str:
+    r = _run(repo, *args)
     if r.returncode != 0:
         raise GuardError(f"git {args[0]} in {repo} failed: {r.stderr.strip()}")
     return r.stdout
 
 
 def protected_patterns(repo: Path, cfg: Config) -> tuple[str, ...]:
-    """The protected patterns, plus the default branch of `origin` when `origin/HEAD` exists."""
+    """The protected patterns, plus the default branch of `origin` when `origin/HEAD` exists.
+
+    A missing `origin/HEAD` is the only quiet case. Any other failure raises GuardError.
+    """
     patterns = tuple(cfg.protected)
-    try:
-        head = _git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip()
-    except GuardError:
+    r = _run(repo, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    if r.returncode == 1:  # -q: the ref does not exist, or it is not a symbolic ref
         return patterns
-    name = head[len("origin/") :] if head.startswith("origin/") else ""
+    if r.returncode != 0:
+        raise GuardError(f"git symbolic-ref in {repo} failed: {r.stderr.strip()}")
+    prefix = "refs/remotes/origin/"
+    full = r.stdout.strip()
+    name = full[len(prefix) :] if full.startswith(prefix) else ""
     if name and name not in patterns:
         patterns += (name,)
     return patterns
 
 
+def _remote_urls(repo: Path) -> list[str]:
+    """The raw `remote.*.url` values, before any insteadOf rewrite, without a repeat."""
+    r = _run(repo, "config", "--null", "--get-regexp", r"^remote\..+\.url$")
+    if r.returncode == 1:  # no match: the repository has no remote
+        return []
+    if r.returncode != 0:
+        raise GuardError(f"git config in {repo} failed: {r.stderr.strip()}")
+    urls: list[str] = []
+    for item in r.stdout.split("\0"):
+        _, _, url = item.partition("\n")
+        if url and url not in urls:
+            urls.append(url)
+    return urls
+
+
 def install(dest: Path, repo: Path, branch: str) -> dict[str, str]:
     """Copy the hook into dest. Return the variables that put the guard on a session.
 
-    The result holds only what to add or change. A GIT_CONFIG_COUNT in os.environ is kept, and the
-    guard entry goes after it.
+    The result holds only what to add or change. A GIT_CONFIG_COUNT in os.environ is kept. The
+    push entries of the remotes come next, and the `core.hooksPath` entry goes last.
     """
     if not branch.strip():
         raise GuardError("the work branch is empty")
     raw = os.environ.get("GIT_CONFIG_COUNT", "0") or "0"
-    if not raw.isdigit():
+    if not (raw.isascii() and raw.isdigit()):
         raise GuardError(f"GIT_CONFIG_COUNT is not a number: {raw!r}")
     count = int(raw)
 
@@ -110,13 +154,17 @@ def install(dest: Path, repo: Path, branch: str) -> dict[str, str]:
         shutil.copyfile(HOOK, target)
         target.chmod(0o755)
 
-    return {
+    env = {
         "AFK_GUARD_COMMON_DIR": os.path.realpath(common),
         "AFK_GUARD_REF": f"refs/heads/{branch}",
-        "GIT_CONFIG_COUNT": str(count + 1),
-        f"GIT_CONFIG_KEY_{count}": "core.hooksPath",
-        f"GIT_CONFIG_VALUE_{count}": os.fspath(dest),
     }
+    entries = [(PUSH_KEY, url) for url in _remote_urls(repo)]
+    entries.append(("core.hooksPath", os.fspath(dest)))
+    env["GIT_CONFIG_COUNT"] = str(count + len(entries))
+    for offset, (key, value) in enumerate(entries):
+        env[f"GIT_CONFIG_KEY_{count + offset}"] = key
+        env[f"GIT_CONFIG_VALUE_{count + offset}"] = value
+    return env
 
 
 def snapshot(repo: Path, patterns: Iterable[str]) -> dict[str, str]:

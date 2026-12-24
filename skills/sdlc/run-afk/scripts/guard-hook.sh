@@ -70,20 +70,22 @@ fi
 
 # The folder of the repository's own hooks.
 hooks_dir() {
-  local count=${GIT_CONFIG_COUNT:-0} last key_var val_var value top common
+  local count=${GIT_CONFIG_COUNT:-0} i key_var val_var value top common
   case "$count" in
     '' | *[!0-9]*) count=0 ;;
   esac
-  if [ "$count" -gt 0 ]; then
-    # install adds the guard's own entry last. Leave it out of the question.
-    last=$((count - 1))
-    key_var=GIT_CONFIG_KEY_$last
-    val_var=GIT_CONFIG_VALUE_$last
+  # Leave the guard's own entry out of the question, wherever it sits. Another key keeps the
+  # numbering, and git ignores a key it has no use for.
+  i=0
+  while [ "$i" -lt "$count" ]; do
+    key_var=GIT_CONFIG_KEY_$i
+    val_var=GIT_CONFIG_VALUE_$i
     if [ "${!key_var:-}" = core.hooksPath ] && [ "${!val_var:-}" = "$guard_dir" ]; then
-      count=$last
+      export "$key_var=afk.guard-entry"
     fi
-  fi
-  value=$(GIT_CONFIG_COUNT=$count git config --path --get core.hooksPath 2> /dev/null)
+    i=$((i + 1))
+  done
+  value=$(git config --path --get core.hooksPath 2> /dev/null)
   if [ -n "$value" ]; then
     case "$value" in
       /*) printf '%s\n' "$value" ;;
