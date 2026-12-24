@@ -171,6 +171,10 @@ def _pointer(box: Sandbox) -> Path:
     return box.repo / ".claude" / "skills" / "pack-acme" / "SKILL.md"
 
 
+def _copilot_local(box: Sandbox) -> Path:
+    return box.repo / ".github" / "copilot" / "settings.local.json"
+
+
 def _git_init(box: Sandbox) -> None:
     subprocess.run(["git", "init", "-q", str(box.repo)], check=True, env=box.env)
 
@@ -238,6 +242,56 @@ def grade_pack_guard(fixture: Path) -> list[gc.Expectation]:
     ]
 
 
+def grade_copilot_render(fixture: Path) -> list[gc.Expectation]:
+    box = Sandbox(fixture)
+    _git_init(box)
+    out = [_sync(box), gc.run_verify_script(VERIFY, box.home, env=box.env)]
+    user = json.loads((box.home / ".copilot" / "settings.json").read_text())
+    out.append(
+        gc.expectation(
+            "user list holds the skill hidden everywhere, and other keys stay",
+            user == {"theme": "dark", "disabledSkills": ["acme-d"]},
+            str(user),
+        )
+    )
+    path = _copilot_local(box)
+    local = json.loads(path.read_text()) if path.is_file() else {}
+    out.append(
+        gc.expectation(
+            "repo list holds the skill hidden only there",
+            local == {"disabledSkills": ["acme-c"]},
+            str(local),
+        )
+    )
+    before = box.files()
+    proc = box.cli("sync")
+    out.append(
+        gc.expectation(
+            "second sync changes nothing",
+            "no change" in proc.stdout and box.files() == before,
+            proc.stdout,
+        )
+    )
+    return out
+
+
+def grade_copilot_guard(fixture: Path) -> list[gc.Expectation]:
+    box = Sandbox(fixture)
+    _git_init(box)
+    (box.repo / ".gitignore").write_text(".claude/settings.local.json\n")
+    before = box.files()
+    proc = box.cli("sync")
+    return [
+        gc.expectation("sync exits 1", proc.returncode == 1, proc.stdout),
+        gc.expectation(
+            "sync names the ignore line",
+            "**/.github/copilot/settings.local.json" in proc.stdout,
+            proc.stdout,
+        ),
+        gc.expectation("no file is written", box.files() == before, proc.stdout),
+    ]
+
+
 CASES = {
     "not-configured": grade_not_configured,
     "fresh-render": grade_fresh_render,
@@ -246,6 +300,8 @@ CASES = {
     "pack-render": grade_pack_render,
     "pack-removal": grade_pack_removal,
     "pack-guard": grade_pack_guard,
+    "copilot-render": grade_copilot_render,
+    "copilot-guard": grade_copilot_guard,
 }
 
 

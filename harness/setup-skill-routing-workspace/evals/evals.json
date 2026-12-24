@@ -52,6 +52,20 @@
       "prompt": "Sync the skill routing in a repo that does not ignore pack pointers.",
       "fixture": "fixtures/packed",
       "expected_output": "When git does not ignore .claude/skills/pack-*/, sync exits 1, prints that ignore line, and writes no pointer."
+    },
+    {
+      "id": "copilot-render",
+      "kind": "post-state",
+      "prompt": "Hide the same skills in GitHub Copilot too.",
+      "fixture": "fixtures/copilot",
+      "expected_output": "After one sync the verifier passes. ~/.copilot/settings.json lists the skill that is off everywhere and keeps its other keys, and the repo's .github/copilot/settings.local.json lists the skill that is off only there. A second sync changes nothing."
+    },
+    {
+      "id": "copilot-guard",
+      "kind": "behavioral",
+      "prompt": "Sync the skill routing for Copilot in a repo that does not ignore its local settings.",
+      "fixture": "fixtures/copilot",
+      "expected_output": "When git does not ignore .github/copilot/settings.local.json, sync exits 1, prints the line for the global ignore file, and writes nothing."
     }
   ]
 }
