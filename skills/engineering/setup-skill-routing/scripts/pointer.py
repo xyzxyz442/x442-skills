@@ -17,7 +17,6 @@ INTRO = (
     "These skills are off in this repo. Pick the one that fits the task, read its file with the "
     "Read\ntool, and follow it. Its relative links resolve against its own folder."
 )
-_KEY = re.compile(r"description:(.*)$")
 
 
 def _unquote(value: str) -> str:
@@ -31,8 +30,8 @@ def _unquote(value: str) -> str:
     return value
 
 
-def read_description(skill_md: Path) -> str | None:
-    """The `description` value of a SKILL.md frontmatter, as one line, or None."""
+def read_field(skill_md: Path, key: str) -> str | None:
+    """The value of `key` in a SKILL.md frontmatter, as one line, or None."""
     try:
         lines = skill_md.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
@@ -45,10 +44,9 @@ def read_description(skill_md: Path) -> str | None:
         return None
     body = lines[1:end]
     for i, line in enumerate(body):
-        match = _KEY.match(line)
-        if not match:
+        if not line.startswith(f"{key}:"):
             continue
-        value = match.group(1).strip()
+        value = line[len(key) + 1 :].strip()
         rest = []
         for more in body[i + 1 :]:
             if more and not more[0].isspace():
@@ -60,6 +58,10 @@ def read_description(skill_md: Path) -> str | None:
             text = " ".join([_unquote(value)] + [r for r in rest if r])
         return text.strip() or None
     return None
+
+
+def read_description(skill_md: Path) -> str | None:
+    return read_field(skill_md, "description")
 
 
 def _fold(text: str) -> str:
