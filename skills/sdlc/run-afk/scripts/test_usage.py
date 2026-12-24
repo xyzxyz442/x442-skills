@@ -114,6 +114,26 @@ class Parse(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(usage.UsageError):
                 usage.parse(stream([limit("weekly_all", bad)]))
 
+    def test_a_negative_percent_raises(self):
+        with self.assertRaises(usage.UsageError) as cm:
+            usage_of([limit("weekly_all", -1)])
+        self.assertIn("below 0", str(cm.exception))
+
+    def test_a_percent_above_100_is_kept(self):
+        self.assertEqual(usage_of([limit("weekly_all", 130)]).rows[0].percent, 130)
+
+    def test_a_bad_percent_message_does_not_echo_the_value(self):
+        for bad in ("SECRET-MARKER-VALUE", True, float("nan")):
+            with self.subTest(bad=bad), self.assertRaises(usage.UsageError) as cm:
+                usage_of([limit("weekly_all", bad)])
+            self.assertNotIn("MARKER", str(cm.exception))
+
+    def test_a_long_kind_is_cut_in_an_error_message(self):
+        with self.assertRaises(usage.UsageError) as cm:
+            usage_of([limit("k" * 200, None)])
+        self.assertIn("k" * 40, str(cm.exception))
+        self.assertNotIn("k" * 41, str(cm.exception))
+
     def test_no_report_event_raises(self):
         init = json.dumps({"type": "system", "subtype": "init", "apiKeySource": "none"})
         with self.assertRaises(usage.UsageError):
@@ -190,23 +210,36 @@ class Decide(unittest.TestCase):
         self.assertIn("80", d.reason)
 
     def test_session_at_79_goes(self):
-        self.assertEqual(self.decide(usage_of([session(79)])).action, "go")
+        self.assertEqual(
+            self.decide(usage_of([session(79), limit("weekly_all", 14)])).action, "go"
+        )
 
     def test_session_wait_past_the_deadline_stops(self):
-        d = self.decide(usage_of([session(85)]), deadline=NOW + timedelta(hours=1))
+        d = self.decide(
+            usage_of([session(85), limit("weekly_all", 14)]),
+            deadline=NOW + timedelta(hours=1),
+        )
         self.assertEqual(d.action, "stop")
 
     def test_session_wait_with_no_reset_time_stops(self):
         self.assertEqual(
-            self.decide(usage_of([session(85, resets=None)])).action, "stop"
+            self.decide(
+                usage_of([session(85, resets=None), limit("weekly_all", 14)])
+            ).action,
+            "stop",
         )
 
     def test_session_on_reach_stop_stops(self):
         cfg = dataclasses.replace(self.cfg, session_on_reach="stop")
-        self.assertEqual(self.decide(usage_of([session(85)]), cfg=cfg).action, "stop")
+        self.assertEqual(
+            self.decide(
+                usage_of([session(85), limit("weekly_all", 14)]), cfg=cfg
+            ).action,
+            "stop",
+        )
 
     def test_expected_use_is_added(self):
-        u = usage_of([session(70)])
+        u = usage_of([session(70), limit("weekly_all", 14)])
         self.assertEqual(self.decide(u).action, "go")
         d = self.decide(u, expected={"session": 12})
         self.assertEqual(d.action, "wait")
@@ -219,10 +252,12 @@ class Decide(unittest.TestCase):
         self.assertIn("60", d.reason)
 
     def test_week_at_59_goes(self):
-        self.assertEqual(self.decide(usage_of([limit("weekly_all", 59)])).action, "go")
+        self.assertEqual(
+            self.decide(usage_of([session(10), limit("weekly_all", 59)])).action, "go"
+        )
 
     def test_expected_weekly_use_is_added(self):
-        u = usage_of([limit("weekly_all", 50)])
+        u = usage_of([session(10), limit("weekly_all", 50)])
         self.assertEqual(self.decide(u, expected={"weekly": 9}).action, "go")
         self.assertEqual(self.decide(u, expected={"weekly": 10}).action, "stop")
 
@@ -233,15 +268,15 @@ class Decide(unittest.TestCase):
         self.assertIn("15", d.reason)
 
     def test_run_that_used_14_points_goes(self):
-        u = usage_of([limit("weekly_all", 28)])
+        u = usage_of([session(10), limit("weekly_all", 28)])
         self.assertEqual(self.decide(u, week_start=14).action, "go")
 
     def test_unmeasured_week_start_skips_the_run_budget(self):
-        u = usage_of([limit("weekly_all", 50)])
+        u = usage_of([session(10), limit("weekly_all", 50)])
         self.assertEqual(self.decide(u, week_start=None).action, "go")
 
     def test_unmeasured_week_start_keeps_the_weekly_ceiling(self):
-        u = usage_of([limit("weekly_all", 60)])
+        u = usage_of([session(10), limit("weekly_all", 60)])
         self.assertEqual(self.decide(u, week_start=None).action, "stop")
 
     def test_a_weekly_stop_beats_a_session_wait(self):
@@ -266,8 +301,60 @@ class Decide(unittest.TestCase):
         self.assertIn("monthly_pool", d.reason)
 
     def test_a_row_built_by_hand_without_a_group_counts_by_its_kind(self):
-        u = usage.Usage((usage.Row("session", 85, SESSION_RESET, None),))
+        u = usage.Usage(
+            (
+                usage.Row("session", 85, SESSION_RESET, None),
+                usage.Row("weekly_all", 14, None, None),
+            )
+        )
         self.assertEqual(self.decide(u).action, "wait")
+
+    def test_an_empty_report_stops_as_unknown(self):
+        d = self.decide(usage_of([]))
+        self.assertEqual(d.action, "stop")
+        self.assertIn("session", d.reason)
+        self.assertIn("weekly", d.reason)
+        self.assertIn("unknown", d.reason)
+
+    def test_a_session_only_report_stops_as_unknown_weekly(self):
+        d = self.decide(usage_of([session(10)]))
+        self.assertEqual(d.action, "stop")
+        self.assertIn("weekly use is unknown", d.reason)
+
+    def test_a_weekly_only_report_stops_as_unknown_session(self):
+        d = self.decide(usage_of([limit("weekly_all", 14)]))
+        self.assertEqual(d.action, "stop")
+        self.assertIn("session use is unknown", d.reason)
+
+    def test_only_a_scoped_weekly_row_of_another_model_stops_as_unknown(self):
+        u = usage_of([session(10), limit("weekly_scoped", 0, model="Fable")])
+        self.assertEqual(self.decide(u, model=FABLE).action, "go")
+        d = self.decide(u, model=SONNET)
+        self.assertEqual(d.action, "stop")
+        self.assertIn("weekly use is unknown", d.reason)
+
+    def test_a_missing_meter_does_not_hide_a_stop_that_can_run(self):
+        d = self.decide(usage_of([limit("weekly_all", 61)]))
+        self.assertEqual(d.action, "stop")
+        self.assertIn("weekly_all", d.reason)
+
+    def test_a_session_wait_with_a_missing_weekly_meter_stops(self):
+        d = self.decide(usage_of([session(85)]))
+        self.assertEqual(d.action, "stop")
+        self.assertIn("weekly use is unknown", d.reason)
+
+    def test_a_past_reset_waits_one_minute_from_now(self):
+        past = "2026-12-24T17:00:00+00:00"
+        d = self.decide(usage_of([session(85, resets=past), limit("weekly_all", 14)]))
+        self.assertEqual(d.action, "wait")
+        self.assertEqual(d.until, NOW + timedelta(seconds=usage.MIN_WAIT_SECONDS))
+        self.assertEqual(usage.MIN_WAIT_SECONDS, 60)
+
+    def test_a_past_reset_with_the_deadline_under_a_minute_away_stops(self):
+        past = "2026-12-24T17:00:00+00:00"
+        u = usage_of([session(85, resets=past), limit("weekly_all", 14)])
+        d = self.decide(u, deadline=NOW + timedelta(seconds=59))
+        self.assertEqual(d.action, "stop")
 
     def test_api_key_needs_usd_per_run(self):
         with self.assertRaises(usage.UsageError):

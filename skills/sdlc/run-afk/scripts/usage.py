@@ -13,7 +13,7 @@ import json
 import math
 import subprocess
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -29,6 +29,12 @@ USAGE_ARGS = (
     "--setting-sources",
     "",
 )
+
+
+# The shortest wait for a session reset, so a reset in the past does not end the wait at once.
+MIN_WAIT_SECONDS = 60
+# The most characters of an untrusted kind that an error message shows.
+KIND_SHOWN = 40
 
 
 class UsageError(Exception):
@@ -84,11 +90,16 @@ def _row(raw, index: int) -> Row:
     kind = raw.get("kind")
     if not isinstance(kind, str) or not kind:
         raise UsageError(f"{where}: no kind")
-    where = f"limit {kind}"
+    where = f"limit {kind[:KIND_SHOWN]}"
     percent = raw.get("percent")
     # bool is an int in Python, and it is not a measure here.
     if type(percent) not in (int, float) or not math.isfinite(percent):
-        raise UsageError(f"{where}: percent is {percent!r}, not a number")
+        raise UsageError(
+            f"{where}: percent is a {type(percent).__name__}, not a finite number"
+        )
+    # A negative percent would understate the use. A percent above 100 only overstates it.
+    if percent < 0:
+        raise UsageError(f"{where}: percent is below 0")
     group = raw.get("group")
     scope = raw.get("scope")
     model = None
@@ -238,14 +249,20 @@ def decide(
                     f"{_pct(week_start)}, at or over the run limit of {_pct(cfg.weekly_max_run)}",
                 )
 
-    expected_session = expected.get("session", 0)
-    full = [
-        r
-        for r in usage.rows
-        if _applies(r, model)
-        and _is_session(r)
-        and r.percent + expected_session >= cfg.session_stop
+    sessions = [r for r in usage.rows if _applies(r, model) and _is_session(r)]
+    missing = [
+        name for name, found in (("session", sessions), ("weekly", weekly)) if not found
     ]
+    if missing:
+        return Decision(
+            "stop",
+            " and ".join(f"{name} use is unknown" for name in missing)
+            + ": the report has no "
+            + " or ".join(f"{name} row for {model}" for name in missing),
+        )
+
+    expected_session = expected.get("session", 0)
+    full = [r for r in sessions if r.percent + expected_session >= cfg.session_stop]
     if full:
         top = max(full, key=lambda r: r.percent)
         said = (
@@ -256,7 +273,9 @@ def decide(
             return Decision("stop", said)
         if any(r.resets_at is None for r in full):
             return Decision("stop", f"{said}, and the reset time is missing")
-        until = max(r.resets_at for r in full)
+        until = max(
+            max(r.resets_at for r in full), now + timedelta(seconds=MIN_WAIT_SECONDS)
+        )
         if until > deadline:
             return Decision(
                 "stop",
