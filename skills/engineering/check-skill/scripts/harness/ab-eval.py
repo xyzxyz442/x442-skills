@@ -260,6 +260,10 @@ def execute(root, ws, cases, arms, args, data, skills) -> int:
             log = dest / f"{arm}-{cid}.workspaces"
             places = log.read_text().splitlines() if log.is_file() else []
             results = by_name.get(cid, {}).get("arms", {}).get("with", [])
+            if len(results) < args.runs and not doc.get("partial"):
+                problems.append(
+                    f"{cid}/{arm}: {len(results)} of {args.runs} sessions ran"
+                )
             for i, result in enumerate(results):
                 label = f"{cid}/{arm}/run-{i + 1}"
                 run_dir = iteration / f"eval-{cid}" / arm / f"run-{i + 1}"
@@ -269,12 +273,12 @@ def execute(root, ws, cases, arms, args, data, skills) -> int:
                     "cost_usd": result.get("costUsd"),
                     "duration_s": result.get("durationSeconds"),
                     "turns": result.get("turns"),
-                    "error": result["error"],
+                    "error": result.get("error"),
                 }
                 (run_dir / "timing.json").write_text(
                     json.dumps(timing, indent=2) + "\n"
                 )
-                if result["error"]:
+                if result.get("error"):
                     problems.append(f"{label}: {result['error']}")
                 opened[arm] += any(
                     g.get("name") == OPENED and g.get("passed")

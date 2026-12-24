@@ -36,7 +36,7 @@ runs = int(argv[argv.index("--runs") + 1])
 cases = []
 for case in sorted((plugin / "evals").iterdir()):
     out = []
-    for n in range(1 if mode == "partial" else runs):
+    for n in range({{"partial": 1, "short": 0}}.get(mode, runs)):
         ws = Path(tempfile.mkdtemp(dir=state)).resolve()
         subprocess.run(["bash", str(case / "scaffold.sh")], cwd=ws, check=True)
         (ws / "shared.txt").write_text("x")
@@ -316,6 +316,21 @@ class AbEval(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(self.result()["shared"]["delta"], 0.0)
         self.assertIsNone(self.result()["verdict"])
+
+    def test_a_session_that_never_ran_is_a_problem(self):
+        r = self.ab(
+            "--case", "one", "--one-arm", "--run", "--max-cost", "5", mode="short"
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("one/with_skill: 0 of 1 sessions ran", r.stdout)
+
+    def test_a_result_without_an_error_field_is_read(self):
+        fake = self.tmp / "bin/claude"
+        text = fake.read_text()
+        self.assertIn('{"error": ', text)
+        fake.write_text(text.replace('{"error": ', '{"other": '))
+        r = self.ab("--case", "one", "--one-arm", "--run", "--max-cost", "5")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_a_lost_workspace_fails_and_names_the_run(self):
         r = self.ab(
