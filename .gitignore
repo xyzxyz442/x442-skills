@@ -466,13 +466,13 @@ graphify-out/
 
 # --- eval harness (harness/) ---
 # Raw per-run artifacts are bulky and regenerable; the committed record is evals.json,
-# fixtures/, grade.py, lib/, and each iteration's benchmark.{json,md} + analyst_notes.md.
+# fixtures/, grade.py, and each iteration's benchmark.{json,md} + analyst_notes.md.
 # These must land BEFORE the first eval run — .gitignore does not retroactively untrack.
 harness/**/iterations/**/outputs/
 harness/**/iterations/**/run-*/transcript.md
 
 # Re-include what the templates above would otherwise swallow. The Python/virtualenv rules
-# ([Ll]ib, lib/) match harness/lib/ — the shared graders — and the AI rules match the
+# ([Ll]ib, lib/) match harness/lib/ — the shared test helpers — and the AI rules match the
 # prebuilt graph that makes the behavioral fixture behavioral. All are source, not output.
 !harness/lib/
 !harness/**/fixtures/**/.code-review-graph/
