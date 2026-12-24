@@ -202,19 +202,30 @@ def _unignored(targets: list[Target]) -> list[Path]:
 
 
 def _unignored_copilot(home: Path, targets: list[Target]) -> list[Path]:
-    """Copilot local files the render would change that git tracks or does not ignore."""
+    """Copilot local files that hold a list, or will, and that git tracks or does not ignore."""
     out = []
     for t in targets:
         if t.kind != "copilot" or t.file == copilot.user_file(home):
             continue
         repo = t.file.parents[2]
         if (
-            t.current != t.new
+            (t.current or t.new)
             and _git_ok(repo, "rev-parse", "--is-inside-work-tree")
             and not _git_ok(repo, "check-ignore", "-q", copilot.IGNORE)
         ):
             out.append(t.file)
     return out
+
+
+def _untrusted(home: Path, targets: list[Target]) -> list[Path]:
+    """Repos with a Copilot list that Copilot ignores, because it does not trust the folder."""
+    trusted = copilot.trusted(home)
+    repos = [
+        t.file.parents[2]
+        for t in targets
+        if t.kind == "copilot" and t.new and t.file != copilot.user_file(home)
+    ]
+    return [repo for repo in repos if not copilot.is_trusted(repo, trusted)]
 
 
 def _tracked_local(repo: Path) -> bool:
@@ -487,6 +498,9 @@ def cmd_check(args: argparse.Namespace) -> int:
             check_id, where = "memory.block", t.file
         elif t.kind == "pack":
             check_id, where = "repo.pack", t.pointer
+        elif t.kind == "copilot":
+            is_user = t.file == copilot.user_file(home)
+            check_id, where = f"copilot.{'user' if is_user else 'repo'}", t.file
         else:
             check_id, where = f"{t.kind}.{t.key}", t.file
         if t.current == t.new:
@@ -496,6 +510,18 @@ def cmd_check(args: argparse.Namespace) -> int:
             line("FAIL", check_id, f"{where}: {why}")
     for path in _unignored(targets):
         line("FAIL", "repo.pack_ignored", f"{path}: git does not ignore it")
+    for path in _unignored_copilot(home, targets):
+        line(
+            "FAIL", "copilot.local_ignored", f"{path}: git tracks or does not ignore it"
+        )
+    untrusted = _untrusted(home, targets)
+    if untrusted:
+        line(
+            "warn",
+            "copilot.untrusted",
+            f"{len(untrusted)} not trusted in Copilot, so it ignores the list there: "
+            + _some(untrusted),
+        )
     for target in routing.repo_targets(home, repo):
         states = routing.repo_states(target, home)
         for p in routing.resolve_packs(target, home)[0]:
@@ -509,6 +535,8 @@ def cmd_check(args: argparse.Namespace) -> int:
                         f"{routing.POINTER_PREFIX}{p.name} lists it twice",
                     )
     installed = routing.installed_skills(home / ".claude" / "skills")
+    if "copilot" in user.tools:
+        installed |= set(copilot.installed(home, None))
     missing = {k for k in user.skills if not routing.is_pattern(k)} - installed
     for p in user.places:
         # A place repo's own .claude/skills folder holds skills that only it lists.

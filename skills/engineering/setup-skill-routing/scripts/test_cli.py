@@ -913,5 +913,78 @@ class CopilotSyncTests(CopilotBase):
         self.assertFalse(self.local_copilot.exists())
 
 
+class CopilotCheckTests(CopilotBase):
+    def trust(self, *folders: Path) -> None:
+        config = self.home / ".copilot" / "config.json"
+        config.parent.mkdir(exist_ok=True)
+        data = json.dumps({"trustedFolders": [str(f) for f in folders]})
+        config.write_text(f"// Written by the tool\n{data}\n")
+
+    def test_check_passes_after_copilot_sync(self):
+        self.copilot_synced()
+        self.trust(self.home / "work")
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn(f"[PASS] copilot.user {self.user_copilot}", proc.stdout)
+        self.assertIn(f"[PASS] copilot.repo {self.local_copilot}", proc.stdout)
+        self.assertNotIn("copilot.untrusted", proc.stdout)
+        self.assertNotIn("copilot.no_repo", proc.stdout)
+
+    def test_check_names_copilot_hand_edit(self):
+        self.copilot_synced()
+        write_json(self.local_copilot, {"disabledSkills": ["acme-mine"]})
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(
+            f"[FAIL] copilot.repo {self.local_copilot}: hand edit", proc.stdout
+        )
+
+    def test_check_names_stale_copilot_list(self):
+        self.copilot_synced()
+        self.write_layer(places=[])
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(
+            f"[FAIL] copilot.user {self.user_copilot}: stale, run sync", proc.stdout
+        )
+
+    def test_check_fails_unignored_copilot_file(self):
+        self.copilot_synced()
+        self.gitignore.write_text(self.claude_only)
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(f"[FAIL] copilot.local_ignored {self.local_copilot}", proc.stdout)
+
+    def test_check_counts_untrusted_targets_in_one_line(self):
+        paths = []
+        for i in range(5):
+            repo = self.home / "work" / f"r{i}"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True, env=self.env())
+            (repo / ".gitignore").write_text(self.gitignore.read_text())
+            paths.append(str(repo))
+        self.copilot_synced(places=[{"paths": paths, "skills": {"acme-*": "off"}}])
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        lines = [x for x in proc.stdout.splitlines() if "copilot.untrusted" in x]
+        self.assertEqual(len(lines), 1, proc.stdout)
+        self.assertTrue(lines[0].startswith("[warn] copilot.untrusted 5 "), lines[0])
+        self.assertTrue(
+            lines[0].endswith(", ".join(paths[:3]) + " and 2 more"), lines[0]
+        )
+
+    def test_check_quiet_without_tools(self):
+        self.synced()
+        self.assertNotIn("copilot.", self.run_cli("check").stdout)
+
+    def test_check_knows_a_skill_that_only_copilot_reads(self):
+        path = self.home / ".agents" / "skills" / "acme-shared" / "SKILL.md"
+        path.parent.mkdir()
+        path.write_text("---\nname: acme-shared\n---\n")
+        self.copilot_synced(skills={"acme-shared": "off", "acme-gone": "off"})
+        proc = self.run_cli("check")
+        self.assertIn("[warn] skill.not_installed acme-gone\n", proc.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
