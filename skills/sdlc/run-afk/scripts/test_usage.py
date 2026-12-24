@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+"""Tests for usage.py, against small fixtures and stub executables. No test starts a real claude.
+
+Run: python3 -I test_usage.py
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import stat
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import afkconfig  # noqa: E402
+import usage  # noqa: E402
+
+DATA = HERE / "testdata"
+NOW = datetime(2026, 12, 24, 18, 0, tzinfo=timezone.utc)
+DEADLINE = NOW + timedelta(hours=10)
+SESSION_RESET = datetime(2026, 12, 24, 20, 10, tzinfo=timezone.utc)
+FABLE = "claude-fable-5-2"
+SONNET = "claude-sonnet-5-5"
+
+
+def fixture(name: str) -> str:
+    return (DATA / name).read_text()
+
+
+def limit(
+    kind, percent, group="weekly", resets="2026-12-29T20:00:00+00:00", model=None
+):
+    scope = {"model": {"display_name": model}} if model else None
+    return {
+        "kind": kind,
+        "group": group,
+        "percent": percent,
+        "resets_at": resets,
+        "scope": scope,
+    }
+
+
+def session(percent, resets="2026-12-24T20:10:00+00:00"):
+    return limit("session", percent, group="session", resets=resets)
+
+
+def stream(limits, api_key_source="none") -> str:
+    init = {"type": "system", "subtype": "init", "apiKeySource": api_key_source}
+    report = {"type": "assistant", "usage_report": {"rate_limits": {"limits": limits}}}
+    return json.dumps(init) + "\n" + json.dumps(report) + "\n"
+
+
+def usage_of(limits) -> usage.Usage:
+    return usage.parse(stream(limits))
+
+
+class Parse(unittest.TestCase):
+    def test_parse_reads_the_three_rows(self):
+        u = usage.parse(fixture("usage-subscription.jsonl"))
+        self.assertEqual(
+            [(r.kind, r.percent, r.model) for r in u.rows],
+            [
+                ("session", 41, None),
+                ("weekly_all", 14, None),
+                ("weekly_scoped", 0, "Fable"),
+            ],
+        )
+        self.assertEqual(u.rows[0].resets_at, SESSION_RESET)
+        self.assertEqual(
+            u.rows[1].resets_at, datetime(2026, 12, 29, 20, 0, tzinfo=timezone.utc)
+        )
+        self.assertIsNotNone(u.rows[0].resets_at.tzinfo)
+
+    def test_api_key_has_no_rows(self):
+        self.assertIsNone(usage.parse(fixture("usage-api-key.jsonl")).rows)
+
+    def test_a_trailing_z_is_utc(self):
+        u = usage_of([session(10, resets="2026-12-24T20:10:00Z")])
+        self.assertEqual(u.rows[0].resets_at, SESSION_RESET)
+
+    def test_an_offset_is_kept_as_the_same_instant(self):
+        u = usage_of([session(10, resets="2026-12-25T03:10:00+07:00")])
+        self.assertEqual(u.rows[0].resets_at, SESSION_RESET)
+
+    def test_a_missing_reset_is_none(self):
+        self.assertIsNone(usage_of([session(10, resets=None)]).rows[0].resets_at)
+
+    def test_a_reset_without_an_offset_raises(self):
+        with self.assertRaises(usage.UsageError):
+            usage_of([session(10, resets="2026-12-24T20:10:00")])
+
+    def test_null_limits_on_a_subscription_raise(self):
+        text = fixture("usage-api-key.jsonl").replace("ANTHROPIC_API_KEY", "none")
+        with self.assertRaises(usage.UsageError):
+            usage.parse(text)
+
+    def test_null_limits_without_an_init_event_raise(self):
+        line = json.dumps({"type": "assistant", "usage_report": {"rate_limits": None}})
+        with self.assertRaises(usage.UsageError):
+            usage.parse(line + "\n")
+
+    def test_null_percent_raises(self):
+        with self.assertRaises(usage.UsageError):
+            usage_of([limit("weekly_all", None)])
+
+    def test_a_non_number_percent_raises(self):
+        for bad in ("41", True, float("nan")):
+            with self.subTest(bad=bad), self.assertRaises(usage.UsageError):
+                usage.parse(stream([limit("weekly_all", bad)]))
+
+    def test_no_report_event_raises(self):
+        init = json.dumps({"type": "system", "subtype": "init", "apiKeySource": "none"})
+        with self.assertRaises(usage.UsageError):
+            usage.parse(init + "\n")
+
+    def test_a_malformed_limits_list_raises(self):
+        line = json.dumps(
+            {"type": "assistant", "usage_report": {"rate_limits": {"limits": 3}}}
+        )
+        with self.assertRaises(usage.UsageError):
+            usage.parse(line + "\n")
+
+    def test_lines_that_are_not_json_are_skipped(self):
+        u = usage.parse("noise\n" + fixture("usage-subscription.jsonl"))
+        self.assertEqual(len(u.rows), 3)
+
+
+class Week(unittest.TestCase):
+    def test_week_is_the_highest_applicable_weekly_row(self):
+        u = usage_of(
+            [
+                session(90),
+                limit("weekly_all", 14),
+                limit("weekly_scoped", 30, model="Fable"),
+            ]
+        )
+        self.assertEqual(usage.week(u, FABLE), 30)
+        self.assertEqual(usage.week(u, SONNET), 14)
+
+    def test_week_is_none_without_a_weekly_row(self):
+        self.assertIsNone(usage.week(usage_of([session(10)]), SONNET))
+        self.assertIsNone(usage.week(usage.Usage(None), SONNET))
+
+
+class Decide(unittest.TestCase):
+    def setUp(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "home").mkdir()
+        (root / "work").mkdir()
+        self.cfg = afkconfig.load(root / "work", root / "home")
+
+    def decide(
+        self,
+        u,
+        *,
+        model=SONNET,
+        week_start=None,
+        expected=None,
+        spent=0.0,
+        cfg=None,
+        deadline=DEADLINE,
+    ):
+        return usage.decide(
+            u,
+            cfg or self.cfg,
+            model=model,
+            week_start=week_start,
+            expected=expected or {},
+            spent_usd=spent,
+            now=NOW,
+            deadline=deadline,
+        )
+
+    def test_go_below_every_ceiling(self):
+        d = self.decide(usage.parse(fixture("usage-subscription.jsonl")))
+        self.assertEqual(d.action, "go")
+        self.assertIsNone(d.until)
+
+    def test_session_at_80_waits_for_the_reset(self):
+        d = self.decide(usage_of([session(80), limit("weekly_all", 14)]))
+        self.assertEqual(d.action, "wait")
+        self.assertEqual(d.until, SESSION_RESET)
+        self.assertIn("session", d.reason)
+        self.assertIn("80", d.reason)
+
+    def test_session_at_79_goes(self):
+        self.assertEqual(self.decide(usage_of([session(79)])).action, "go")
+
+    def test_session_wait_past_the_deadline_stops(self):
+        d = self.decide(usage_of([session(85)]), deadline=NOW + timedelta(hours=1))
+        self.assertEqual(d.action, "stop")
+
+    def test_session_wait_with_no_reset_time_stops(self):
+        self.assertEqual(
+            self.decide(usage_of([session(85, resets=None)])).action, "stop"
+        )
+
+    def test_session_on_reach_stop_stops(self):
+        cfg = dataclasses.replace(self.cfg, session_on_reach="stop")
+        self.assertEqual(self.decide(usage_of([session(85)]), cfg=cfg).action, "stop")
+
+    def test_expected_use_is_added(self):
+        u = usage_of([session(70)])
+        self.assertEqual(self.decide(u).action, "go")
+        d = self.decide(u, expected={"session": 12})
+        self.assertEqual(d.action, "wait")
+        self.assertIn("12", d.reason)
+
+    def test_week_at_60_stops(self):
+        d = self.decide(usage_of([session(10), limit("weekly_all", 60)]))
+        self.assertEqual(d.action, "stop")
+        self.assertIn("weekly_all", d.reason)
+        self.assertIn("60", d.reason)
+
+    def test_week_at_59_goes(self):
+        self.assertEqual(self.decide(usage_of([limit("weekly_all", 59)])).action, "go")
+
+    def test_expected_weekly_use_is_added(self):
+        u = usage_of([limit("weekly_all", 50)])
+        self.assertEqual(self.decide(u, expected={"weekly": 9}).action, "go")
+        self.assertEqual(self.decide(u, expected={"weekly": 10}).action, "stop")
+
+    def test_run_that_used_15_points_stops(self):
+        u = usage_of([session(10), limit("weekly_all", 29)])
+        d = self.decide(u, week_start=14)
+        self.assertEqual(d.action, "stop")
+        self.assertIn("15", d.reason)
+
+    def test_run_that_used_14_points_goes(self):
+        u = usage_of([limit("weekly_all", 28)])
+        self.assertEqual(self.decide(u, week_start=14).action, "go")
+
+    def test_unmeasured_week_start_skips_the_run_budget(self):
+        u = usage_of([limit("weekly_all", 50)])
+        self.assertEqual(self.decide(u, week_start=None).action, "go")
+
+    def test_unmeasured_week_start_keeps_the_weekly_ceiling(self):
+        u = usage_of([limit("weekly_all", 60)])
+        self.assertEqual(self.decide(u, week_start=None).action, "stop")
+
+    def test_a_weekly_stop_beats_a_session_wait(self):
+        u = usage_of([session(85), limit("weekly_all", 61)])
+        self.assertEqual(self.decide(u).action, "stop")
+
+    def test_scoped_row_counts_only_for_its_model(self):
+        u = usage_of(
+            [
+                session(10),
+                limit("weekly_all", 14),
+                limit("weekly_scoped", 99, model="Fable"),
+            ]
+        )
+        self.assertEqual(self.decide(u, model=FABLE).action, "stop")
+        self.assertEqual(self.decide(u, model=SONNET).action, "go")
+
+    def test_unknown_group_counts_as_weekly(self):
+        u = usage_of([limit("monthly_pool", 99, group="monthly")])
+        d = self.decide(u)
+        self.assertEqual(d.action, "stop")
+        self.assertIn("monthly_pool", d.reason)
+
+    def test_a_row_built_by_hand_without_a_group_counts_by_its_kind(self):
+        u = usage.Usage((usage.Row("session", 85, SESSION_RESET, None),))
+        self.assertEqual(self.decide(u).action, "wait")
+
+    def test_api_key_needs_usd_per_run(self):
+        with self.assertRaises(usage.UsageError):
+            self.decide(usage.Usage(None))
+
+    def test_api_key_stops_at_usd_per_run(self):
+        cfg = dataclasses.replace(self.cfg, usd_per_run=25.0, usd_per_session=10.0)
+        self.assertEqual(
+            self.decide(usage.Usage(None), spent=15.0, cfg=cfg).action, "go"
+        )
+        d = self.decide(usage.Usage(None), spent=15.01, cfg=cfg)
+        self.assertEqual(d.action, "stop")
+        self.assertIn("25", d.reason)
+
+
+class HardStop(unittest.TestCase):
+    def setUp(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "home").mkdir()
+        (root / "work").mkdir()
+        self.cfg = afkconfig.load(root / "work", root / "home")
+
+    def test_hard_stop_at_95(self):
+        self.assertTrue(usage.over_hard_stop(usage_of([session(95)]), self.cfg, SONNET))
+        self.assertTrue(
+            usage.over_hard_stop(usage_of([limit("weekly_all", 96)]), self.cfg, SONNET)
+        )
+        self.assertFalse(
+            usage.over_hard_stop(
+                usage_of([session(94), limit("weekly_all", 94)]), self.cfg, SONNET
+            )
+        )
+
+    def test_hard_stop_respects_the_model_scope(self):
+        u = usage_of([limit("weekly_scoped", 99, model="Fable")])
+        self.assertTrue(usage.over_hard_stop(u, self.cfg, FABLE))
+        self.assertFalse(usage.over_hard_stop(u, self.cfg, SONNET))
+
+    def test_hard_stop_follows_the_config(self):
+        cfg = dataclasses.replace(self.cfg, hard_stop=50)
+        self.assertTrue(usage.over_hard_stop(usage_of([session(50)]), cfg, SONNET))
+
+    def test_no_rows_is_never_over(self):
+        self.assertFalse(usage.over_hard_stop(usage.Usage(None), self.cfg, SONNET))
+
+
+class Read(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+
+    def stub(self, name: str, body: str) -> str:
+        path = self.dir / name
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        return str(path)
+
+    def test_read_runs_usage_and_parses_the_output(self):
+        args = self.dir / "args.txt"
+        stdin = self.dir / "stdin.txt"
+        claude = self.stub(
+            "claude",
+            f'printf "%s\\n" "$@" > "{args}"\ncat > "{stdin}"\ncat "{DATA / "usage-subscription.jsonl"}"\n',
+        )
+        u = usage.read(claude)
+        self.assertEqual(len(u.rows), 3)
+        self.assertEqual(
+            args.read_text().split("\n")[:-1],
+            [
+                "-p",
+                "/usage",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--no-session-persistence",
+                "--setting-sources",
+                "",
+            ],
+        )
+        self.assertEqual(stdin.read_text(), "")
+
+    def test_a_timeout_raises(self):
+        claude = self.stub("claude", "exec sleep 30\n")
+        with self.assertRaises(usage.UsageError) as cm:
+            usage.read(claude, timeout=1)
+        self.assertIn("timed out", str(cm.exception))
+
+    def test_a_missing_binary_raises(self):
+        with self.assertRaises(usage.UsageError):
+            usage.read(str(self.dir / "no-such-claude"))
+
+    def test_a_binary_that_cannot_run_raises(self):
+        path = self.dir / "claude"
+        path.write_text("#!/bin/sh\n")
+        path.chmod(0o644)
+        with self.assertRaises(usage.UsageError):
+            usage.read(str(path))
+
+    def test_a_non_zero_exit_raises_without_raw_output(self):
+        claude = self.stub(
+            "claude", 'echo "RAW-STDOUT-MARKER"\necho "RAW-STDERR-MARKER" >&2\nexit 3\n'
+        )
+        with self.assertRaises(usage.UsageError) as cm:
+            usage.read(claude)
+        message = str(cm.exception)
+        self.assertIn("3", message)
+        self.assertNotIn("MARKER", message)
+
+    def test_unreadable_output_raises_without_raw_output(self):
+        claude = self.stub("claude", 'echo "RAW-STDOUT-MARKER"\n')
+        with self.assertRaises(usage.UsageError) as cm:
+            usage.read(claude)
+        self.assertNotIn("MARKER", str(cm.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
