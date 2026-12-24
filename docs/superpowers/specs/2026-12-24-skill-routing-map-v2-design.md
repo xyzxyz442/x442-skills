@@ -1,6 +1,6 @@
 # Routing map v2 — GitHub Copilot render and the task router (SDLC step 6)
 
-Status: draft, 2026-12-24. Handoff `sdlc-routing-map-v2`. Approach B, picked by the owner.
+Status: approved by the owner, 2026-12-24. Handoff `sdlc-routing-map-v2`. Approach B, picked by the owner.
 
 ## Intent
 
@@ -45,8 +45,10 @@ Probed on 2026-12-24 with Copilot CLI 1.0.122, dummy skills and a throwaway `COP
 | `disabledSkills` works in the user, repo and local files, for project and user skills   | The render has a native switch                                     |
 | The three lists are a union, so a repo cannot show a skill that the user file hides     | The user file holds only the names that are hidden in every target |
 | A name matches the `name` in the frontmatter, not the folder. A pattern matches nothing | The render expands patterns and reads each `name`                  |
-| The repo and local files have no effect in a folder that Copilot does not trust         | `check` warns for each untrusted target                            |
+| The repo and local files have no effect in a folder that Copilot does not trust         | `check` warns about untrusted targets                              |
+| Trust of a parent folder covers every repo below it                                     | One trusted workspace folder is enough                             |
 | The local file works from a subfolder of the repo                                       | One file for each repo is enough                                   |
+| The local file has no effect outside a git repo                                         | `sync` writes no local file there, and warns                       |
 
 From the documentation:
 
@@ -109,8 +111,11 @@ user who does not set it.
 - The render owns only the `disabledSkills` key. Every other key stays.
 - A name in the file that the map does not produce is a hand edit. `sync` names it and stops. A
   name that the map also produces is not drift, so the first `sync` accepts it.
-- `check` warns `copilot.untrusted` for each target that `~/.copilot/config.json` does not trust. It
-  reads that file and never writes it, because trust is the person's decision.
+- `check` warns `copilot.untrusted` when targets with a local file are not trusted. It prints one line
+  with the count and the first three paths. It reads `~/.copilot/config.json` and never writes it,
+  because trust is the person's decision.
+- `check` and `sync` warn `copilot.no_repo`, in the same form, for targets that are not the top of a
+  git repo.
 
 ## Part 2 — the task router
 
