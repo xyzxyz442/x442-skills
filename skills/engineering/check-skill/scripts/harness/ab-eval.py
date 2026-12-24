@@ -46,21 +46,8 @@ REQUIRED = ("model", "session_estimate_usd", "bars", "decisions", "stop")
 TELLING = re.compile(r"\b(evals?|judges?|graders?|rubrics?)\b", re.I)
 SKILL_LINK = re.compile(r"\]\((\.\./[^)#]*SKILL\.md)")
 OPENED = "skill-opened"
-# The Stop hook of both arms. It can fire more than once in a session, so each copy gets a number.
-EXPORT = """\
-import json, os, shutil, sys
-from pathlib import Path
-
-talk = json.load(sys.stdin).get("transcript_path")
-source = Path(os.environ["CLAUDE_PROJECT_DIR"]).resolve()
-base = Path({exports!r}) / str(source).strip("/").replace("/", "_")
-base.mkdir(parents=True, exist_ok=True)
-copy = base / str(len(list(base.iterdir())))
-copy.mkdir()
-if talk and Path(talk).is_file():
-    shutil.copyfile(talk, copy / "transcript.jsonl")
-shutil.copytree(source, copy / "tree", symlinks=True)
-"""
+# What the agent could have written to run a program on the next git command.
+UNTRUSTED = (".git/config", ".git/hooks")
 
 
 class Refusal(Exception):
@@ -115,20 +102,12 @@ def stage(
                 ["git", "-C", str(tree), "config", f"user.{key}", value], check=True
             )
     skill_name = next(iter(skills))
-    command = 'python3 -I "${CLAUDE_PLUGIN_ROOT}/hooks/copy.py"'
-    hook = {"type": "command", "command": command, "timeout": 60}
     for arm in ARMS:
         plugin = dest / arm
-        (plugin / ".claude-plugin").mkdir(parents=True)
+        shutil.copytree(HERE / "stage", plugin)  # the Stop hook of both arms
+        (plugin / ".claude-plugin").mkdir()
         (plugin / ".claude-plugin/plugin.json").write_text(
             json.dumps({"name": "team", "version": "1.0.0", "description": "Skills"})
-        )
-        (plugin / "hooks").mkdir()
-        (plugin / "hooks/hooks.json").write_text(
-            json.dumps({"hooks": {"Stop": [{"hooks": [hook]}]}})
-        )
-        (plugin / "hooks/copy.py").write_text(
-            EXPORT.format(exports=str(dest / "exports"))
         )
         if arm == "with_skill":
             for name, src in skills.items():
@@ -191,9 +170,8 @@ def keep_outputs(copy: Path, tree: Path, outputs: Path, case: str) -> Path:
     """Copy a session's result. Its git config and hooks are not trusted, so they stay behind."""
 
     def untrusted(folder: str, names: list) -> list:
-        return [
-            n for n in names if Path(folder).name == ".git" and n in ("config", "hooks")
-        ]
+        here = Path(folder).relative_to(copy / "tree")
+        return [n for n in names if (here / n).as_posix() in UNTRUSTED]
 
     shutil.copytree(copy / "tree", outputs / case, symlinks=True, ignore=untrusted)
     shutil.copy2(tree / ".git/config", outputs / case / ".git/config")
