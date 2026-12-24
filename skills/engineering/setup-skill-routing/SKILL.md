@@ -166,6 +166,8 @@ Add this key to the user layer to hide the same skills in Copilot CLI:
   user list too, and the next `sync` from another folder changes it back.
 - **Use the folder name in the map.** Copilot matches the `name` in the frontmatter, and `sync`
   translates it.
+- **Turn off a built-in or plugin skill in Copilot itself.** The map cannot name it. `sync` keeps each
+  name that it did not write and that no installed skill has.
 - **A folder must be the top of a git repo.** Copilot reads no local file elsewhere, so `sync` skips the
   folder and warns `copilot.no_repo`.
 - **Start with a settings file that has no comments.** `sync` stops at a `//` comment and names the file,
@@ -210,10 +212,11 @@ session changes nothing until the next one.
 | `~/.claude/CLAUDE.md`                        | the `skill-routing` marked block               |
 | `~/.copilot/settings.json`                   | the `disabledSkills` key, when you opt in      |
 | `<repo>/.github/copilot/settings.local.json` | the `disabledSkills` key, when you opt in      |
-| `~/.agents/skills.rendered.json`             | the whole file: a fingerprint of each render   |
+| `~/.agents/skills.rendered.json`             | the whole file: a record of each render        |
 
 Every other key and every other line stays as it is. A sync rewrites each owned key whole, so an
-entry removed from the map leaves the settings at the next sync.
+entry removed from the map leaves the settings at the next sync. In `disabledSkills`, sync owns only
+the names that it wrote and the names of installed skills.
 
 **A tracked local file is refused.** When git tracks a repo's `settings.local.json`, a sync write
 shows in `git status`, and a commit carries the routing map into that repo. `sync` and
@@ -225,7 +228,7 @@ shows in `git status`, and a commit carries the routing map into that repo. `syn
 **A hand edit is drift.** When an owned value no longer matches the last render, sync names it and
 stops before it writes anything. Run `import` to keep the entries, or `sync --discard` to drop
 them. `import` does not read Copilot files. To keep a name there, set the skill's folder name to `off`
-in the map. The list cannot keep a built-in, plugin or uninstalled skill. A pointer counts as hand-edited when it differs from its record, or when no record exists.
+in the map. A pointer counts as hand-edited when it differs from its record, or when no record exists.
 `sync` deletes only a recorded pointer, then its folder when the folder is empty
 ([ADR 0037](../../../docs/adr/0037-the-render-owns-pack-pointers.md)).
 

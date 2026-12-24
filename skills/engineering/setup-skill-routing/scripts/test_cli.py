@@ -808,7 +808,7 @@ class CopilotSyncTests(CopilotBase):
         self.assertEqual(self.names(self.local_copilot), ["acme-c"])
 
     def test_existing_name_that_the_map_shows_is_drift(self):
-        write_json(self.local_copilot, {"disabledSkills": ["acme-c", "acme-mine"]})
+        write_json(self.local_copilot, {"disabledSkills": ["acme-c", "x442-a"]})
         self.write_layer()
         before = self.snapshot()
         proc = self.run_cli("sync")
@@ -819,15 +819,74 @@ class CopilotSyncTests(CopilotBase):
         self.assertNotIn("Import the entries", proc.stdout)
         self.assertEqual(self.snapshot(), before)
 
-    def test_drift_names_the_skills_and_what_cannot_be_kept(self):
+    def test_drift_names_only_the_skills_that_the_map_rules(self):
         self.copilot_synced()
-        write_json(self.local_copilot, {"disabledSkills": ["acme-mine", "Built In"]})
+        write_json(self.local_copilot, {"disabledSkills": ["x442-a", "Built In"]})
         proc = self.run_cli("sync")
         self.assertEqual(proc.returncode, 2, proc.stdout)
-        self.assertIn("the map does not hide: Built In, acme-mine\n", proc.stdout)
+        self.assertIn("the map does not hide: x442-a\n", proc.stdout)
         self.assertIn("the map hides, but the file lacks: acme-c\n", proc.stdout)
-        self.assertIn("skill's folder name", proc.stdout)
-        self.assertIn("built-in, plugin or uninstalled skill", proc.stdout)
+        self.assertIn("set its folder name to off", proc.stdout)
+        self.assertNotIn("Built In", proc.stdout)
+
+    def test_unrecognized_name_is_kept(self):
+        # A built-in or plugin skill that the person turned off in Copilot itself.
+        write_json(self.user_copilot, {"disabledSkills": ["Built In"]})
+        write_json(self.local_copilot, {"disabledSkills": ["acme-plugin-skill"]})
+        self.copilot_synced()
+        self.assertEqual(self.names(self.user_copilot), ["Built In"])
+        self.assertEqual(
+            self.names(self.local_copilot), ["acme-c", "acme-plugin-skill"]
+        )
+        self.assertIn("no change", self.run_cli("sync").stdout)
+        proc = self.run_cli("check")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+
+    def test_unrecognized_name_added_after_a_render_changes_nothing(self):
+        self.copilot_synced()
+        write_json(self.local_copilot, {"disabledSkills": ["z-built-in", "acme-c"]})
+        before = self.snapshot()
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("no change", proc.stdout)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_installed_name_in_another_letter_case_is_recognized(self):
+        write_json(self.local_copilot, {"disabledSkills": ["X442-A"]})
+        self.write_layer()
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("the map does not hide: X442-A\n", proc.stdout)
+
+    def test_uninstalled_skill_leaves_the_list(self):
+        self.copilot_synced()
+        write_json(self.local_copilot, {"disabledSkills": ["Built In", "acme-c"]})
+        skill = self.home / ".agents" / "skills" / "acme-c"
+        skill.rename(self.home / "acme-c")
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(self.names(self.local_copilot), ["Built In"])
+
+    def test_name_added_by_hand_and_in_the_map_is_not_drift(self):
+        place = {"paths": ["~/work/repo"], "skills": {"acme-*": "off", "x442-*": "on"}}
+        self.copilot_synced(places=[place])
+        write_json(self.local_copilot, {"disabledSkills": ["acme-c", "x442-a"]})
+        place["skills"].update({"x442-a": "off", "x442-repair-b": "off"})
+        other = self.home / "work" / "other"
+        other.mkdir()
+        shown = {"paths": ["~/work/other"], "skills": {"x442-*": "on"}}
+        self.copilot_synced(places=[place, shown])
+        self.assertEqual(
+            self.names(self.local_copilot), ["acme-c", "x442-a", "x442-repair-b"]
+        )
+
+    def test_opt_out_removes_only_what_sync_wrote(self):
+        self.copilot_synced()
+        listed = ["Built In", "acme-c", "x442-a"]
+        write_json(self.local_copilot, {"disabledSkills": listed})
+        self.copilot_synced(tools=["claude"])
+        self.assertEqual(self.names(self.local_copilot), ["Built In", "x442-a"])
+        self.assertNotIn("disabledSkills", self.record.read_text())
 
     def test_malformed_list_stops_sync(self):
         write_json(self.user_copilot, {"disabledSkills": ["acme-mine", 5]})
@@ -844,11 +903,11 @@ class CopilotSyncTests(CopilotBase):
         self.assertEqual(self.run_cli("sync").returncode, 2)
 
     def test_discard_replaces_a_hand_edit(self):
-        write_json(self.local_copilot, {"disabledSkills": ["acme-mine"]})
+        write_json(self.local_copilot, {"disabledSkills": ["x442-a", "Built In"]})
         self.write_layer()
         proc = self.run_cli("sync", "--discard")
         self.assertEqual(proc.returncode, 0, proc.stdout)
-        self.assertEqual(self.names(self.local_copilot), ["acme-c"])
+        self.assertEqual(self.names(self.local_copilot), ["Built In", "acme-c"])
 
     def test_commented_settings_stop_sync(self):
         self.user_copilot.parent.mkdir()
@@ -951,7 +1010,7 @@ class CopilotCheckTests(CopilotBase):
 
     def test_check_names_copilot_hand_edit(self):
         self.copilot_synced()
-        write_json(self.local_copilot, {"disabledSkills": ["acme-mine"]})
+        write_json(self.local_copilot, {"disabledSkills": ["acme-c", "x442-a"]})
         proc = self.run_cli("check")
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertIn(

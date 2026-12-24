@@ -44,6 +44,15 @@ def installed(home: Path, repo: Path | None) -> dict[str, set[str]]:
     return out
 
 
+def unrecognized(home: Path, repo: Path | None, names: list[str]) -> list[str]:
+    """The `names` that no skill folder declares, such as a built-in or a plugin skill."""
+    if not names:
+        return []
+    found = installed(home, repo).values()
+    declared = {name.casefold() for folder in found for name in folder}
+    return [name for name in names if name.casefold() not in declared]
+
+
 def _hidden(home: Path, repo: Path | None) -> set[str]:
     """The declared names whose folders are all `off` in `repo`, or in the user layer for None.
 

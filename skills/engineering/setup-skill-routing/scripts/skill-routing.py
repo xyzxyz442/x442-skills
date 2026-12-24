@@ -15,7 +15,7 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 if sys.version_info < (3, 9):
@@ -40,6 +40,7 @@ class Target:
     kind: str
     new: object
     current: object
+    kept: list[str] = field(default_factory=list)  # Copilot names that are not ours
 
     @property
     def rkey(self) -> str:
@@ -50,8 +51,21 @@ class Target:
         return self.file.parent / "skills" / self.key / "SKILL.md"
 
 
-def _copilot_target(file: Path, new: list[str]) -> Target:
-    return Target(file, copilot.KEY, "copilot", new, owned.read_list(file, copilot.KEY))
+def _copilot_target(home: Path, file: Path, new: list[str] | None) -> Target:
+    """One Copilot list. `new` is None for a list that the map no longer writes.
+
+    A name that the last render did not write is the person's own when no installed skill has it.
+    The map cannot say anything about such a name, so it is kept and is never drift.
+    """
+    t = Target(file, copilot.KEY, "copilot", new or [], [])
+    listed = owned.read_list(file, copilot.KEY)
+    ours = {*t.new, *owned.load_record(home).get(t.rkey, [])}
+    t.kept = [name for name in listed if name not in ours]
+    if new is not None:
+        repo = None if file == copilot.user_file(home) else file.parents[2]
+        t.kept = copilot.unrecognized(home, repo, t.kept)
+    t.current = [name for name in listed if name not in t.kept]
+    return t
 
 
 def _pack_target(local: Path, key: str, new: str | None) -> Target:
@@ -94,11 +108,11 @@ def _some(paths: list[Path]) -> str:
 def _plan_copilot(home: Path, repo: Path) -> tuple[list[Target], list[tuple[str, str]]]:
     """The user list, one list for each git repo, and a warning for the other folders."""
     names, by_target = copilot.resolve(home, routing.repo_targets(home, repo))
-    targets = [_copilot_target(copilot.user_file(home), names)]
+    targets = [_copilot_target(home, copilot.user_file(home), names)]
     no_repo = []
     for target, new in by_target.items():
         if (target / ".git").exists():
-            targets.append(_copilot_target(copilot.local_file(target), new))
+            targets.append(_copilot_target(home, copilot.local_file(target), new))
         elif new:
             no_repo.append(target)
     if not no_repo:
@@ -159,22 +173,27 @@ def plan(
         elif key.startswith(routing.POINTER_PREFIX):
             targets.append(_pack_target(path, key, None))
         elif key == copilot.KEY:
-            targets.append(_copilot_target(path, []))
+            targets.append(_copilot_target(home, path, None))
     return targets, warnings
 
 
-def _hand_edit(t: Target, record: dict[str, str]) -> bool:
+def _copilot_edits(t: Target, record: dict) -> tuple[list[str], list[str]]:
+    """The names that a person added against the map, and the names that they removed."""
+    current, new, last = set(t.current), set(t.new), set(record.get(t.rkey, []))
+    return sorted(current - new - last), sorted((new & last) - current)
+
+
+def _hand_edit(t: Target, record: dict) -> bool:
+    if t.kind == "copilot":
+        return any(_copilot_edits(t, record))
     if t.kind == "pack" and t.current is None:
         return False  # a deleted pointer holds no edit; the next sync writes it again
     if t.rkey in record:
         return owned.fingerprint(t.current) != record[t.rkey]
-    if t.kind == "copilot":
-        # The first sync can meet a list made by hand. A name the map also hides is no edit.
-        return not set(t.current) <= set(t.new)
     return not _empty(t.current)
 
 
-def _drift(t: Target, record: dict[str, str]) -> bool:
+def _drift(t: Target, record: dict) -> bool:
     return t.current != t.new and _hand_edit(t, record)
 
 
@@ -310,13 +329,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
             where = t.pointer if t.kind == "pack" else f"{t.file} {t.key}"
             print(f"drift: {where} changed since the last render")
             if t.kind == "copilot":
-                extra, lost = set(t.current) - set(t.new), set(t.new) - set(t.current)
+                extra, lost = _copilot_edits(t, record)
                 if extra:
-                    print(f"  the map does not hide: {', '.join(sorted(extra))}")
+                    print(f"  the map does not hide: {', '.join(extra)}")
                 if lost:
-                    print(
-                        f"  the map hides, but the file lacks: {', '.join(sorted(lost))}"
-                    )
+                    print(f"  the map hides, but the file lacks: {', '.join(lost)}")
         if any(t.kind == "pack" for t in drifted):
             print(
                 "A pointer is generated: move the edit into ~/.agents/skills.json, or "
@@ -324,10 +341,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
             )
         if any(t.kind == "copilot" for t in drifted):
             print(
-                "Copilot's list is generated. To keep a name, set the skill's folder name to "
-                "off under 'skills' in ~/.agents/skills.json. The list cannot keep a "
-                "built-in, plugin or uninstalled skill. To drop the edit, rerun with "
-                "--discard."
+                "The map rules these names. To hide a skill, set its folder name to off "
+                "under 'skills' in ~/.agents/skills.json, or rerun with --discard to drop "
+                "the edit."
             )
         if any(t.kind != "copilot" for t in drifted):
             print(
@@ -344,6 +360,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 did = owned.write_block(t.file, t.new, args.dry_run)
             elif t.kind == "pack":
                 did = owned.write_pointer(t.pointer, t.new, args.dry_run)
+            elif t.kind == "copilot":
+                names = sorted({*t.new, *t.kept})
+                did = t.current != t.new and owned.write_key(
+                    t.file, t.key, names, args.dry_run
+                )
             else:
                 did = owned.write_key(t.file, t.key, t.new, args.dry_run)
         except OSError as exc:
@@ -366,6 +387,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
         for t in targets:
             if _empty(t.new):
                 new_record.pop(t.rkey, None)
+            elif t.kind == "copilot":
+                new_record[t.rkey] = t.new  # the names, so a later sync knows its own
             else:
                 new_record[t.rkey] = owned.fingerprint(t.new)
         if new_record != record:

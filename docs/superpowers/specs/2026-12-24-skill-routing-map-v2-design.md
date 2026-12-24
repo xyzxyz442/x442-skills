@@ -109,8 +109,10 @@ user who does not set it.
 - `sync` refuses to write a local file that git tracks or does not ignore. The message gives the
   line to add to the global ignore file.
 - The render owns only the `disabledSkills` key. Every other key stays.
-- A name in the file that the map does not produce is a hand edit. `sync` names it and stops. A
+- An installed skill that the file hides and the map shows is a hand edit. `sync` names it and stops. A
   name that the map also produces is not drift, so the first `sync` accepts it.
+- A name that no installed skill declares and that `sync` did not write stays in the list. It is a
+  built-in or plugin skill that the person turned off. The owner approved this change after the review.
 - `check` warns `copilot.untrusted` when targets with a local file are not trusted. It prints one line
   with the count and the first three paths. It reads `~/.copilot/config.json` and never writes it,
   because trust is the person's decision.

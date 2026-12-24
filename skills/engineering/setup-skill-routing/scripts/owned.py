@@ -198,11 +198,11 @@ def fingerprint(value: object) -> str:
     return hashlib.sha256(canon.encode()).hexdigest()[:16]
 
 
-def load_record(home: Path) -> dict[str, str]:
+def load_record(home: Path) -> dict:
     return load_json(home / RECORD)
 
 
-def save_record(home: Path, record: dict[str, str]) -> None:
+def save_record(home: Path, record: dict) -> None:
     _write(home / RECORD, json.dumps(dict(sorted(record.items())), indent=2) + "\n")
 
 
