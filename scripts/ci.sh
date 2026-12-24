@@ -105,6 +105,7 @@ job_installer() {
   step "audit-skills test_cli.py" skills/engineering/audit-skills/scripts python3 -I test_cli.py || rc=1
   step "run-afk test_afkconfig.py" skills/sdlc/run-afk/scripts python3 -I test_afkconfig.py || rc=1
   step "run-afk test_usage.py" skills/sdlc/run-afk/scripts python3 -I test_usage.py || rc=1
+  step "run-afk test_guard.py" skills/sdlc/run-afk/scripts python3 -I test_guard.py || rc=1
   return $rc
 }
 
