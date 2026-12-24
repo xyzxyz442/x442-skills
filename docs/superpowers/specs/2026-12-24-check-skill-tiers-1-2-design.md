@@ -24,11 +24,12 @@ work, with no LLM. Tier 2 measures what a skill changes in the work of an agent.
 ## Approaches
 
 1. **`claude plugin eval` runs, `grade.py` grades (picked).** The command gives each run a temporary
-   home with a working sign-in, a no-skill arm and a cost ceiling. Its own graders cannot see a file
-   that Claude only modified, so `grade.py` grades a copy of the workspace.
+   home with a working sign-in, a no-skill arm and a cost ceiling. Its own graders read one named file
+   and cannot compare trees, so `grade.py` grades a copy of the workspace.
 2. **An own runner over `claude -p`.** It needs its own isolation. A scratch `HOME` stops at "Not
    logged in", and the real `HOME` loads the skills and memory of the person.
-3. **Only the built-in graders.** They cost nothing to write, but they cannot grade an edited handoff.
+3. **Only the built-in graders.** They can match text in an edited handoff. They cannot compare the code
+   with the author's change, and each check would exist two times.
 
 ## Tier 1
 
@@ -81,3 +82,11 @@ a workspace always belongs to a known arm.
 The person approves each stage by its session count. The setup proof is 1 session and is approved. The
 pilot is 6 sessions. The step to 3 runs for each arm is 12 more. When the kept workspace cannot be
 graded, the work stops and the person picks the alternative.
+
+## Change on 2026-12-25 — the review findings
+
+- The graded copy takes only the commits, the index and the refs from the `.git` of the session. A
+  linked or missing `.git` is a problem of that run, and the result file is still written.
+- A problem, a spent ceiling, or a first arm in which no session opened the skill ends the run.
+- The prompts of `review-handoff-workspace` tell both arms to write the result in `## Current state`.
+  Before that, the shared checks measured if the agent edited the handoff at all.

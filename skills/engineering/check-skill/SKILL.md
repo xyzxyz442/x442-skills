@@ -290,11 +290,18 @@ limits and no bill follows. State this when you ask.
 | `copy`                         | Files to place in the workspace, from a repo path to a workspace path |
 | `max_turns`, `timeout_seconds` | The limits of a session. The defaults are 60 and 900                  |
 
+A shared check is fair only when the prompt tells both arms where the result goes. Without that, the
+delta measures a convention of the skill and not the work.
+
+A `grade.py` that runs code from the workspace runs it on your machine, outside the sandbox of the
+session. Read that code first, or let the grader only read files.
+
 Read the result in this order:
 
-- `partial` or a `PROBLEM` line: there is no verdict. Fix the cause before another run.
-- `skill opened`: when the skill did not open, the run says nothing about its body. Fix the
-  `description` first.
+- `partial` or a `PROBLEM` line: there is no verdict, and the next arm does not start. Fix the cause
+  before another run.
+- `skill opened`: when no session opened the skill, the run says nothing about its body. The script
+  reports a `PROBLEM`. Fix the `description` first.
 - `shared checks`: the delta that the bar applies to. `all checks` favours the skill, because the other
   arm cannot know the conventions of the skill.
 

@@ -46,8 +46,9 @@ REQUIRED = ("model", "session_estimate_usd", "bars", "decisions", "stop")
 TELLING = re.compile(r"\b(evals?|judges?|graders?|rubrics?)\b", re.I)
 SKILL_LINK = re.compile(r"\]\((\.\./[^)#]*SKILL\.md)")
 OPENED = "skill-opened"
-# What the agent could have written to run a program on the next git command.
-UNTRUSTED = (".git/config", ".git/hooks")
+# All that a graded copy takes from the .git of a session. Anything else there can name a program that
+# the next git command runs: config, hooks, commondir, modules, worktrees.
+GIT_DATA = ("HEAD", "index", "objects", "refs", "logs", "packed-refs")
 
 
 class Refusal(Exception):
@@ -167,14 +168,26 @@ def last_copy(exports: Path, workspace: str) -> Path | None:
 
 
 def keep_outputs(copy: Path, tree: Path, outputs: Path, case: str) -> Path:
-    """Copy a session's result. Its git config and hooks are not trusted, so they stay behind."""
-
-    def untrusted(folder: str, names: list) -> list:
-        here = Path(folder).relative_to(copy / "tree")
-        return [n for n in names if (here / n).as_posix() in UNTRUSTED]
-
-    shutil.copytree(copy / "tree", outputs / case, symlinks=True, ignore=untrusted)
-    shutil.copy2(tree / ".git/config", outputs / case / ".git/config")
+    """Copy a session's result, with only GIT_DATA of its .git and with no nested .git at all."""
+    theirs, ours = copy / "tree/.git", outputs / case / ".git"
+    if theirs.is_symlink() or not theirs.is_dir():
+        raise OSError("its .git is not a folder")
+    shutil.copytree(
+        copy / "tree",
+        outputs / case,
+        symlinks=True,
+        ignore=lambda _, names: [n for n in names if n.lower() == ".git"],
+    )
+    (ours / "info").mkdir(parents=True)
+    for name in GIT_DATA:
+        entry = theirs / name
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.copytree(entry, ours / name, symlinks=True)
+        elif entry.is_file() and not entry.is_symlink():
+            shutil.copy2(entry, ours / name)
+    for name in ("config", "info/exclude"):
+        if (tree / ".git" / name).is_file():
+            shutil.copy2(tree / ".git" / name, ours / name)
     if (copy / "transcript.jsonl").is_file():
         shutil.copyfile(copy / "transcript.jsonl", outputs / "transcript.jsonl")
     return outputs / case
@@ -228,11 +241,14 @@ def execute(root, ws, cases, arms, args, data, skills) -> int:
     all_rates, shared = ({a: [] for a in ARMS} for _ in range(2))
     opened = {a: 0 for a in arms}
     for arm in arms:
+        if round(left, 2) <= 0:
+            partial = "the cost ceiling is spent"
+            break
         print(f"--- {arm}: {plural(len(cases) * args.runs, 'session')}", flush=True)
         doc = run_arm(dest / arm, args.runs, ab["model"], left, dest / f"{arm}.json")
         spent = doc.get("costUsd") or 0.0
-        cost, left = cost + spent, left - spent
-        by_name = {c["name"]: c for c in doc["cases"]}
+        cost, left, before = cost + spent, left - spent, sessions
+        by_name = {c["name"]: c for c in doc.get("cases", [])}
         for case in cases:
             cid = case["id"]
             log = dest / f"{arm}-{cid}.workspaces"
@@ -268,7 +284,11 @@ def execute(root, ws, cases, arms, args, data, skills) -> int:
                 if copy is None:
                     problems.append(f"{label}: no copy of the workspace")
                     continue
-                target = keep_outputs(copy, trees[cid], run_dir / "outputs", cid)
+                try:
+                    target = keep_outputs(copy, trees[cid], run_dir / "outputs", cid)
+                except OSError as exc:
+                    problems.append(f"{label}: no usable copy of the workspace: {exc}")
+                    continue
                 grading = grade_run(ws, cid, target, run_dir)
                 if grading is None:
                     problems.append(f"{label}: grade.py gave no result")
@@ -281,6 +301,9 @@ def execute(root, ws, cases, arms, args, data, skills) -> int:
                     shared[arm].append(rate)
         if doc.get("partial"):
             partial = doc.get("partialReason") or "unknown"
+        if arm == "with_skill" and sessions > before and not opened[arm]:
+            problems.append(f"{arm}: no session opened {next(iter(skills))}")
+        if partial or problems:  # no verdict can follow, so do not pay for the next arm
             break
 
     all_means, shared_means = arm_means(all_rates), arm_means(shared)

@@ -111,10 +111,7 @@ of what the repo looked like before and no notion of a case that was supposed to
 ```text
 harness/
 ├── README.md                       # how the harness works + how to run/grade an eval
-├── lib/                            # shared, skill-agnostic helpers (DRY)
-│   ├── grade_common.py             # reusable assertions + run_verify_script() wrapper
-│   ├── aggregate.py                # per-run grading.json -> benchmark.json + benchmark.md
-│   └── reorg.py                    # normalize raw run outputs -> eval-<id>/<config>/run-N/
+├── lib/                            # helpers of the selftests: fake-tracker.sh, approval-fixtures/
 └── <skill>-workspace/              # one workspace per skill under test
     ├── evals/
     │   └── evals.json              # eval cases: { id, prompt, fixture, expected_output }

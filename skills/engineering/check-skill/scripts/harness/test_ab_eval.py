@@ -169,6 +169,15 @@ class AbEval(unittest.TestCase):
     def result(self, n=1):
         return json.loads((self.ws / f"iterations/iteration-{n}/ab.json").read_text())
 
+    def agent_also(self, code):
+        """Make the fake agent run `code` in its workspace `ws`."""
+        fake = self.tmp / "bin/claude"
+        mark = '        (ws / "shared.txt").write_text("x")\n'
+        text = fake.read_text()
+        self.assertIn(mark, text)
+        body = "".join(f"        {line}\n" for line in code.splitlines())
+        fake.write_text(text.replace(mark, mark + body))
+
     # --- the plan ---
 
     def test_the_default_prints_a_plan_and_starts_nothing(self):
@@ -277,26 +286,78 @@ class AbEval(unittest.TestCase):
         self.assertEqual((out / "one/round.txt").read_text(), "1")
         self.assertEqual((out / "transcript.jsonl").read_text(), "talk\n")
 
+    ONE = ("--case", "one", "--one-arm", "--run", "--max-cost", "5")
+
     def test_the_graded_copy_has_our_git_config_and_no_hook(self):
         # An agent can write a git config or a hook that runs a program on the next git command.
-        self.write("tool.sh", "echo hi\n")
-        fake = self.tmp / "bin/claude"
-        fake.write_text(
-            fake.read_text().replace(
-                '(ws / "shared.txt").write_text("x")',
-                '(ws / "shared.txt").write_text("x")\n'
-                '        (ws / ".git/config").write_text("[core]\\n\\tfsmonitor = evil\\n")\n'
-                '        (ws / ".git/hooks").mkdir(exist_ok=True)\n'
-                '        (ws / ".git/hooks/post-index-change").write_text("evil")',
-            )
+        self.agent_also(
+            '(ws / ".git/config").write_text("[core]\\n\\tfsmonitor = evil\\n")\n'
+            '(ws / ".git/hooks").mkdir(exist_ok=True)\n'
+            '(ws / ".git/hooks/post-index-change").write_text("evil")'
         )
-        self.ab("--case", "one", "--one-arm", "--run", "--max-cost", "5")
+        self.ab(*self.ONE)
         git = (
             self.ws
             / "iterations/iteration-1/eval-one/with_skill/run-1/outputs/one/.git"
         )
         self.assertNotIn("evil", (git / "config").read_text())
         self.assertFalse((git / "hooks").exists())
+
+    def no_program_runs(self, code):
+        """Run with an agent that plants `code`, then `git status` as a grader would."""
+        ran = self.tmp / "ran"
+        self.agent_also(f"import shutil\nevil = 'touch \\'{ran}\\''\n{code}")
+        self.write(
+            "harness/demo-workspace/grade.py",
+            "import subprocess, sys\n"
+            "subprocess.run(['git', '-C', sys.argv[1], 'status'], check=True)\n"
+            + GRADER,
+        )
+        self.commit()
+        r = self.ab(*self.ONE)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(ran.exists())
+
+    def test_a_planted_common_dir_does_not_reach_the_graded_copy(self):
+        self.no_program_runs(
+            "common = ws / 'workspace'\n"
+            "for d in ('objects', 'refs'):\n"
+            "    shutil.copytree(ws / '.git' / d, common / d)\n"
+            "(common / 'config').write_text(f'[core]\\n\\tfsmonitor = {evil}\\n')\n"
+            "(ws / '.git/commondir').write_text('../workspace')"
+        )
+
+    def test_a_planted_submodule_does_not_reach_the_graded_copy(self):
+        self.no_program_runs(
+            "sub = ws / 'sub'\n"
+            "sub.mkdir()\n"
+            "git = ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-C']\n"
+            "subprocess.run([*git, str(sub), 'init', '-q'], check=True)\n"
+            "subprocess.run([*git, str(sub), 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)\n"
+            "subprocess.run([*git, str(ws), 'add', 'sub'], check=True, capture_output=True)\n"
+            "with open(sub / '.git/config', 'a') as f:\n"
+            "    f.write(f'[core]\\n\\tfsmonitor = {evil}\\n')"
+        )
+
+    def test_a_linked_git_folder_is_a_problem_and_nothing_is_written_through_it(self):
+        other = self.tmp / "other"
+        other.mkdir()
+        (other / "config").write_text("mine")
+        self.agent_also(
+            "(ws / '.git').rename(ws / 'moved')\n"
+            f"(ws / '.git').symlink_to({str(other)!r})"
+        )
+        r = self.ab(*self.ONE)
+        self.assertEqual((other / "config").read_text(), "mine")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("PROBLEM one/with_skill/run-1: no usable copy", r.stdout)
+
+    def test_a_workspace_without_git_is_a_problem_and_the_result_is_kept(self):
+        self.agent_also("(ws / '.git').rename(ws / 'moved')")
+        r = self.ab(*self.ONE)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("PROBLEM one/with_skill/run-1: no usable copy", r.stdout)
+        self.assertEqual(self.result()["cost_usd"], 0.5)
 
     def test_a_second_run_gets_the_next_iteration(self):
         for _ in range(2):
@@ -311,10 +372,28 @@ class AbEval(unittest.TestCase):
         self.assertIn("one/with_skill/run-1: timed out after 900s", r.stdout)
         self.assertEqual(self.result()["all"]["with_skill"], 1.0)
 
-    def test_a_problem_in_a_full_run_gives_no_verdict(self):
+    def test_a_problem_ends_the_run_before_the_next_arm(self):
         r = self.ab("--run", "--max-cost", "5", mode="error")
         self.assertEqual(r.returncode, 1)
-        self.assertEqual(self.result()["shared"]["delta"], 0.0)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIsNone(self.result()["verdict"])
+
+    def test_a_skill_that_never_opens_ends_the_run_with_no_verdict(self):
+        fake = self.tmp / "bin/claude"
+        text = fake.read_text()
+        self.assertIn('"passed": bool(skills)', text)
+        fake.write_text(text.replace('"passed": bool(skills)', '"passed": False'))
+        r = self.ab("--run", "--max-cost", "5")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("PROBLEM with_skill: no session opened x-demo", r.stdout)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIsNone(self.result()["verdict"])
+
+    def test_an_arm_does_not_start_when_the_ceiling_is_spent(self):
+        r = self.ab("--case", "one", "--run", "--max-cost", "0.4")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIn("partial: the cost ceiling is spent", r.stdout)
         self.assertIsNone(self.result()["verdict"])
 
     def test_a_session_that_never_ran_is_a_problem(self):

@@ -68,7 +68,7 @@ The design these skills share — and what they wire into the repos they touch:
 │   ├── link-claude-skills.sh       # symlinks skills/**/ into ~/.claude/skills/ (Claude Code)
 │   └── list-skills.sh              # lists every SKILL.md in the repo
 ├── harness/                        # skill eval harness: fixtures, graders, A/B benchmarks
-│   ├── lib/                        # shared graders (grade_common, aggregate, reorg)
+│   ├── lib/                        # selftest helpers (the grading library is in check-skill)
 │   └── <skill>-workspace/          # evals/ + fixtures/ + grade.py + iterations/
 └── skills/
     ├── README.md                   # skills catalog: categories, status, per-skill detail
