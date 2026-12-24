@@ -101,6 +101,21 @@ class ResolveTests(Base):
         self.map({"acme-a": "off", "other-a": "off"})
         self.assertEqual(copilot.resolve(self.home, [])[0], ["acme-shared"])
 
+    def test_same_name_in_another_letter_case_stays_visible(self):
+        # Copilot ignores letter case when it matches an entry.
+        self.skill(self.shared, "acme-a", "Acme-Shared")
+        self.skill(self.shared, "other-a", "acme-shared")
+        self.map({"acme-a": "off"})
+        self.assertEqual(copilot.resolve(self.home, [])[0], [])
+
+    def test_place_for_the_home_folder_does_not_reach_the_user_list(self):
+        # The user file rules every folder, so only the user layer may fill it.
+        self.skill(self.shared, "acme-a", "acme-a")
+        places = [(self.home, {"acme-a": "off"}), (self.repo, {"acme-a": "off"})]
+        self.map({}, *places)
+        user, local = copilot.resolve(self.home, [self.home, self.repo])
+        self.assertEqual((user, local[self.repo]), ([], ["acme-a"]))
+
     def test_only_off_disables(self):
         for name in ("acme-a", "acme-b", "acme-c", "acme-d"):
             self.skill(self.shared, name, name)

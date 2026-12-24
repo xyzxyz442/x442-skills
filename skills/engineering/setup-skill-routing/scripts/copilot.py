@@ -45,14 +45,23 @@ def installed(home: Path, repo: Path | None) -> dict[str, set[str]]:
 
 
 def _hidden(home: Path, repo: Path | None) -> set[str]:
-    """The declared names whose folders are all `off` in `repo`, or at home when it is None."""
+    """The declared names whose folders are all `off` in `repo`, or in the user layer for None.
+
+    The user file rules every folder, so a place entry for the home folder must not fill it.
+    """
     folders = installed(home, repo)
-    states = routing.repo_states(repo or home, home, set(folders))
+    if repo is None:
+        user = routing.user_layer(home)
+        states = routing.expand(user.skills if user else {}, set(folders))
+    else:
+        states = routing.repo_states(repo, home, set(folders))
     hidden: set[str] = set()
     shown: set[str] = set()
     for folder, names in folders.items():
         (hidden if states.get(folder) == "off" else shown).update(names)
-    return hidden - shown
+    # Copilot ignores letter case when it matches an entry.
+    visible = {name.casefold() for name in shown}
+    return {name for name in hidden if name.casefold() not in visible}
 
 
 def resolve(home: Path, targets: list[Path]) -> tuple[list[str], dict[Path, list[str]]]:

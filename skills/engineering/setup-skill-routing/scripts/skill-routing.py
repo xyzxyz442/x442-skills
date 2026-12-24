@@ -309,6 +309,14 @@ def cmd_sync(args: argparse.Namespace) -> int:
         for t in drifted:
             where = t.pointer if t.kind == "pack" else f"{t.file} {t.key}"
             print(f"drift: {where} changed since the last render")
+            if t.kind == "copilot":
+                extra, lost = set(t.current) - set(t.new), set(t.new) - set(t.current)
+                if extra:
+                    print(f"  the map does not hide: {', '.join(sorted(extra))}")
+                if lost:
+                    print(
+                        f"  the map hides, but the file lacks: {', '.join(sorted(lost))}"
+                    )
         if any(t.kind == "pack" for t in drifted):
             print(
                 "A pointer is generated: move the edit into ~/.agents/skills.json, or "
@@ -316,8 +324,10 @@ def cmd_sync(args: argparse.Namespace) -> int:
             )
         if any(t.kind == "copilot" for t in drifted):
             print(
-                "Copilot's list is generated: add each name to 'skills' in "
-                "~/.agents/skills.json, or rerun with --discard."
+                "Copilot's list is generated. To keep a name, set the skill's folder name to "
+                "off under 'skills' in ~/.agents/skills.json. The list cannot keep a "
+                "built-in, plugin or uninstalled skill. To drop the edit, rerun with "
+                "--discard."
             )
         if any(t.kind != "copilot" for t in drifted):
             print(
@@ -543,6 +553,9 @@ def cmd_check(args: argparse.Namespace) -> int:
         here = installed | routing.installed_skills(
             *(path / ".claude" / "skills" for path in p.paths)
         )
+        if "copilot" in user.tools:
+            for path in p.paths:
+                here |= set(copilot.installed(home, path))
         missing |= {k for k in p.skills if not routing.is_pattern(k)} - here
     if missing:
         line("warn", "skill.not_installed", ", ".join(sorted(missing)))

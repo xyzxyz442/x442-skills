@@ -819,6 +819,25 @@ class CopilotSyncTests(CopilotBase):
         self.assertNotIn("Import the entries", proc.stdout)
         self.assertEqual(self.snapshot(), before)
 
+    def test_drift_names_the_skills_and_what_cannot_be_kept(self):
+        self.copilot_synced()
+        write_json(self.local_copilot, {"disabledSkills": ["acme-mine", "Built In"]})
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("the map does not hide: Built In, acme-mine\n", proc.stdout)
+        self.assertIn("the map hides, but the file lacks: acme-c\n", proc.stdout)
+        self.assertIn("skill's folder name", proc.stdout)
+        self.assertIn("built-in, plugin or uninstalled skill", proc.stdout)
+
+    def test_malformed_list_stops_sync(self):
+        write_json(self.user_copilot, {"disabledSkills": ["acme-mine", 5]})
+        self.write_layer()
+        before = self.snapshot()
+        proc = self.run_cli("sync")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn(f"{self.user_copilot}: 'disabledSkills'", proc.stdout)
+        self.assertEqual(self.snapshot(), before)
+
     def test_removed_name_is_drift_after_a_render(self):
         self.copilot_synced()
         write_json(self.local_copilot, {"disabledSkills": []})
@@ -976,6 +995,15 @@ class CopilotCheckTests(CopilotBase):
     def test_check_quiet_without_tools(self):
         self.synced()
         self.assertNotIn("copilot.", self.run_cli("check").stdout)
+
+    def test_check_knows_a_place_skill_that_only_copilot_reads(self):
+        path = self.repo / ".agents" / "skills" / "acme-local" / "SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("---\nname: acme-local\n---\n")
+        place = {"paths": ["~/work/repo"], "skills": {"acme-local": "off"}}
+        self.copilot_synced(places=[place])
+        self.assertEqual(self.names(self.local_copilot), ["acme-local"])
+        self.assertNotIn("skill.not_installed", self.run_cli("check").stdout)
 
     def test_check_knows_a_skill_that_only_copilot_reads(self):
         path = self.home / ".agents" / "skills" / "acme-shared" / "SKILL.md"

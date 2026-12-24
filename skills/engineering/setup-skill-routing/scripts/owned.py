@@ -61,10 +61,10 @@ def read_key(settings: Path, key: str) -> dict:
 
 
 def read_list(settings: Path, key: str) -> list[str]:
-    """The sorted list of text at `key`, or [] when it is absent or has another shape."""
+    """The sorted list of text at `key`, or [] when it is absent. Another shape is refused."""
     value = load_json(settings).get(key, [])
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        return []
+        raise ValueError(f"{settings}: '{key}' must be a list of text")
     return sorted(value)
 
 

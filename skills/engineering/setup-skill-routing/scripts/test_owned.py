@@ -97,12 +97,18 @@ class KeyTests(Base):
         self.assertFalse(owned.write_key(self.settings, "disabledSkills", [], False))
         self.assertEqual(self.settings.read_bytes(), before)
 
-    def test_read_list_wrong_shape_is_empty(self):
+    def test_read_list_refuses_another_shape(self):
         for bad in ("a", {"a": True}, ["a", 1]):
             with self.subTest(bad=bad):
                 self.settings.parent.mkdir(parents=True, exist_ok=True)
                 self.settings.write_text(json.dumps({"disabledSkills": bad}))
-                self.assertEqual(owned.read_list(self.settings, "disabledSkills"), [])
+                with self.assertRaisesRegex(ValueError, "disabledSkills") as ctx:
+                    owned.read_list(self.settings, "disabledSkills")
+                self.assertTrue(str(ctx.exception).startswith(str(self.settings)))
+
+    def test_read_list_without_the_key_is_empty(self):
+        self.seed()
+        self.assertEqual(owned.read_list(self.settings, "disabledSkills"), [])
 
     def test_read_list_sorts(self):
         self.settings.parent.mkdir(parents=True, exist_ok=True)

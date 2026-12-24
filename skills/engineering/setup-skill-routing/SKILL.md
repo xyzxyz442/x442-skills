@@ -162,12 +162,16 @@ Add this key to the user layer to hide the same skills in Copilot CLI:
 - **List every repo that must hide a skill.** Copilot cannot show a skill that its user file hides. So
   a skill that one place turns on stays listed in each folder that the map does not route. A place
   entry with only `paths` is enough to route a folder.
+- **Route a repo through a place entry.** `sync` from a repo that only its own layer routes changes the
+  user list too, and the next `sync` from another folder changes it back.
 - **Use the folder name in the map.** Copilot matches the `name` in the frontmatter, and `sync`
   translates it.
 - **A folder must be the top of a git repo.** Copilot reads no local file elsewhere, so `sync` skips the
   folder and warns `copilot.no_repo`.
 - **Start with a settings file that has no comments.** `sync` stops at a `//` comment and names the file,
   because a rewrite would drop it.
+- `sync` reads only skills that sit directly in a skills folder. It does not hide a skill in a group
+  folder below that.
 - `sync` reads `~/.copilot` only, and not a folder that `COPILOT_HOME` names.
 - The rules were tested with Copilot CLI 1.0.122. It is not confirmed that Copilot inside VS Code
   obeys them.
@@ -220,7 +224,8 @@ shows in `git status`, and a commit carries the routing map into that repo. `syn
 
 **A hand edit is drift.** When an owned value no longer matches the last render, sync names it and
 stops before it writes anything. Run `import` to keep the entries, or `sync --discard` to drop
-them. `import` does not read Copilot files, so add those names to the map by hand. A pointer counts as hand-edited when it differs from its record, or when no record exists.
+them. `import` does not read Copilot files. To keep a name there, set the skill's folder name to `off`
+in the map. The list cannot keep a built-in, plugin or uninstalled skill. A pointer counts as hand-edited when it differs from its record, or when no record exists.
 `sync` deletes only a recorded pointer, then its folder when the folder is empty
 ([ADR 0037](../../../docs/adr/0037-the-render-owns-pack-pointers.md)).
 
