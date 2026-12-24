@@ -142,6 +142,21 @@ class Cascade(unittest.TestCase):
         put(self.repo, {"limits": {"usdPerRun": 5}})
         self.assertEqual(self.load().usd_per_run, 5)
 
+    def test_a_null_cap_in_a_nearer_layer_changes_nothing(self):
+        put(self.home, {"limits": {"usdPerRun": 20}})
+        put(self.repo, {"limits": {"usdPerRun": None}})
+        self.assertEqual(self.load().usd_per_run, 20)
+
+    def test_a_null_cap_with_no_earlier_cap_stays_null(self):
+        put(self.repo, {"limits": {"usdPerRun": None}})
+        self.assertIsNone(self.load().usd_per_run)
+
+    def test_run_branch_must_hold_the_run_placeholder(self):
+        path = put(self.home, {"branches": {"run": "wip/afk-nightly"}})
+        with self.assertRaises(afkconfig.ConfigError) as cm:
+            self.load()
+        self.assertIn(str(path), str(cm.exception))
+
     def test_repo_layer_adds_protected(self):
         put(self.repo, {"branches": {"protected": ["hotfix/*"]}})
         self.assertEqual(

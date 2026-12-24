@@ -248,6 +248,8 @@ def _parse(path: str) -> dict:
         branches = _object(top["branches"], where, ("run", "protected"))
         if "run" in branches:
             part["run_branch"] = _text(branches["run"], f"{where}.run")
+            if "{run}" not in part["run_branch"]:
+                raise ConfigError(f"{where}.run: must hold the literal '{{run}}'")
         if "protected" in branches:
             part["protected"] = _patterns(branches["protected"], f"{where}.protected")
 
@@ -331,7 +333,9 @@ def _apply_home(cur: dict, part: dict) -> None:
 def _apply_nearer(cur: dict, part: dict) -> None:
     for key, value in part.items():
         if key in _LOWER:
-            cur[key] = value if cur[key] is None else min(cur[key], value)
+            # A null cap means "no cap", so it cannot tighten anything.
+            if value is not None:
+                cur[key] = value if cur[key] is None else min(cur[key], value)
         elif key == "session_on_reach":
             if value == "stop":
                 cur[key] = "stop"
