@@ -43,6 +43,8 @@ NOTHING = ("none", "n/a", "nil")
 _FENCE = re.compile(r"^ {0,3}(```|~~~)")
 _KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$")
 _LEASE = re.compile(r"🔒\s+(.*?)\s+until\b")
+# The CLI says this when a session that does not hold a live lease tries to release it.
+NOT_HOLDER = "only its holder can release it"
 _BEGIN = "<!-- handoff:result:begin -->"
 _END = "<!-- handoff:result:end -->"
 
@@ -604,6 +606,11 @@ class Board:
                 if brief.is_file():
                     return brief
         raise BoardError(f"handoff export of {id} printed no brief path")
+
+    def holds(self, id: str) -> bool:
+        """True when the lease of the handoff is this run's, from the table of `handoff list`."""
+        who = self._leases().get(id)
+        return who is not None and f"({self.session_id[:8]})" in who
 
     def touch(self, id: str) -> None:
         self._cli("touch", id)

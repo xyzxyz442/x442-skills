@@ -594,6 +594,29 @@ class Writes(Case):
         self.assertTrue(any("release job-handoff" in s for s in subjects), subjects)
         self.assertTrue(any("checkpoint job-handoff" in s for s in subjects), subjects)
 
+    def test_holds_tells_whose_lease_it_is(self):
+        self.file_doc("job")
+        self.publish()
+        mine, other = self.make("run-1"), self.make("run-2")
+        self.assertFalse(mine.holds("job-handoff"))
+        self.export(mine)
+        self.assertTrue(mine.holds("job-handoff"))
+        self.assertFalse(other.holds("job-handoff"))  # a lease of another session
+        mine.hand_back("job", "GAP — no result")
+        self.assertFalse(mine.holds("job-handoff"))
+
+    def test_a_release_by_another_session_is_refused_in_the_words_the_runner_knows(
+        self,
+    ):
+        self.file_doc("job")
+        self.publish()
+        first = self.make("run-1")
+        self.export(first)
+        with self.assertRaises(board.BoardError) as caught:
+            self.make("run-2").hand_back("job", "GAP — not mine")
+        self.assertIn(board.NOT_HOLDER, str(caught.exception))
+        self.assertTrue(first.holds("job-handoff"))  # the lease stands
+
     def test_import_of_an_unfilled_brief_is_a_board_error(self):
         self.file_doc("job")
         b = self.make()

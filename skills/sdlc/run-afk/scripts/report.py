@@ -357,7 +357,12 @@ def render(events: list[dict]) -> str:
         out += ["### Left out", ""]
         out += [f"- {line(r[0])} — {line(r[1])}" for r in left if len(r) == 2] + [""]
 
-    trees = [(i, b.get("worktree")) for i, b in begun.items() if b.get("worktree")]
+    # the folder name only: a path can name a person, and the report goes onto a shared board
+    trees = [
+        (i, os.path.basename(str(b["worktree"]).rstrip("/")))
+        for i, b in begun.items()
+        if b.get("worktree")
+    ]
     if trees:
         out += (
             ["### Worktrees", ""]

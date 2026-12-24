@@ -162,6 +162,9 @@ class FastBoard(board.Board):
         self.exported.append(id)
         return path
 
+    def holds(self, id):
+        return id in self.held
+
     def touch(self, id):
         pass
 
@@ -206,6 +209,9 @@ class Base(test_board.Case):
         return super().make_board(name, remote=remote, **config)
 
     def setUp(self):
+        # registered first, so that it runs last: after the patch of the environment is undone
+        before = dict(os.environ)
+        self.addCleanup(lambda: self.assertEqual(dict(os.environ), before))
         super().setUp()
         for key in [k for k in os.environ if k.startswith(("CLAUDE", "XDG_"))]:
             if key != "XDG_DATA_HOME":
@@ -850,9 +856,11 @@ class Wide(Fast):
     def test_a_file_left_unsaved_is_issues(self):
         out = self.wide()["unsaved-handoff"]
         self.assertEqual(out["word"], "ISSUES")
+        # only the brief copy is skipped, and not the rest of .agents/afk/
         self.assertEqual(
-            out["touched"], ["uncommitted: left-over.txt"]
-        )  # not .agents/afk/
+            out["touched"],
+            ["uncommitted: .agents/afk/note.txt", "uncommitted: left-over.txt"],
+        )
 
     def test_an_ignored_file_is_not_unsaved(self):
         out = self.wide()["ignored-handoff"]
@@ -890,6 +898,9 @@ class Wide(Fast):
 
     def test_the_session_error_is_gap(self):
         self.assertEqual(self.wide()["error-handoff"]["word"], "GAP")
+
+    def test_the_commits_of_a_session_that_ended_in_error_are_counted(self):
+        self.assertEqual(self.wide()["error-handoff"]["commits"], 1)
 
 
 # --- the chain and the limits --------------------------------------------------------------------
@@ -1229,7 +1240,8 @@ class Credentials(Base):
         self.assertEqual(out["word"], "ISSUES")
         self.assertTrue(out["withheld"])
         self.assertIn("the board refused the worker's text", out["reason"])
-        self.assertIn(str(self.tree("job")), out["reason"])
+        self.assertIn(self.tree("job").name, out["reason"])
+        self.assertNotIn(str(self.root), out["reason"])  # a folder name, not a path
         self.assertEqual(out["lease"], "released")
         everything = self.git(
             self.root, "--git-dir", str(self.bare), "log", "-p", "--all"
@@ -1244,6 +1256,321 @@ class Credentials(Base):
         # the remote has the filed report
         self.assertTrue(any(f.startswith("afk-") for f in self.remote_files()))
         self.assertEqual(r.err.count(key), 0)
+
+
+# --- the lease on every path ---------------------------------------------------------------------
+
+
+class Leases(Base):
+    """The tests of the write path use the real board and its CLI."""
+
+    def test_an_export_that_claims_and_then_fails_leaves_no_lease(self):
+        self.ready("job")
+        self.script(usage_entry(), usage_entry(), usage_entry())
+        real, seen = board.Board.export, []
+
+        def broken(b, id_, branch, out):
+            real(b, id_, branch, out)  # the CLI claims first and writes after
+            seen.append(self.leased("job"))
+            raise board.BoardError("the brief could not be written")
+
+        with mock.patch.object(board.Board, "export", broken):
+            r = self.go("run", "job")
+        self.assertEqual(seen, [True])  # the claim did happen
+        self.assertEqual(r.code, 0, r.err)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual(
+            (out["word"], out["end"], out["lease"]),
+            ("GAP", "export-failed", "released"),
+        )
+        self.assertFalse(self.leased("job"))
+        self.assertEqual(self.sessions_started(), [])
+        self.assertFalse(self.tree("job").exists())
+        self.assertEqual(len(self.report_docs()), 1)
+
+    def test_an_open_call_and_a_path_with_a_space(self):
+        # the repository lives in a folder with a space, so the worktree, the hooks and the
+        # brief paths all hold one
+        spaced = self.root / "my space"
+        spaced.mkdir()
+        moved = spaced / "repo"
+        shutil.move(str(self.repo), str(moved))
+        self.repo = moved
+        call = "A or B? — A — a wrong pick can be undone"
+        self.ready("job")
+        self.script(usage_entry(), *turns(self.work("job", calls=[call])))
+        r = self.go("run", "job")
+        self.assertEqual(r.code, 0, r.err)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["open_calls"]), ("ISSUES", [call]))
+        self.assertTrue((self.tree("job") / "work.txt").exists())
+        self.assertEqual(self.tree("job").parent, spaced)
+        # the call is read back from the doc on the board, and the report shows it
+        doc = self.make().doc("job")
+        self.assertIn(call, doc.sections["Open calls"])
+        (filed,) = self.report_docs()
+        self.assertIn(f"- job-handoff — {call}", filed.read_text())
+        # the worktree is named by its folder, and no path to it reaches the board
+        for text in (
+            doc.path.read_text(),
+            filed.read_text(),
+            (self.runs()[-1] / "report.md").read_text(),
+        ):
+            self.assertNotIn(str(spaced), text)
+        self.assertIn(
+            f"worktree {self.tree('job').name}.", doc.sections["Current state"]
+        )
+        self.assertIn(self.tree("job").name, filed.read_text())
+        self.assertFalse(self.leased("job"))
+
+
+class Closing(Fast):
+    """The end of one handoff, with a board that fails in each way it can."""
+
+    def refuse(self, name, times, error=None):
+        """The method `name` of the fake board fails for the first `times` calls."""
+        real, left = getattr(FastBoard, name), [times]
+
+        def method(b, *args):
+            if left[0]:
+                left[0] -= 1
+                raise error or board.BoardError(f"{name} refused")
+            return real(b, *args)
+
+        return mock.patch.object(FastBoard, name, method)
+
+    def interrupt_on(self, command):
+        real = run_afk.shell
+
+        def shell(cmd, *args, **kw):
+            if cmd == command:
+                raise KeyboardInterrupt
+            return real(cmd, *args, **kw)
+
+        return mock.patch.object(run_afk, "shell", shell)
+
+    def one(self, **kw):
+        self.ready("job")
+        self.script(usage_entry(), *turns(self.work("job", **kw)))
+
+    def test_a_hand_back_that_fails_is_tried_again_with_a_shorter_text(self):
+        self.one()
+        with self.refuse("hand_back", 1):
+            self.assertEqual(self.go("run", "job").code, 0)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["lease"]), ("PASS", "released"))
+        ((_, note),) = FastBoard.handed
+        self.assertIn("see the AFK report", note)
+        self.assertFalse(self.leased("job"))
+
+    def test_a_hand_back_that_always_fails_says_the_lease_is_kept(self):
+        self.one()
+        with self.refuse("hand_back", 9):
+            self.go("run", "job")
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual(out["lease"], "kept")
+        self.assertTrue(self.leased("job"))
+        text = (self.runs()[-1] / "report.md").read_text()
+        self.assertIn("THE LEASE IS STILL HELD", text)
+        self.assertEqual(len(self.report_docs()), 1)
+
+    def test_a_refused_state_text_is_replaced_by_a_neutral_one(self):
+        self.one()
+        with self.refuse("set_state", 1):
+            self.go("run", "job")
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["withheld"]), ("ISSUES", True))
+        self.assertIn("the board refused the worker's text", out["reason"])
+        state = FastBoard.states["job-handoff"]
+        self.assertIn("The branch is feature/job-handoff", state)
+        self.assertNotIn("Commits", state)  # nothing of the worker's is in it
+        self.assertEqual(out["lease"], "released")
+
+    def test_an_error_that_is_no_board_error_still_hands_back(self):
+        self.one()
+        bad = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        with self.refuse("set_state", 9, bad):
+            r = self.go("run", "job")
+        self.assertEqual(r.code, 0, r.err)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["withheld"], out["lease"]), (True, "released"))
+        self.assertFalse(self.leased("job"))
+        self.assertTrue((self.runs()[-1] / "report.md").exists())
+        self.assertEqual(len(self.report_docs()), 1)
+
+    def test_a_crash_while_closing_a_handoff_still_hands_back(self):
+        self.one()
+        with mock.patch.object(
+            run_afk.Run, "missing_boxes", side_effect=RuntimeError("boom")
+        ):
+            r = self.go("run", "job")
+        self.assertEqual(r.code, 0, r.err)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["lease"]), ("GAP", "released"))
+        self.assertFalse(self.leased("job"))
+        self.assertEqual(len(self.report_docs()), 1)
+
+    def test_an_interrupt_during_the_export_gives_the_lease_back(self):
+        self.ready("job")
+        self.script(usage_entry(), usage_entry(), usage_entry())
+        real = FastBoard.export
+
+        def export(b, *args):
+            real(b, *args)  # the claim happened
+            raise KeyboardInterrupt
+
+        with mock.patch.object(FastBoard, "export", export):
+            r = self.go("run", "job")
+        self.assertEqual(r.code, 1)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["lease"]), ("GAP", "released"))
+        self.assertFalse(self.leased("job"))
+
+    def test_a_lease_that_was_never_claimed_is_not_released_nor_reported_kept(self):
+        self.ready("job")
+        self.script(usage_entry(), usage_entry(), usage_entry())
+        with self.refuse("export", 1):
+            self.go("run", "job")
+        self.assertEqual(FastBoard.handed, [])  # no release of a doc that nobody held
+        self.assertEqual(self.outcomes()["job-handoff"]["lease"], "none")
+
+    NOTME = board.BoardError(
+        "handoff release failed: job-handoff is CLAIMED by someone until 09:00 "
+        "— only its holder can release it."
+    )
+
+    def test_a_release_that_the_cli_refuses_to_a_non_owner_is_not_a_kept_lease(self):
+        # the lease ran out during a long session, and another session took it
+        self.one()
+        with self.refuse("hand_back", 9, self.NOTME):
+            self.go("run", "job")
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual(out["lease"], "none")
+        text = (self.runs()[-1] / "report.md").read_text()
+        self.assertNotIn("THE LEASE IS STILL HELD", text)
+
+    def test_a_claim_that_another_session_holds_is_not_a_kept_lease(self):
+        self.ready("job")
+        self.script(usage_entry(), usage_entry(), usage_entry())
+        with (
+            self.refuse("export", 1),
+            self.refuse("holds", 1),  # the table cannot be read either
+            self.refuse("hand_back", 9, self.NOTME),
+        ):
+            self.go("run", "job")
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["end"], out["lease"]), ("export-failed", "none"))
+        text = (self.runs()[-1] / "report.md").read_text()
+        self.assertNotIn("THE LEASE IS STILL HELD", text)
+
+    def test_an_interrupt_during_setup_ends_the_run_with_a_report(self):
+        self.config(verify="true", setup="echo SETUP")
+        self.one()
+        with self.interrupt_on("echo SETUP"):
+            r = self.go("run", "job")
+        self.assertEqual(r.code, 1)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["end"]), ("GAP", "stopped"))
+        self.assertEqual(self.sessions_started(), [])
+        self.assertFalse(self.leased("job"))
+        text = (self.runs()[-1] / "report.md").read_text()
+        self.assertTrue(text.startswith("**Stopped early — interrupted**"), text)
+        self.assertEqual(len(self.report_docs()), 1)
+
+    def test_an_interrupt_during_verify_ends_the_run_with_a_report(self):
+        self.config(verify="echo VERIFY")
+        self.one()
+        with self.interrupt_on("echo VERIFY"):
+            r = self.go("run", "job")
+        self.assertEqual(r.code, 1)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["end"]), ("GAP", "stopped"))
+        self.assertEqual(len(self.sessions_started()), 1)
+        self.assertFalse(self.leased("job"))
+        text = (self.runs()[-1] / "report.md").read_text()
+        self.assertTrue(text.startswith("**Stopped early — interrupted**"), text)
+        self.assertEqual(len(self.report_docs()), 1)
+
+    def test_the_interrupt_handler_and_the_close_run_in_a_shield(self):
+        self.config(verify="true", setup="echo SETUP")
+        self.one()
+        seen = []
+        halt = run_afk.Run.halt
+
+        def spy(run, reason):
+            seen.append((reason, run.sig._depth))
+            halt(run, reason)
+
+        with self.interrupt_on("echo SETUP"), mock.patch.object(
+            run_afk.Run, "halt", spy
+        ):
+            self.go("run", "job")
+        self.assertEqual([r for r, _ in seen], ["interrupted"])
+        self.assertTrue(all(depth > 0 for _, depth in seen), seen)
+
+    def test_a_second_interrupt_in_the_clean_up_loses_nothing(self):
+        class Impatient:
+            def terminate(self):
+                raise KeyboardInterrupt
+
+            def wait(self, timeout=None):
+                raise KeyboardInterrupt
+
+        def caffeinate(run):
+            run.keep_awake = Impatient()
+
+        self.one()
+        before = signal.getsignal(signal.SIGTERM)
+        with mock.patch.object(run_afk.Run, "caffeinate", caffeinate):
+            r = self.go("run", "job")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), before)  # handlers restored
+        self.assertEqual(list((self.home / ".agents/afk/locks").iterdir()), [])
+        self.assertEqual(len(self.report_docs()), 1)
+
+
+class Start(Fast):
+    def test_the_guard_failing_at_the_start_is_the_reason_in_the_report(self):
+        self.ready("job")
+        self.script(usage_entry())
+        real, calls = run_afk.guard.snapshot, []
+
+        def snapshot(*args, **kw):
+            calls.append(1)
+            if len(calls) > 1:  # the first call is the plan's
+                raise run_afk.guard.GuardError("cannot read the branches")
+            return real(*args, **kw)
+
+        with mock.patch.object(run_afk.guard, "snapshot", snapshot):
+            r = self.go("run", "job")
+        self.assertEqual(r.code, 1)
+        text = (self.runs()[-1] / "report.md").read_text()
+        self.assertTrue(text.startswith("**Stopped early — the git guard failed"), text)
+        self.assertEqual(self.events()[0]["kind"], "start")
+        self.assertEqual(self.sessions_started(), [])
+        self.assertFalse(self.leased("job"))
+        self.assertEqual(len(self.report_docs()), 1)
+
+    def test_the_time_limit_stops_the_run_before_the_next_handoff(self):
+        self.config(verify="true", limits={"hours": 1})
+        self.ready("one", "two")
+        self.script(usage_entry(), *turns(self.work("one")))
+        real = FastBoard.hand_back
+
+        def hand_back(b, *args):
+            real(b, *args)
+            self.skew += 7200  # two hours pass while the first handoff ends
+
+        with mock.patch.object(FastBoard, "hand_back", hand_back):
+            r = self.go("run", "one", "two")
+        self.assertEqual(r.code, 1)
+        self.assertEqual(list(self.outcomes()), ["one-handoff"])
+        text = (self.runs()[-1] / "report.md").read_text()
+        self.assertTrue(
+            text.startswith("**Stopped early — the time limit of 1 hours is reached**"),
+            text,
+        )
+        self.assertFalse(self.leased("two"))
 
 
 # --- report RUN ----------------------------------------------------------------------------------
@@ -1374,6 +1701,52 @@ class Locks(unittest.TestCase):
         old = time.time() - 3600
         os.utime(lock.dir, (old, old))
         lock.acquire("r1")
+
+    def test_two_runners_that_see_the_same_stale_lock_cannot_both_win(self):
+        stale = self.lock()
+        stale.dir.mkdir(parents=True)
+        (stale.dir / "owner").write_text(
+            json.dumps({"pid": self.dead_pid(), "started": "x", "run": "old"})
+        )
+        b_saw, a_done = threading.Event(), threading.Event()
+        real = run_afk.Lock.holder
+
+        def holder(lock):
+            got = real(lock)
+            if got is None and threading.current_thread().name == "b":
+                # runner b has seen the stale lock; runner a takes it before b goes on
+                b_saw.set()
+                a_done.wait(timeout=2)
+            return got
+
+        results = []
+
+        def attempt(name):
+            if name == "a":
+                b_saw.wait(10)
+            try:
+                self.lock().acquire(name)
+                results.append("won")
+            except run_afk.Refused:
+                results.append("refused")
+            finally:
+                if name == "a":
+                    a_done.set()
+
+        with mock.patch.object(run_afk.Lock, "holder", holder):
+            threads = [
+                threading.Thread(target=attempt, args=(n,), name=n) for n in "ba"
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(30)
+        self.assertEqual(sorted(results), ["refused", "won"])
+
+    def test_a_lock_folder_that_vanishes_between_two_looks_is_no_lock(self):
+        lock = self.lock()  # no folder: it was there for the first look only
+        with mock.patch.object(Path, "is_dir", return_value=True):
+            self.assertIsNone(lock.holder())
 
     def test_stop_request_names_one_run(self):
         lock = self.lock()

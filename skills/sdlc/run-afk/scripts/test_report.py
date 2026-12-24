@@ -309,7 +309,8 @@ class Render(unittest.TestCase):
         self.assertIn("- b-handoff — Bash git, Edit", text)  # the Denied list
         self.assertIn("- b-handoff — harness/x/grade.py", text)
         self.assertIn("- d-handoff — restricted", text)
-        self.assertIn("/work/repo-afk-a-handoff", text)
+        self.assertIn("- a-handoff — repo-afk-a-handoff", text)  # the folder name
+        self.assertNotIn("/work/", text)  # no path reaches the board
         self.assertNotIn("Stopped early", text)
 
     def test_an_early_end_comes_first(self):

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -170,8 +171,11 @@ def current_branch(worktree: Path) -> str:
         return "a detached HEAD"
 
 
-def unsaved(worktree: Path) -> list[str]:
-    """The files that git does not ignore and a commit does not hold, except under .agents/afk/."""
+def unsaved(worktree: Path, id_: str) -> list[str]:
+    """The files that git does not ignore and a commit does not hold.
+
+    The brief copy of the handoff, `.agents/afk/ID.brief.md`, is the one file that is left out.
+    """
     items = git(
         worktree, "status", "--porcelain=v1", "-z", "--untracked-files=all"
     ).split("\0")
@@ -184,7 +188,7 @@ def unsaved(worktree: Path) -> list[str]:
         code, path = entry[:2], entry[3:]
         if code[0] in "RC":
             i += 1  # the original path follows
-        if path != ".agents/afk" and not path.startswith(".agents/afk/"):
+        if path != f".agents/afk/{id_}.brief.md":
             found.append(path)
     return found
 
@@ -221,8 +225,9 @@ class Lock:
     The runner creates the folder with `mkdir`, so only one process can. The owner file holds the
     process id, the start time of that process and the run id. A lock is stale, and a new run takes
     it over, when the process is gone, or when a process of that number started at another time.
-    A folder with no readable owner file is stale after 30 seconds. The takeover unlinks the owner
-    file and then calls `rmdir`, so two runners that race for a stale lock cannot both win.
+    A folder with no readable owner file is stale after 30 seconds. A runner looks at the lock,
+    takes over a stale one and writes its owner file while it holds an exclusive `flock` on the
+    `locks/` folder, so two runners that see the same stale lock cannot both win.
     The stop request is a sibling file `KEY.stop` that names the run to end.
     """
 
@@ -247,15 +252,32 @@ class Lock:
             return None
         owner = self._owner()
         if owner is None:
-            age = time.time() - self.dir.stat().st_mtime
+            try:
+                age = time.time() - self.dir.stat().st_mtime
+            except FileNotFoundError:  # the folder went away since the first look
+                return None
             return {"pid": 0, "run": "unknown"} if age < LOCK_GRACE else None
         started = owner.get("started")
         if _alive(owner["pid"], started if isinstance(started, str) else ""):
             return owner
         return None
 
-    def acquire(self, run: str) -> None:
+    @contextlib.contextmanager
+    def _serial(self):
+        """An exclusive `flock` on the `locks/` folder: one runner at a time looks at a lock."""
         self.dir.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.dir.parent, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)  # closing the descriptor lets go of the lock
+
+    def acquire(self, run: str) -> None:
+        with self._serial():
+            self._take(run)
+
+    def _take(self, run: str) -> None:
         for _ in range(2):
             try:
                 os.mkdir(self.dir, 0o700)
@@ -709,7 +731,10 @@ class Rec:
     dir: Path | None = None
     base: str = ""
     brief: Path | None = None
+    # The export claims the lease first and writes the brief after. A handoff is "claimed" from the
+    # moment that the export starts, and "exported" only when it returned.
     claimed: bool = False
+    exported: bool = False
     end: str | None = None
     commits: int = 0
     verify_rc: int | None = None
@@ -759,7 +784,6 @@ class Run:
         try:
             self.sig.install()
             self.caffeinate()
-            self.snapshot = guard.snapshot(self.repo, self.plan.patterns)
             self.log(
                 "start",
                 run=self.id,
@@ -768,6 +792,7 @@ class Run:
                 handoffs=[{"id": d.id, "title": d.title} for d in self.plan.work],
                 refused=[list(r) for r in self.plan.refused],
             )
+            self.snapshot = guard.snapshot(self.repo, self.plan.patterns)
             for doc in self.plan.work:
                 if self.sig.pending:
                     self.halt("interrupted")
@@ -776,18 +801,25 @@ class Run:
                 if self.halted:
                     break
                 self.handle(doc)
-        except RunStop as stop:
-            self.halt(str(stop))
-        except KeyboardInterrupt:
+        except BaseException as err:  # noqa: BLE001
+            with self.sig.shield():
+                self.stopped_by(err)
+        return self.finish()
+
+    def stopped_by(self, err: BaseException) -> None:
+        """Say why the loop ended, for each way that it can end."""
+        if isinstance(err, RunStop):
+            self.halt(str(err))
+        elif isinstance(err, KeyboardInterrupt):
             self.halt("interrupted")
-        except Exception as err:  # noqa: BLE001
+        elif isinstance(err, guard.GuardError):
+            self.halt("the git guard failed, so no session may run")
+            self.note("the git guard failed", str(err))
+        else:
             self.note(
                 f"the runner stopped on an error ({type(err).__name__})", str(err)
             )
             self.halt(f"the runner stopped on an error ({type(err).__name__})")
-        if self.sig.pending:
-            self.halt("interrupted")
-        return self.finish()
 
     def caffeinate(self) -> None:
         if self.env.system() != "Darwin":
@@ -808,6 +840,8 @@ class Run:
         path = self.dir / "report.md"
         try:
             with self.sig.shield():
+                if self.sig.pending:
+                    self.halt("interrupted")
                 self.log("end", stopped=self.halted)
                 body = report.render(self.ledger.events())
                 with _private_file(path) as fh:
@@ -824,13 +858,17 @@ class Run:
             )
             code = 1
         finally:
-            with contextlib.suppress(Exception):
-                if self.keep_awake:
-                    self.keep_awake.terminate()
-                    self.keep_awake.wait(timeout=5)
-            self.sig.restore()
-            self.lock.release()
+            # Each step has its own guard: an interrupt in one must not skip the next.
+            with self.sig.shield():
+                for step in (self.stop_awake, self.sig.restore, self.lock.release):
+                    with contextlib.suppress(BaseException):
+                        step()
         return 1 if self.halted else code
+
+    def stop_awake(self) -> None:
+        if self.keep_awake:
+            self.keep_awake.terminate()
+            self.keep_awake.wait(timeout=5)
 
     # --- limits ---
 
@@ -944,34 +982,51 @@ class Run:
             branch=rec.branch,
             worktree=str(rec.worktree),
         )
+        failure: BaseException | None = None
         try:
             self.build(rec)
-        except KeyboardInterrupt:
+        except BaseException as err:  # noqa: BLE001
+            failure = err
+        # From the first handler to the end of `conclude`, a signal waits: the lease goes back.
+        with self.sig.shield():
+            if failure is not None:
+                self.failed(rec, failure)
+            self.conclude(rec)
+        if failure is not None and not isinstance(
+            failure, (Exception, KeyboardInterrupt)
+        ):
+            raise failure
+
+    def failed(self, rec: Rec, err: BaseException) -> None:
+        if isinstance(err, KeyboardInterrupt):
             self.halt("interrupted")
             rec.end = "stopped"
-        except Moved:
+        elif isinstance(err, Moved):
             rec.end = "branch-moved"
-        except guard.GuardError as err:
+        elif isinstance(err, guard.GuardError):
             self.halt("the git guard failed, so no session may run")
             self.note("the git guard failed", str(err))
             rec.end = "runner-error"
-        except Exception as err:  # noqa: BLE001
+        else:
             self.halt(f"the runner stopped on an error ({type(err).__name__})")
-            self.note(f"the runner failed on {doc.id}", f"{type(err).__name__}: {err}")
+            self.note(
+                f"the runner failed on {rec.doc.id}", f"{type(err).__name__}: {err}"
+            )
             rec.end = "runner-error"
-        with self.sig.shield():
-            self.conclude(rec)
 
     def build(self, rec: Rec) -> None:
         cfg, doc = self.cfg, rec.doc
         assert rec.dir is not None and rec.worktree is not None
+        rec.claimed = (
+            True  # the export claims first and writes after: a failure keeps the lease
+        )
         try:
             rec.brief = self.bd.export(doc.id, rec.branch, rec.dir / "brief")
         except board.BoardError as err:
             self.note(f"the board refused the export of {doc.id}", str(err))
             rec.end = "export-failed"
             return
-        rec.claimed = True
+        rec.exported = True
         git(self.repo, "worktree", "add", "-b", rec.branch, str(rec.worktree), rec.base)
         added = guard.install(rec.dir / "hooks", self.repo, rec.branch)
         env = {**os.environ, **added}
@@ -1042,8 +1097,19 @@ class Run:
             self.halt("hard stop: a limit reached the hard stop during a session")
         self.guard_check()
         if res.end != "ok":
+            with contextlib.suppress(GitFailed, ValueError):
+                self.count_commits(rec)
             return
         self.inspect(rec, env)
+
+    def count_commits(self, rec: Rec) -> None:
+        """The commits of the work branch since the base. Read from the repository, so a worktree
+        that is gone does not hide them."""
+        if git_has(
+            self.repo, "show-ref", "--verify", "--quiet", f"refs/heads/{rec.branch}"
+        ):
+            out = git(self.repo, "rev-list", "--count", f"{rec.base}..{rec.branch}")
+            rec.commits = int(out)
 
     def inspect(self, rec: Rec, env: dict[str, str]) -> None:
         """Read what the session left, run `verify`, and note each judge and frozen path."""
@@ -1056,12 +1122,10 @@ class Run:
         have = current_branch(tree)
         if have != rec.branch:
             rec.touched.append(f"the worktree is on {have}, not on the work branch")
+        self.count_commits(rec)
         if git_has(
             self.repo, "show-ref", "--verify", "--quiet", f"refs/heads/{rec.branch}"
         ):
-            rec.commits = int(
-                git(tree, "rev-list", "--count", f"{rec.base}..{rec.branch}")
-            )
             for status, path in changes(tree, rec.base, rec.branch):
                 judge = status != "A" and afkconfig.matches(path, cfg.judges)
                 if judge or afkconfig.matches(path, cfg.frozen):
@@ -1069,7 +1133,7 @@ class Run:
         rec.result = board.read_result(brief_copy(tree, doc.id) or tree / "none")
         if rec.commits == 0 or rec.result is None or rec.result.status == "blocked":
             return
-        rec.touched += [f"uncommitted: {p}" for p in unsaved(tree)]
+        rec.touched += [f"uncommitted: {p}" for p in unsaved(tree, doc.id)]
         rec.verify_rc = self.run_shell("verify", cfg.verify or "false", rec, env)
         self.guard_check()
 
@@ -1100,41 +1164,56 @@ class Run:
     # --- the end of one handoff ---
 
     def conclude(self, rec: Rec) -> None:
+        """Give the word, write the board, hand the lease back and log the outcome.
+
+        Nothing in here may skip the hand back: a crash in the closing steps becomes a GAP.
+        """
         doc = rec.doc
-        outcome = report.Outcome(
-            id=doc.id,
-            title=doc.title,
-            branch=rec.branch or None,
-            end=rec.end,
-            commits=rec.commits,
-            verify_rc=rec.verify_rc,
-            result=rec.result,
-            missing_boxes=self.missing_boxes(rec),
-            touched=tuple(rec.touched),
-            blocked_by=rec.blocked_by,
-            denials=rec.denials,
-        )
-        word, why = report.word(outcome)
-        withheld, shown_calls = False, []
-        if rec.claimed:
-            ok = True
-            if word != report.GAP and rec.result is not None:
-                ok = self.import_result(rec)
-            if ok:
-                ok = self.write_state(rec, outcome, word, why)
-            if ok:
-                shown_calls = self.read_calls(doc.id)
-            else:
-                withheld = True
-                if word in (report.PASS, report.ISSUES):
-                    word = report.ISSUES
-                    why = (
-                        "the board refused the worker's text; "
-                        f"read it in the worktree {rec.worktree}"
-                    )
+        failed = "the runner failed while it closed this handoff"
+        word, why = report.GAP, failed
+        withheld, shown_calls, boxes = False, [], ()
+        outcome = None
+        try:
+            boxes = self.missing_boxes(rec)
+            outcome = report.Outcome(
+                id=doc.id,
+                title=doc.title,
+                branch=rec.branch or None,
+                end=rec.end,
+                commits=rec.commits,
+                verify_rc=rec.verify_rc,
+                result=rec.result,
+                missing_boxes=boxes,
+                touched=tuple(rec.touched),
+                blocked_by=rec.blocked_by,
+                denials=rec.denials,
+            )
+            word, why = report.word(outcome)
+            if rec.exported:
+                ok = True
+                if word != report.GAP and rec.result is not None:
+                    ok = self.import_result(rec)
+                if ok:
+                    ok = self.write_state(rec, outcome, word, why)
+                if ok:
+                    shown_calls = self.read_calls(doc.id)
                 else:
-                    why += "; the board refused the worker's text"
-                self.write_state(rec, outcome, word, why, neutral=True)
+                    withheld = True
+                    if word in (report.PASS, report.ISSUES):
+                        word = report.ISSUES
+                        why = (
+                            "the board refused the worker's text; "
+                            f"read it in the worktree {self.folder(rec)}"
+                        )
+                    else:
+                        why += "; the board refused the worker's text"
+                    self.write_state(rec, outcome, word, why, neutral=True)
+        except Exception as err:  # noqa: BLE001
+            self.note(
+                f"the runner failed while it closed {doc.id}",
+                f"{type(err).__name__}: {err}",
+            )
+            word, why, withheld, shown_calls = report.GAP, failed, True, []
         note = why if word != report.PASS else f"{why}; no AFK review yet"
         lease = self.hand_back(rec, word, note) if rec.claimed else "none"
         self.log(
@@ -1151,7 +1230,7 @@ class Run:
             end=rec.end,
             denials=[] if withheld else list(rec.denials),
             touched=[] if withheld else list(rec.touched),
-            missing_boxes=[] if withheld else list(outcome.missing_boxes),
+            missing_boxes=[] if withheld else list(boxes),
             open_calls=shown_calls,
             withheld=withheld,
             lease=lease,
@@ -1162,6 +1241,11 @@ class Run:
             self.gaps = 0
         if word == report.GAP and self.gaps >= GAPS_IN_A_ROW:
             self.halt(f"{GAPS_IN_A_ROW} GAP results in a row")
+
+    @staticmethod
+    def folder(rec: Rec) -> str:
+        """The worktree by its folder name. A path can name a person, and the board is shared."""
+        return rec.worktree.name if rec.worktree else "none"
 
     def missing_boxes(self, rec: Rec) -> tuple[str, ...]:
         """Each box of `## Verify` that the evidence does not name, from the doc on the board."""
@@ -1187,7 +1271,7 @@ class Run:
         try:
             shutil.copyfile(copy, rec.brief)
             self.bd.import_result(rec.brief)
-        except (OSError, board.BoardError) as err:
+        except Exception as err:  # noqa: BLE001
             self.note(f"the board refused the result of {rec.doc.id}", str(err))
             return False
         return True
@@ -1195,7 +1279,7 @@ class Run:
     def state_text(self, rec: Rec, o: report.Outcome, word: str, why: str) -> str:
         rows = [
             f"AFK run {self.id} — {word} — {why}.",
-            f"Branch {rec.branch}, worktree {rec.worktree}.",
+            f"Branch {rec.branch}, worktree {self.folder(rec)}.",
             f"Commits {rec.commits}; verify "
             + ("did not run" if rec.verify_rc is None else f"exited {rec.verify_rc}")
             + ".",
@@ -1221,7 +1305,7 @@ class Run:
         )
         try:
             self.bd.set_state(rec.doc.id, text, calls)
-        except board.BoardError as err:
+        except Exception as err:  # noqa: BLE001
             self.note(f"the board refused the state of {rec.doc.id}", str(err))
             return False
         return True
@@ -1229,7 +1313,7 @@ class Run:
     def read_calls(self, id_: str) -> list[str]:
         try:
             body = self.bd.doc(id_).sections.get("Open calls", "")
-        except board.BoardError as err:
+        except Exception as err:  # noqa: BLE001
             self.note(f"the open calls of {id_} could not be read back", str(err))
             return []
         return [
@@ -1237,13 +1321,25 @@ class Run:
         ]
 
     def hand_back(self, rec: Rec, word: str, note: str) -> str:
+        """Release the lease for review. Return `released`, `kept` or `none` (it was not ours)."""
+        if not rec.exported:
+            # The export may have failed before its claim or after it.
+            try:
+                if not self.bd.holds(rec.doc.id):
+                    return "none"
+            except Exception as err:  # noqa: BLE001
+                self.note(f"the lease of {rec.doc.id} could not be looked up", str(err))
         wording = f"{word} — {note}; branch {rec.branch}"
         for text in (wording, f"{word} — see the AFK report; branch {rec.branch}"):
             try:
                 self.bd.hand_back(rec.doc.id, text)
                 return "released"
-            except board.BoardError as err:
+            except Exception as err:  # noqa: BLE001
                 self.note(f"the hand back of {rec.doc.id} failed", str(err))
+                if board.NOT_HOLDER in str(err):
+                    return (
+                        "none"  # the lease is another session's: nothing here to keep
+                    )
         return "kept"
 
 
