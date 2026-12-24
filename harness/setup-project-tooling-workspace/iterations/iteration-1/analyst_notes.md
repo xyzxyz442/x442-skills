@@ -28,4 +28,4 @@ confirmation); this deterministic run is its template.
 `with_skill` was assembled in a scratch dir and graded; `without_skill` grades the fixture directly.
 Only `grading.json` + `timing.json` per run and `benchmark.{json,md}` are committed; the produced
 trees (`outputs/`) are gitignored. Regenerate with
-`python3 harness/lib/aggregate.py harness/setup-project-tooling-workspace/iterations/iteration-1`.
+`python3 skills/engineering/check-skill/scripts/harness/aggregate.py harness/setup-project-tooling-workspace/iterations/iteration-1`.

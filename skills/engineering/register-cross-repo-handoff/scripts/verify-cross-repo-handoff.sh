@@ -57,7 +57,7 @@ while [ $# -gt 0 ]; do
       ;;
     *)
       # A BARE positional is the scope. The sibling verify-setup-handoff.sh takes its target that
-      # way, and harness/lib/grade_common.py's verify_findings() invokes every verifier as
+      # way, and the harness library grade_common.py's verify_findings() invokes every verifier as
       # `bash <script> <target> --json` — so without this, one shared grader helper could not drive
       # both verifiers and this one's findings would be ungradeable. `--scope` still works and still
       # wins; this only stops the positional form from being an error.

@@ -33,7 +33,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "lib"))
+sys.path.insert(
+    0, str(HERE.parents[1] / "skills/engineering/check-skill/scripts/harness")
+)
 import grade_common as gc  # noqa: E402
 
 REPO = gc.repo_root(HERE)

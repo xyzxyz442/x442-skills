@@ -117,8 +117,10 @@ job_cli() {
 # only; the graders use the standard library, so no project file or lock is needed. The graph
 # graders need code-review-graph and graphify on PATH (the workflow installs them).
 job_harness() {
-  step "grade_common.py --selftest" . uv run --no-project --python 3.12 harness/lib/grade_common.py --selftest || return 1
-  step "run-evals.py" . uv run --no-project --python 3.12 harness/lib/run-evals.py
+  step "grade_common.py --selftest" . uv run --no-project --python 3.12 skills/engineering/check-skill/scripts/harness/grade_common.py --selftest || return 1
+  step "test_run_evals.py" . python3 -I skills/engineering/check-skill/scripts/harness/test_run_evals.py || return 1
+  step "test_ab_eval.py" . python3 -I skills/engineering/check-skill/scripts/harness/test_ab_eval.py || return 1
+  step "run-evals.py" . uv run --no-project --python 3.12 skills/engineering/check-skill/scripts/harness/run-evals.py
 }
 
 # act names a job container from the workflow and job names only, and force-removes a container

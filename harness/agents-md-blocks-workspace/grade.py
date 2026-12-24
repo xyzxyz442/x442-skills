@@ -38,7 +38,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "lib"))
+sys.path.insert(
+    0, str(HERE.parents[1] / "skills/engineering/check-skill/scripts/harness")
+)
 import grade_common as gc  # noqa: E402
 
 REPO = gc.repo_root(HERE)
@@ -84,10 +86,15 @@ def find_splice_implementations() -> list[Path]:
 
 
 def find_hook_merges() -> list[Path]:
-    """Every file under skills/ that merges hook groups into a tool's settings file."""
+    """Every file under skills/ that merges hook groups into a tool's settings file.
+
+    A test_*.py file is skipped: it checks a hook file and never writes one that a person uses.
+    """
     out = []
     for p in sorted(SKILLS.rglob("*")):
         if not p.is_file() or p.suffix not in (".py", ".sh", ".md"):
+            continue
+        if p.name.startswith("test_"):
             continue
         if any(d in str(p) for d in ASSET_DIRS):
             continue

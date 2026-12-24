@@ -84,7 +84,7 @@ select_files() {
 
 # section: repo vocabulary
 # Every path segment that exists anywhere in this repo. A `../SEG` whose SEG is in here is an
-# intra-repo relative reference (`../AGENTS.md`, `../lib/grade_common.py`); one that is not
+# intra-repo relative reference (`../AGENTS.md`, `../references/x.md`); one that is not
 # names something outside, which is exactly what this rule forbids.
 build_repo_segments() {
   git ls-files | tr '/' '\n' | sort -u

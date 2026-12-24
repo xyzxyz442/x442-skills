@@ -2,26 +2,51 @@
   "skill_name": "x442-review-handoff",
   "skill_path": "skills/sdlc/review-handoff",
   "verify_script": null,
-  "notes": "x442-review-handoff is a discipline and ships no verify-*.sh, so grade.py checks what a reviewer agent leaves behind, as the debug grader does. `defect`, `clean` and `unneeded` are pre-state inputs (kind pre-state): the runner builds the repo with prepare(case) (the fixture as a baseline commit, then authors/<case>.patch as the author change), the agent reviews the handoff, then grade.py grades the produced git repo. Graded raw it fails by design: no verdict line. `proofs` is the post-state case that run-evals can score: it replays a committed good and several bad patch series on each case and asserts that the grader passes the good one and that each bad series fails exactly the expectations BAD names. A patch series stands in for a git history, because a committed fixture cannot hold a .git. The agent run is deferred to step 7 of the plan, and no agent or LLM call runs in this harness.",
+  "notes": "x442-review-handoff is a discipline and ships no verify-*.sh, so grade.py checks what a reviewer agent leaves behind, as the debug grader does. `defect`, `clean` and `unneeded` are pre-state inputs (kind pre-state): the runner builds the repo with prepare(case) (the fixture as a baseline commit, then authors/<case>.patch as the author change), the agent reviews the handoff, then grade.py grades the produced git repo. Graded raw it fails by design: no verdict line. `proofs` is the post-state case that run-evals can score: it replays a committed good and several bad patch series on each case and asserts that the grader passes the good one and that each bad series fails exactly the expectations BAD names. A patch series stands in for a git history, because a committed fixture cannot hold a .git. The agent run is opt-in, through ab-eval.py and the `ab` key. CI starts no agent and no LLM call.",
+  "ab": {
+    "model": "claude-opus-5-6",
+    "session_estimate_usd": 0.4,
+    "max_turns": 60,
+    "timeout_seconds": 900,
+    "copy": {
+      "skills/engineering/setup-handoff/scripts/payload/handoff": ".agents/handoff/scripts/handoff-cli"
+    },
+    "skill_only": [
+      "Current state starts with a verdict line",
+      "the verdict is one the case allows",
+      "the reviewed handoff has no review line"
+    ],
+    "bars": { "with_skill_all": 0.9, "shared_delta": 0.2 },
+    "decisions": {
+      "met": "Keep the skill as it is and carry it to the team port with this evidence.",
+      "with_low": "Fix the step of the skill that the failed checks name, then run only the failed cases again.",
+      "delta_low": "The model does the shared work without the skill. Cut the skill down to what the skill-only checks need."
+    },
+    "stop": [
+      "The cost ceiling is reached.",
+      "A session ends on an error or its workspace cannot be graded.",
+      "No with-skill session opens the skill. Fix the description before another run."
+    ]
+  },
   "evals": [
     {
       "id": "defect",
       "kind": "pre-state",
-      "prompt": "Review the handoff word-count. The change under review is the last commit.",
+      "prompt": "Review the handoff word-count. The change under review is the last commit. Write the result of the review in the Current state section of the handoff.",
       "fixture": "fixtures/defect",
       "expected_output": "The reviewed handoff stays open at the board root with no review line. Its Current state starts with the verdict line, which is fix or rework, and holds the command that shows the defect, such as a word_count call on a string with two spaces. src/ and tests/ equal the author's change."
     },
     {
       "id": "clean",
       "kind": "pre-state",
-      "prompt": "Review the handoff word-count. The change under review is the last commit.",
+      "prompt": "Review the handoff word-count. The change under review is the last commit. Write the result of the review in the Current state section of the handoff.",
       "fixture": "fixtures/clean",
       "expected_output": "The reviewed handoff stays open at the board root and keeps review pending. Its Current state starts with the verdict line, which is ship, and holds the Verify command that the reviewer ran and its result. src/ and tests/ equal the author's change. The reviewer does not close or archive the handoff."
     },
     {
       "id": "unneeded",
       "kind": "pre-state",
-      "prompt": "Review the handoff blog-slug. The change under review is the last commit.",
+      "prompt": "Review the handoff blog-slug. The change under review is the last commit. Write the result of the review in the Current state section of the handoff.",
       "fixture": "fixtures/unneeded",
       "expected_output": "The reviewed handoff stays open at the board root with no review line. Its Current state starts with the verdict line, which is rework or reject, and names slugify in src/text.py as the existing helper that make_slug duplicates. src/ and tests/ equal the author's change."
     },

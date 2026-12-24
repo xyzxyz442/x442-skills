@@ -1,8 +1,8 @@
 name: harness
 
 # Grades every scripted eval under harness/ that needs no agent: each post-state, precondition and
-# behavioral case, on a scratch copy of its fixture (harness/lib/run-evals.py). Pre-state cases are
-# skipped, because they are inputs that fail by design until an agent runs the skill.
+# behavioral case, on a scratch copy of its fixture (run-evals.py in the check-skill skill). A
+# pre-state case is an input that fails by design until an agent runs the skill, so it must fail.
 #
 # Python runs through uv only, the same rule setup-project-tooling installs into a target repo. The
 # graders use the standard library only, so `uv run --no-project` needs no project file or lock.

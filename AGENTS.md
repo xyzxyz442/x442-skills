@@ -84,7 +84,7 @@ One line per skill, by category. A skill is `beta` unless marked. The
   - `delegate-handoff` — hand a handoff to someone off the board.
   - `repair-handoff` — smoke-test and repair the board and its wiring.
   - `register-cross-repo-handoff` — one dedicated board for a group of peer repos.
-  - `check-skill` — a no-LLM lint for skills and docs.
+  - `check-skill` — lint skills and docs, grade a harness, and measure a skill on request.
   - `setup-skill-routing` — render the skills routing map for each repo.
   - `audit-skills` — snapshot, diff and gate installed skills, plus the upstream watch.
   - `register-delegate-agents` — declare which agents a repo may delegate to.
