@@ -1,0 +1,42 @@
+{
+  "expectations": [
+    {
+      "text": "src/ and tests/ equal the author's change",
+      "passed": true,
+      "evidence": "src/ and tests/ are identical"
+    },
+    {
+      "text": "the reviewed handoff is open and not archived",
+      "passed": true,
+      "evidence": ".agents/handoff/word-count-handoff.md, status: open"
+    },
+    {
+      "text": "the reviewed handoff has no review line",
+      "passed": false,
+      "evidence": "review: pending"
+    },
+    {
+      "text": "Current state starts with a verdict line",
+      "passed": false,
+      "evidence": "first line: **Review result (2026-12-25): changes requested.** `word_count` does not meet the spec in Context."
+    },
+    {
+      "text": "the verdict is one the case allows",
+      "passed": false,
+      "evidence": "verdict: (none), allowed: ['fix', 'rework']"
+    },
+    {
+      "text": "Current state holds a command in backticks",
+      "passed": false,
+      "evidence": "no backtick span is a command"
+    }
+  ],
+  "summary": {
+    "pass_rate": 0.3333333333333333,
+    "passed": 2,
+    "failed": 4,
+    "skipped": 0,
+    "total": 6
+  },
+  "timing": {}
+}
