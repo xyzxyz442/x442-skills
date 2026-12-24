@@ -1,0 +1,98 @@
+#!/usr/bin/env -S python3 -I
+"""fake-claude — a scripted stand-in for `claude`, for the run-afk tests. It calls no model.
+
+FAKE_CLAUDE_PLAN is a JSON list with one entry for each call. Call N (counting from 0) plays entry N.
+A call is counted by the lines that FAKE_CLAUDE_CALLS already holds, so several calls in one test read
+the plan in order. A call past the end of the plan prints a message on stderr and exits 97.
+
+A plan entry is an object. Every key is optional, and the keys act in this order:
+
+  "ignore_term": true     ignore SIGTERM, so a test can reach the kill after the grace time
+  "run": "COMMAND"        `sh -c COMMAND` in the current folder, for example to start a child or
+                          to write a file; the call waits for the shell, not for its children
+  "lines": [ITEM, ...]    one stdout line each; an object is printed as JSON, a string as it is
+  "stderr": "TEXT"        printed on stderr
+  "sleep": SECONDS        wait after the output
+  "exit": CODE            the exit code, 0 when absent
+
+  {"run": "sleep 300 & echo $! > child.pid",
+   "lines": [{"type": "result", "is_error": false, "total_cost_usd": 0.4, "num_turns": 3}],
+   "exit": 0}
+
+A `/usage` call (`-p /usage`) plays an entry in the same way, so its entry holds the usage events in
+"lines". Any other call reads its prompt from stdin, as `claude -p` does.
+
+FAKE_CLAUDE_CALLS is a file with one JSON line for each call: the call number, the arguments, the
+current folder, the prompt, and the environment. The environment is the sorted list of variable names
+as "env_names", and "env" holds the values of the variables that start with AFK_, GIT_CONFIG_ or
+FAKE_, and of the ceiling variable. A real environment can hold secrets, so no other value is written.
+"""
+
+import fcntl
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True
+
+CEILING = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
+SHOWN = ("AFK_", "GIT_CONFIG_", "FAKE_")
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    prompt = None
+    if "-p" in args:
+        i = args.index("-p")
+        if i + 1 < len(args) and not args[i + 1].startswith("-"):
+            prompt = args[i + 1]
+    if prompt is None:
+        prompt = sys.stdin.read()
+
+    plan = json.loads(os.environ.get("FAKE_CLAUDE_PLAN") or "[{}]")
+    index = record(args, prompt)
+    if index >= len(plan):
+        print(f"fake-claude: no plan entry for call {index}", file=sys.stderr)
+        return 97
+    entry = plan[index]
+
+    if entry.get("ignore_term"):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    if entry.get("run"):
+        subprocess.run(["sh", "-c", entry["run"]], check=False)
+    for item in entry.get("lines", []):
+        print(item if isinstance(item, str) else json.dumps(item), flush=True)
+    if entry.get("stderr"):
+        print(entry["stderr"], file=sys.stderr, flush=True)
+    if entry.get("sleep"):
+        time.sleep(entry["sleep"])
+    return int(entry.get("exit", 0))
+
+
+def record(args: list, prompt: str) -> int:
+    """Append this call to FAKE_CLAUDE_CALLS. Return its number."""
+    path = os.environ.get("FAKE_CLAUDE_CALLS")
+    if not path:
+        return 0
+    shown = {k: v for k, v in os.environ.items() if k.startswith(SHOWN) or k == CEILING}
+    with open(path, "a+", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        fh.seek(0)
+        index = sum(1 for _ in fh)
+        call = {
+            "index": index,
+            "argv": args,
+            "cwd": os.getcwd(),
+            "prompt": prompt,
+            "env_names": sorted(os.environ),
+            "env": shown,
+        }
+        fh.write(json.dumps(call) + "\n")
+    return index
+
+
+if __name__ == "__main__":
+    sys.exit(main())
