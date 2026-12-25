@@ -121,6 +121,8 @@ class Rec:
     touched: list[str] = field(default_factory=list)
     denials: tuple[str, ...] = ()
     blocked_by: str | None = None
+    # The board said that this run no longer holds the lease, so it took no state text.
+    lease_lost: bool = False
 
 
 class Run:
@@ -587,14 +589,16 @@ class Run:
                     shown_calls = self.read_calls(doc.id)
                 else:
                     withheld = True
+                    cause = (
+                        "the lease was lost, so the board took no text"
+                        if rec.lease_lost
+                        else "the board refused the worker's text"
+                    )
                     if word in (report.PASS, report.ISSUES):
                         word = report.ISSUES
-                        why = (
-                            "the board refused the worker's text; "
-                            f"read it in the worktree {self.folder(rec)}"
-                        )
+                        why = f"{cause}; read it in the worktree {self.folder(rec)}"
                     else:
-                        why += "; the board refused the worker's text"
+                        why += f"; {cause}"
                     self.write_state(rec, outcome, word, why, neutral=True)
         except Exception as err:  # noqa: BLE001
             self.note(
@@ -694,6 +698,8 @@ class Run:
             self.bd.set_state(rec.doc.id, text, calls)
         except Exception as err:  # noqa: BLE001
             self.note(f"the board refused the state of {rec.doc.id}", str(err))
+            if any(mark in str(err) for mark in board.LEASE_LOST):
+                rec.lease_lost = True
             return False
         self.check_landing(rec.doc.id)
         return True

@@ -1471,6 +1471,30 @@ class Closing(Fast):
         self.assertNotIn("Commits", state)  # nothing of the worker's is in it
         self.assertEqual(out["lease"], "released")
 
+    def test_a_lapsed_lease_is_said_so_and_not_blamed_on_the_worker(self):
+        self.one()
+        gone = board.BoardError(
+            "handoff checkpoint failed: this session does not hold the lease on job-handoff "
+            "(held by another-session, expired). Only the holder can checkpoint it."
+        )
+        with self.refuse("set_state", 9, gone):
+            self.assertEqual(self.go("run", "job").code, 0)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["withheld"]), ("ISSUES", True))
+        self.assertIn("the lease was lost", out["reason"])
+        self.assertNotIn("refused the worker's text", out["reason"])
+        text = (self.runs()[-1] / "report.md").read_text()
+        row = [r for r in text.splitlines() if r.startswith("| ISSUES")][0]
+        self.assertIn("the lease was lost", row)
+
+    def test_a_refused_text_with_a_lease_still_held_is_not_a_lost_lease(self):
+        self.one()
+        with self.refuse("set_state", 1, board.BoardError("secret scan refused it")):
+            self.go("run", "job")
+        out = self.outcomes()["job-handoff"]
+        self.assertIn("the board refused the worker's text", out["reason"])
+        self.assertNotIn("lease was lost", out["reason"])
+
     def test_an_error_that_is_no_board_error_still_hands_back(self):
         self.one()
         bad = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")

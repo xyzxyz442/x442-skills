@@ -46,6 +46,8 @@ _KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$")
 _LEASE = re.compile(r"🔒\s+(.*?)\s+until\b")
 # The CLI says this when a session that does not hold a live lease tries to release it.
 NOT_HOLDER = "only its holder can release it"
+# What the CLI says when a write needs a lease that this session no longer holds (`cmd_checkpoint`).
+LEASE_LOST = ("does not hold the lease", "is not claimed")
 # What the CLI prints, and still exits 0, when a write is kept on this machine only. A release and a
 # checkpoint print these two lines (`release_commit_push` in the payload CLI).
 UNLANDED = ("the push did not land", "could not be committed to the board")
