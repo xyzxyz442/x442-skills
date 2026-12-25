@@ -189,20 +189,20 @@ Tested on 2026-12-25 with Claude Code 2.1.352: it returned the `session`, `weekl
 `weekly_scoped` rows with 0 turns and 0 USD. The docs call this shape experimental
 ([SDKUsageReport](https://code.claude.com/docs/en/agent-sdk/typescript)).
 
-| Setting                 | Default | Effect                                                                       |
-| ----------------------- | ------- | ---------------------------------------------------------------------------- |
-| `session.stopAtPercent` | 80      | No new session starts at or above this use of the session window             |
-| `session.onReach`       | `wait`  | `wait` for the reset inside the `hours` limit, or `stop`                     |
-| `weekly.stopAtPercent`  | 60      | The run stops at this use of any weekly row that applies                     |
-| `weekly.maxRunPercent`  | 15      | The run stops when the week rose by this many points since it began          |
-| `hardStopPercent`       | 95      | A running session is ended when any row reaches this                         |
-| `agentsPerSession`      | 20      | Sub-agents that one session may start. A bigger plan is refused at plan time |
-| `usdPerSession`         | 10      | Passed as `--max-budget-usd`, sub-agents included. An estimate, not a bill   |
-| `usdPerRun`             | none    | Required when the account has no plan limits, such as an API key             |
-| `handoffs`              | 3       | Handoffs that one run may start, retro picks included                        |
-| `fixRounds`             | 1       | Fix and second-review rounds for each handoff                                |
-| `minutesPerSession`     | 180     | A longer session is ended                                                    |
-| `hours`                 | 10      | No session starts after this                                                 |
+| Setting                 | Default | Effect                                                                                                                                                          |
+| ----------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session.stopAtPercent` | 80      | No new session starts at or above this use of the session window                                                                                                |
+| `session.onReach`       | `wait`  | `wait` for the reset inside the `hours` limit, or `stop`                                                                                                        |
+| `weekly.stopAtPercent`  | 60      | The run stops at this use of any weekly row that applies                                                                                                        |
+| `weekly.maxRunPercent`  | 15      | The run stops when the week rose by this many points since it began                                                                                             |
+| `hardStopPercent`       | 95      | A running session is ended when any row reaches this                                                                                                            |
+| `agentsPerSession`      | 20      | Sub-agents that one session may start. A bigger plan is refused at plan time                                                                                    |
+| `usdPerSession`         | 10      | Passed as `--max-budget-usd`, sub-agents included. An estimate, not a bill                                                                                      |
+| `usdPerRun`             | none    | A ceiling on every account: no session starts when the spend plus `usdPerSession` is above it. Required when the account has no plan limits, such as an API key |
+| `handoffs`              | 3       | Handoffs that one run may start, retro picks included                                                                                                           |
+| `fixRounds`             | 1       | Fix and second-review rounds for each handoff                                                                                                                   |
+| `minutesPerSession`     | 180     | A longer session is ended                                                                                                                                       |
+| `hours`                 | 10      | No session starts after this                                                                                                                                    |
 
 - **Measure.** The ledger records the percent before and after each session, its USD estimate and its
   time. The plan shows the median of past sessions for each kind. The windows count the whole

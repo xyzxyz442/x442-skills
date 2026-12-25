@@ -386,6 +386,19 @@ class Decide(unittest.TestCase):
         self.assertEqual(d.action, "stop")
         self.assertIn("25", d.reason)
 
+    def test_a_plan_account_stops_at_usd_per_run_too(self):
+        cfg = dataclasses.replace(self.cfg, usd_per_run=25.0, usd_per_session=10.0)
+        u = usage.parse(fixture("usage-subscription.jsonl"))
+        self.assertEqual(self.decide(u, spent=15.0, cfg=cfg).action, "go")
+        d = self.decide(u, spent=15.01, cfg=cfg)
+        self.assertEqual(d.action, "stop")
+        self.assertIn("25", d.reason)
+
+    def test_a_plan_account_needs_no_usd_per_run(self):
+        self.assertIsNone(self.cfg.usd_per_run)
+        u = usage.parse(fixture("usage-subscription.jsonl"))
+        self.assertEqual(self.decide(u, spent=999.0).action, "go")
+
 
 class HardStop(unittest.TestCase):
     def setUp(self):

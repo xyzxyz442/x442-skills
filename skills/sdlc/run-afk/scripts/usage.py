@@ -208,17 +208,24 @@ def _reading(row: Row, extra: float) -> str:
     return f"{row.kind} is at {_pct(row.percent)}"
 
 
-def _decide_spend(cfg: Config, spent_usd: float) -> Decision:
-    if cfg.usd_per_run is None:
-        raise UsageError("an account without plan limits needs usd_per_run")
+def _over_run_cap(cfg: Config, spent_usd: float) -> Decision | None:
+    """A stop when the next session could take the spend past `usd_per_run`, on any account."""
     after = spent_usd + cfg.usd_per_session
-    if after > cfg.usd_per_run:
+    if cfg.usd_per_run is not None and after > cfg.usd_per_run:
         return Decision(
             "stop",
             f"spent ${spent_usd:g} plus ${cfg.usd_per_session:g} for a session "
             f"passes the run limit of ${cfg.usd_per_run:g}",
         )
-    return Decision("go", f"spent ${spent_usd:g} of ${cfg.usd_per_run:g}")
+    return None
+
+
+def _decide_spend(cfg: Config, spent_usd: float) -> Decision:
+    if cfg.usd_per_run is None:
+        raise UsageError("an account without plan limits needs usd_per_run")
+    return _over_run_cap(cfg, spent_usd) or Decision(
+        "go", f"spent ${spent_usd:g} of ${cfg.usd_per_run:g}"
+    )
 
 
 def decide(
@@ -235,6 +242,9 @@ def decide(
     """Pick go, wait or stop before a session. `expected` is the median use of past sessions."""
     if usage.rows is None:
         return _decide_spend(cfg, spent_usd)
+    capped = _over_run_cap(cfg, spent_usd)
+    if capped:
+        return capped
 
     expected_week = expected.get("weekly", 0)
     weekly = _weekly(usage, model)
