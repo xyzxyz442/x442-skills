@@ -25,7 +25,7 @@ REQUIRED = ("title", "type", "status", "created", "updated")
 KINDS = ("concept", "preference")
 SESSION_VARS = ("CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID")
 # `NAME#` and the start of a page. The names of the map are tested first, then any `#KB-` link.
-_LINK = re.compile(r"([A-Za-z0-9][A-Za-z0-9_-]*)#(KB-[0-9a-z]{6})?(?=[^\s#]|\b)")
+LINK = re.compile(r"([A-Za-z0-9][A-Za-z0-9_-]*)#(KB-[0-9a-z]{6})?(?=[^\s#]|\b)")
 
 
 def session_id(env: Mapping[str, str]) -> str | None:
@@ -132,15 +132,15 @@ def blocked(data: dict, public: bool, text: str) -> tuple[list[str], list[str]]:
 
 
 def links_out(data: dict, target: str, text: str) -> list[str]:
-    """Each vault that the draft points at and must not. Only a public vault may be a target."""
+    """Each vault that a page of `target` names and must not. Only a public vault may be a target."""
     out: dict[str, None] = {}
-    for name, page_id in _LINK.findall(text):
+    for name, page_id in LINK.findall(text):
         vault = kmap.resolve(data, name)
         if vault == target or (vault is None and not page_id):
             continue
         if vault is None or data["vaults"][vault]["level"] != "public":
             out[name] = None
-    return [f"the draft links to another vault: {n}" for n in out]
+    return list(out)
 
 
 def _fields(fields: dict[str, list[str]], allowed: str) -> list[str]:
@@ -219,7 +219,10 @@ def check(
         return [f"the folder of the vault {target} is missing"], []
     fields, _ = pages.parse(text)
     allowed = entry["read"][target]
-    refusals = _fields(fields, allowed) + links_out(data, target, text)
+    refusals = _fields(fields, allowed)
+    refusals += [
+        f"the draft links to another vault: {n}" for n in links_out(data, target, text)
+    ]
     notes: list[str] = []
     for page in existing:
         if page.id and page.id in fields.get("kb_id", []):
