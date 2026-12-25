@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import afkconfig  # noqa: E402
 import session  # noqa: E402
+import sessionsettings  # noqa: E402
 
 FAKE = str(HERE / "testdata" / "fake-claude")
 CAP = HERE / "agent-cap.py"
@@ -565,7 +566,7 @@ class Settings(unittest.TestCase):
         return json.loads(path.read_text())
 
     def test_settings_deny_push(self):
-        self.assertEqual(session.write_settings(self.dest, self.cfg), self.dest)
+        self.assertEqual(sessionsettings.write_settings(self.dest, self.cfg), self.dest)
         deny = self.written()["permissions"]["deny"]
         self.assertEqual(
             deny,
@@ -584,18 +585,18 @@ class Settings(unittest.TestCase):
         )
 
     def test_the_file_holds_only_permissions_and_hooks(self):
-        session.write_settings(self.dest, self.cfg)
+        sessionsettings.write_settings(self.dest, self.cfg)
         self.assertEqual(set(self.written()), {"permissions", "hooks"})
         self.assertEqual(set(self.written()["permissions"]), {"deny"})
 
     def test_the_file_is_private_even_with_a_loose_umask(self):
         old = os.umask(0o000)
         self.addCleanup(os.umask, old)
-        session.write_settings(self.dest, self.cfg)
+        sessionsettings.write_settings(self.dest, self.cfg)
         self.assertEqual(stat.S_IMODE(self.dest.stat().st_mode), 0o600)
 
     def test_the_cap_hook_is_wired_on_agent_calls(self):
-        session.write_settings(self.dest, self.cfg)
+        sessionsettings.write_settings(self.dest, self.cfg)
         (entry,) = self.written()["hooks"]["PreToolUse"]
         self.assertEqual(entry["matcher"], "Agent|Task")
         (hook,) = entry["hooks"]
@@ -608,7 +609,7 @@ class Settings(unittest.TestCase):
 
     def test_the_hook_command_runs_from_a_folder_with_a_space(self):
         cfg = dataclasses.replace(self.cfg, agents_per_session=1)
-        session.write_settings(self.dest, cfg)
+        sessionsettings.write_settings(self.dest, cfg)
         command = self.written()["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         outs = [
             subprocess.run(
@@ -623,7 +624,7 @@ class Settings(unittest.TestCase):
     def test_the_hook_command_needs_no_python_on_the_path(self):
         # Exit code 127 would not block, so a bare python3 off the PATH would let every call pass.
         cfg = dataclasses.replace(self.cfg, agents_per_session=1)
-        session.write_settings(self.dest, cfg)
+        sessionsettings.write_settings(self.dest, cfg)
         command = self.written()["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         outs = [
             subprocess.run(
@@ -643,7 +644,7 @@ class Settings(unittest.TestCase):
     def test_no_interpreter_path_is_an_error(self):
         with mock.patch.object(sys, "executable", ""):
             with self.assertRaisesRegex(RuntimeError, "interpreter"):
-                session.write_settings(self.dest, self.cfg)
+                sessionsettings.write_settings(self.dest, self.cfg)
         self.assertFalse(self.dest.exists())
 
     def test_a_relative_dest_gives_an_absolute_count_path(self):
@@ -651,7 +652,7 @@ class Settings(unittest.TestCase):
         os.chdir(self.dest.parent.parent)
         self.addCleanup(os.chdir, old)
         rel = Path("rel") / "settings.json"
-        got = session.write_settings(rel, self.cfg)
+        got = sessionsettings.write_settings(rel, self.cfg)
         self.assertTrue(got.is_absolute())
         self.assertEqual(got, Path(os.getcwd()) / rel)
         words = shlex.split(
@@ -660,10 +661,10 @@ class Settings(unittest.TestCase):
         self.assertEqual(Path(words[3]), Path(os.getcwd()) / "rel" / "agent-count")
 
     def test_a_new_session_starts_its_count_at_zero(self):
-        session.write_settings(self.dest, self.cfg)
+        sessionsettings.write_settings(self.dest, self.cfg)
         count = self.dest.parent / "agent-count"
         count.write_text("x\n" * 50)
-        session.write_settings(self.dest, self.cfg)
+        sessionsettings.write_settings(self.dest, self.cfg)
         self.assertEqual(count.read_text(), "")
 
 

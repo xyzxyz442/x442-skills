@@ -14,7 +14,7 @@ event that holds one counts. The turns and the denials belong to one event, so t
 A value that the log does not hold is None. A denial is the tool name, and for `Bash` the program
 name, never the command line, which can hold a secret.
 
-The module starts one process and writes the log, the settings file and the count file.
+The module starts one process and writes the log. `sessionsettings.py` writes the settings file.
 """
 
 from __future__ import annotations
@@ -26,7 +26,6 @@ import re
 import shlex
 import signal
 import subprocess
-import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -34,26 +33,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
-    from afkconfig import Config, Model
+    from afkconfig import Model
 
 CEILING = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
-CAP_HOOK = Path(__file__).resolve().parent / "agent-cap.py"
-COUNT_FILE = "agent-count"
-
-# The settings file of a session denies these, so a session cannot publish.
-DENY = (
-    "Bash(git push)",
-    "Bash(git push *)",
-    "Bash(gh pr *)",
-    "Bash(gh release *)",
-    "Bash(npm publish *)",
-    "Bash(pnpm publish *)",
-    "Bash(yarn publish *)",
-    "Bash(cargo publish *)",
-    "Bash(uv publish *)",
-    "Bash(pnpm run release*)",
-)
-
 # The most characters of a program name or a tool name that a denial shows.
 SHOWN = 40
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
@@ -87,54 +69,6 @@ class Result:
 def err_path(log: Path) -> Path:
     """The file that holds the stderr of the session: the log name with `.err` added."""
     return log.with_name(log.name + ".err")
-
-
-def write_settings(dest: Path, cfg: Config) -> Path:
-    """Write the settings file of one session at dest, mode 600, and reset its sub-agent count.
-
-    The count file sits next to dest, so each session needs its own folder. The hook command holds
-    absolute paths only, because it runs in the worktree of the session, with a PATH that may lack
-    python3. An exit code of 127 does not block a call, so a bare `python3` would let each call pass.
-    """
-    if not sys.executable:
-        raise RuntimeError(
-            "cannot write the hook command: the Python interpreter path is unknown"
-        )
-    dest = dest.absolute()
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    count = dest.parent / COUNT_FILE
-    command = " ".join(
-        shlex.quote(word)
-        for word in (
-            sys.executable,
-            "-I",
-            str(CAP_HOOK),
-            str(count),
-            str(cfg.agents_per_session),
-        )
-    )
-    settings = {
-        "permissions": {"deny": list(DENY)},
-        "hooks": {
-            "PreToolUse": [
-                {
-                    "matcher": "Agent|Task",
-                    "hooks": [{"type": "command", "command": command}],
-                }
-            ]
-        },
-    }
-    _private(count, "")
-    _private(dest, json.dumps(settings, indent=2) + "\n")
-    return dest
-
-
-def _private(path: Path, text: str) -> None:
-    """Write text to path, which ends up mode 600 whatever the umask or an older file was."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        os.fchmod(fh.fileno(), 0o600)
-        fh.write(text)
 
 
 def argv(spec: Spec, claude: str) -> list[str]:

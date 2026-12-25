@@ -57,6 +57,7 @@ All paths below are under `skills/sdlc/run-afk/`.
 | `scripts/usage.py`                           | The limits: read, decide                               |
 | `scripts/guard.py`, `scripts/guard-hook.sh`  | The git guard and the protected snapshot               |
 | `scripts/session.py`, `scripts/agent-cap.py` | One `claude -p` session and its sub-agent cap          |
+| `scripts/sessionsettings.py`                 | The settings file of a session and its count file      |
 | `scripts/board.py`                           | Every read and write of the board                      |
 | `scripts/report.py`                          | The ledger, the words and the report text              |
 | `scripts/testdata/fake-claude`               | A scripted `claude` for the tests                      |

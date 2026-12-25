@@ -23,6 +23,7 @@ import board
 import guard
 import report
 import session
+import sessionsettings
 import usage
 from common import Env, GitFailed, Moved, RunStop, say
 from lock import Lock
@@ -432,7 +433,7 @@ class Run:
             minutes=cfg.minutes_per_session,
             log=rec.dir / "session.jsonl",
         )
-        session.write_settings(spec.settings, cfg)
+        sessionsettings.write_settings(spec.settings, cfg)
         before, began = dict(self.last_reading), self.env.clock()
         try:
             res = session.run(
