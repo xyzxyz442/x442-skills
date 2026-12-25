@@ -517,6 +517,19 @@ class Plans(Base):
         self.assertEqual(self.runs(), [])
         self.assertNotIn("moved", r.out + r.err)
 
+    def test_plan_warns_once_for_a_verify_section_with_no_box(self):
+        self.ready("plain", verify="Run the tests and look at the result.")
+        self.ready("boxed")
+        self.script(usage_entry())
+        r = self.go("plan", "plain", "boxed")
+        self.assertEqual(r.code, 0, r.err)
+        warning = 'WARNING: ## Verify holds no box as "- NAME — HOW", so no evidence is checked'
+        self.assertEqual(r.out.count(warning), 1, r.out)
+        plain, boxed = r.out.split("2. boxed-handoff")
+        self.assertIn(warning, plain)
+        self.assertNotIn(warning, boxed)
+        self.assertNotIn("Refused:", r.out)
+
     def test_the_preflight_refuses(self):
         self.ready("job")
         cases = {
@@ -1825,6 +1838,43 @@ class Locks(unittest.TestCase):
         lock.request_stop("r1")
         self.assertTrue(lock.stop_requested("r1"))
         self.assertFalse(lock.stop_requested("r2"))
+
+
+class Boxes(unittest.TestCase):
+    def missing(self, verify: str, evidence: str) -> tuple[str, ...]:
+        doc = board.Doc(
+            "job-handoff",
+            Path("job.md"),
+            "Job",
+            "coordination",
+            "open",
+            "none",
+            False,
+            (),
+            None,
+            (),
+            {"Verify": verify},
+        )
+        rec = afk_run.Rec(doc, result=board.BriefResult("done", evidence, ()))
+        return afk_run.Run.missing_boxes(None, rec)  # the method reads only rec
+
+    def test_a_box_name_is_a_whole_word_in_the_evidence(self):
+        verify = "- unit — run it\n- docs — read it"
+        self.assertEqual(
+            self.missing(verify, "community: ran it, ok"), ("unit", "docs")
+        )
+        self.assertEqual(
+            self.missing(verify, "unit-tests: ran it, ok"), ("unit", "docs")
+        )
+        self.assertEqual(self.missing(verify, "unit: ok; docs: ok"), ())
+        self.assertEqual(self.missing(verify, "Unit tests ran. (docs) read."), ())
+
+    def test_a_box_with_a_dash_or_a_dot_in_its_name_is_found(self):
+        verify = "- unit-tests — run it\n- v1.2 — check"
+        self.assertEqual(self.missing(verify, "unit-tests: ok, v1.2: ok"), ())
+        self.assertEqual(
+            self.missing(verify, "unit: ok, v1.2x: ok"), ("unit-tests", "v1.2")
+        )
 
 
 class Helpers(unittest.TestCase):

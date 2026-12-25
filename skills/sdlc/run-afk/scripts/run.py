@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -639,14 +640,13 @@ class Run:
         if rec.result is None:
             return ()
         evidence, missing = rec.result.evidence.lower(), []
-        for row in rec.doc.sections.get("Verify", "").splitlines():
-            row = row.strip()
-            if not row.startswith("- ") or " — " not in row:
+        for name, how in board.verify_boxes(rec.doc):
+            if how.lower().startswith("n/a"):
                 continue
-            name, how = (part.strip() for part in row[2:].split(" — ", 1))
-            if how.lower().startswith("n/a") or not name:
-                continue
-            if name.lower() not in evidence:
+            # a whole word: `unit` is not in `community` or in `unit-tests`
+            if not re.search(
+                rf"(?<![\w-]){re.escape(name.lower())}(?![\w-])", evidence
+            ):
                 missing.append(name)
         return tuple(missing)
 

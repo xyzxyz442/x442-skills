@@ -222,6 +222,11 @@ def print_plan(plan: Plan, env: Env) -> None:
         )
         if doc.id in plan.blocked:
             say(f"     BLOCKED, no session: {one(plan.blocked[doc.id])}")
+        if not board.verify_boxes(doc):
+            say(
+                '     WARNING: ## Verify holds no box as "- NAME — HOW", '
+                "so no evidence is checked"
+            )
     if not plan.work:
         say("  none")
     if plan.refused:

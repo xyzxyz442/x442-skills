@@ -73,6 +73,19 @@ class Doc:
     sections: dict[str, str]
 
 
+def verify_boxes(doc: Doc) -> list[tuple[str, str]]:
+    """Each box of `## Verify` as `(name, how)`. A box is a list line `- NAME — HOW`."""
+    boxes = []
+    for row in doc.sections.get("Verify", "").splitlines():
+        row = row.strip()
+        if not row.startswith("- ") or " — " not in row:
+            continue
+        name, how = (part.strip() for part in row[2:].split(" — ", 1))
+        if name:
+            boxes.append((name, how))
+    return boxes
+
+
 @dataclass(frozen=True)
 class BriefResult:
     status: str  # done, partial or blocked
