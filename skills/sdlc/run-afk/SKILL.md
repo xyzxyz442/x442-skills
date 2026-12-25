@@ -66,7 +66,7 @@ The repository decides how a change is proved, so the owner approves this file. 
   "version": 1,
   "setup": "pnpm install --frozen-lockfile",
   "verify": "pnpm run ci",
-  "judges": ["checks/baseline.json"],
+  "judges": ["checks/baseline.json", "package.json"],
   "frozen": ["scripts/ci.sh"]
 }
 ```
@@ -75,7 +75,8 @@ The repository decides how a change is proved, so the owner approves this file. 
   decides the word, and the words of the session do not.
 - `setup` runs first in each new worktree, such as an install. Leave it out when none is needed.
 - `judges` lists paths that decide if work is good, such as graders and baselines. A change to an
-  existing judge makes the handoff ISSUES.
+  existing judge makes the handoff ISSUES. Cover the file that defines `verify`, such as
+  `package.json` or a `Makefile`. A session that edits that file could make `verify` pass.
 - `frozen` lists paths that a run never builds on. A change to one makes the handoff ISSUES.
 - A lower layer can only tighten the limits. `branches.run` must hold `{run}`. A file inside a git
   work tree may not set it, and may not set `models`.

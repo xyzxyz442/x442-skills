@@ -23,7 +23,8 @@ A bad file, an unknown key or a value out of range refuses the command. The mess
 2. Set `verify` to the command that proves a change is good. The runner runs it in each worktree.
 3. Set `setup` to the command that a new worktree needs first, such as an install. Leave it out when
    none is needed.
-4. Add `judges` and `frozen` for the paths that decide or shape your own checks.
+4. Add `judges` and `frozen` for the paths that decide or shape your own checks. Cover the file that
+   defines `verify`.
 5. Run `plan` and read the lines `setup:` and `verify:`. They run on the owner's machine.
 
 ```json
@@ -31,7 +32,7 @@ A bad file, an unknown key or a value out of range refuses the command. The mess
   "version": 1,
   "setup": "pnpm install --frozen-lockfile",
   "verify": "pnpm run ci",
-  "judges": ["checks/baseline.json"],
+  "judges": ["checks/baseline.json", "package.json"],
   "frozen": ["scripts/ci.sh", ".github/**"]
 }
 ```
@@ -44,6 +45,10 @@ never runs the `verify:` command of a handoff.
 `judges` lists the paths that decide if work is good: graders, eval cases with their bars, and
 `verify-*.sh`. A change that edits an existing judge can still be right, but a run cannot approve it.
 The handoff becomes ISSUES and waits for the owner. A new file is not an edit.
+
+**Put the file that defines `verify` in `judges`.** It is `package.json` when `verify` is
+`pnpm run ci`, and it is a `Makefile` when `verify` is `make check`. A session that edits that file
+could make `verify` pass. The runner has no list of such files, so you add it.
 
 `frozen` lists the paths that a run never builds on. A change to one, new file or not, makes the
 handoff ISSUES. In a workspace or repository file, both lists add to the defaults. In the home

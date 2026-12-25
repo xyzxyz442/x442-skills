@@ -2,6 +2,6 @@
   "version": 1,
   "setup": "pnpm install --frozen-lockfile",
   "verify": "pnpm run ci",
-  "judges": [".check-skill.json"],
+  "judges": [".check-skill.json", "package.json"],
   "frozen": ["scripts/ci.sh", ".github/**"]
 }
