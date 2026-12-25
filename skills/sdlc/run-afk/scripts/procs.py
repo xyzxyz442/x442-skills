@@ -182,7 +182,12 @@ def kill_group(proc: subprocess.Popen) -> None:
     """Kill the process group of a call, so that no part of it goes on in the background."""
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(proc.pid, signal.SIGKILL)
-    proc.communicate()
+    # A helper in a group of its own outlives the kill and can hold the pipes. Close them and never
+    # read to their end: that read has no time limit.
+    for pipe in (proc.stdout, proc.stderr):
+        if pipe:
+            pipe.close()
+    proc.wait()
 
 
 # --- the shell commands of a run ----------------------------------------------------------------

@@ -156,13 +156,15 @@ class Run:
         """Say once for a handoff that a board write was kept on this machine only.
 
         The CLI prints a warning and exits 0 when its push does not land. The note has fixed words,
-        so nothing of the CLI output reaches the report.
+        so nothing of the CLI output reaches the report. The write itself is done, so a failure here
+        changes no outcome.
         """
-        if self.bd.take_unlanded() and id_ not in self.unlanded:
-            self.unlanded.add(id_)
-            self.note(
-                f"a board write for {id_} did not reach the remote; push the board by hand"
-            )
+        with contextlib.suppress(Exception):
+            if self.bd.take_unlanded() and id_ not in self.unlanded:
+                self.unlanded.add(id_)
+                self.note(
+                    f"a board write for {id_} did not reach the remote; push the board by hand"
+                )
 
     def halt(self, reason: str) -> None:
         if self.halted is None:

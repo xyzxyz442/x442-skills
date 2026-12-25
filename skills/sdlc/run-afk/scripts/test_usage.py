@@ -512,6 +512,31 @@ class Read(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(int(pid.read_text()), 0)
 
+    def test_a_detached_helper_that_holds_the_pipe_does_not_block(self):
+        # The helper has a process group of its own, so the kill of the group does not reach it.
+        pid = self.dir / "helper.pid"
+        start = (
+            "import subprocess, sys; "
+            "p = subprocess.Popen(['sleep', '20'], start_new_session=True); "
+            "open(sys.argv[1], 'w').write(str(p.pid))"
+        )
+        claude = self.stub(
+            "claude", f'"{sys.executable}" -I -c "{start}" "{pid}"\nexec sleep 60\n'
+        )
+
+        def clean_up():
+            if pid.exists():
+                with contextlib.suppress(ProcessLookupError, ValueError):
+                    os.kill(int(pid.read_text()), signal.SIGKILL)
+
+        self.addCleanup(clean_up)
+        began = time.monotonic()
+        with self.assertRaises(usage.UsageError) as cm:
+            usage.read(claude, timeout=2)
+        self.assertIn("timed out", str(cm.exception))
+        self.assertLess(time.monotonic() - began, 10)
+        os.kill(int(pid.read_text()), 0)  # the helper lives: the test met the real case
+
     def test_a_missing_binary_raises(self):
         with self.assertRaises(usage.UsageError):
             usage.read(str(self.dir / "no-such-claude"))

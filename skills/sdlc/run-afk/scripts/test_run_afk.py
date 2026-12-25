@@ -1431,6 +1431,16 @@ class Closing(Fast):
         self.assertIn("see the AFK report", note)
         self.assertFalse(self.leased("job"))
 
+    def test_a_landing_check_that_fails_changes_no_outcome(self):
+        self.one()
+        with mock.patch.object(
+            FastBoard, "take_unlanded", side_effect=OSError("disk full")
+        ):
+            self.assertEqual(self.go("run", "job").code, 0)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["lease"]), ("PASS", "released"))
+        self.assertFalse(self.leased("job"))
+
     def test_a_hand_back_that_always_fails_says_the_lease_is_kept(self):
         self.one()
         with self.refuse("hand_back", 9):
