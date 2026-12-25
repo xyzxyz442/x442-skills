@@ -19,14 +19,19 @@ first one that holds:
 4. The evidence does not name a box of `## Verify`.
 5. A judge or a frozen path changed. Also an uncommitted file that `verify` could use, or a worktree
    that is not on the work branch.
-6. The board refused the text of the worker. The branch and the worktree hold what it wrote.
+6. The board refused the text of the worker, or the run lost its lease and the board took no text.
+   The row says which. The branch and the worktree hold what the worker wrote.
 
 The causes of GAP are these:
 
 - A session that ended on an error, a time limit, a hard stop or a stop.
 - A setup or an export that failed, or a worktree that is gone.
+- A protected branch that moved (`branch-moved`), so nothing was checked.
 - No commit, or a brief copy that is missing or unusable.
 - A runner error while it closed the handoff.
+
+A GAP after a time limit or a hard stop can leave uncommitted work in the worktree. Read the
+worktree before you discard the handoff.
 
 - **The exit code of `verify` decides.** The words of the session do not.
 - **A PASS says `no AFK review yet`.** This slice has no review session, so each handoff needs the
@@ -67,6 +72,8 @@ Limits: session 41 -> 44 %, week 14 -> 15 %
   request, an interrupt, or `BRANCH moved during the run`. The last one means that a protected
   branch changed, and the owner must look at it first.
 - `THE LEASE IS STILL HELD` in a note means the runner could not hand the handoff back.
+- A line in `Notes` that says a board write did not reach the remote means the CLI kept that write
+  on this machine only. Push the board by hand.
 - Worker text reaches the report only after the board accepted it. A longer detail stays in the
   ledger, in `~/.agents/afk/runs/RUN/`, a folder that only the owner can read.
 

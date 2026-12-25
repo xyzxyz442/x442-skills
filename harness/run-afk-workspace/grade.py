@@ -637,6 +637,10 @@ OTHER_REFUSALS = (
     "run-afk needs a person at a terminal",
     "no handoff is ready to build",
     "not started: the answer was not yes",
+    "another run holds the lock for this repository",
+    "the stale lock",
+    "could not be taken",
+    "was taken by another run",
 )
 TABLE = SKILL / "references/refusals.md"
 
@@ -867,7 +871,7 @@ def _plan_check(world: World) -> list:
             "BLOCKED, no session: waits on format-handoff",
             "verify: test ! -e broken.flag",
             "Protected branches: main, master, develop, release/*",
-            "The default branch of the remote is unknown, so it is not protected.",
+            "The default branch of the remote is unknown. It is protected only when a pattern",
         )
         if want not in plan
     ]

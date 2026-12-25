@@ -102,8 +102,8 @@ The preflight REFUSES the whole run when a check fails. These are the checks:
 - No other run holds the lock, the guard can read the branches, and the repository has a commit.
 
 The plan also prints the protected branches. When the clone records no default branch for the remote,
-it says so and warns that this branch is not protected. Run `git remote set-head origin --auto`
-to record it.
+it says so. That branch is then protected only when a pattern in the list matches it. Run
+`git remote set-head origin --auto` to record it.
 
 [references/refusals.md](references/refusals.md) lists every cause that the plan or the run can print,
 in the words of the plan. Each cause has what the owner can do. The list covers a refusal of the
@@ -169,7 +169,10 @@ python3 -I SKILL_DIR/scripts/run-afk.py --repo REPO report RUN
 ```
 
 A row that says `THE LEASE IS STILL HELD` names a handoff that the runner could not hand back.
-Release it by hand with the handoff CLI, then review it.
+A crashed run hands back nothing, so its leases stay too. Only the session that holds a lease can
+release it. After a crash that session is gone. The lease then ends after the TTL of the board,
+which is `ttlHours` in the `handoff.json` of the board, 4 hours by default. `handoff list` then
+marks it stale, and the plan no longer refuses the handoff. Review the handoff after that.
 
 Done when each handoff of the report is merged, rejected or waiting, and the owner knows which.
 

@@ -456,8 +456,8 @@ class Plans(Base):
         self.assertEqual(r.code, 0, r.err)
         self.assertIn("Protected branches: main, master, develop, release/*\n", r.out)
         self.assertIn(
-            "The default branch of the remote is unknown, so it is not protected. "
-            "Run `git remote set-head origin --auto` to record it.",
+            "The default branch of the remote is unknown. It is protected only when a "
+            "pattern in the list matches it. Run `git remote set-head origin --auto` to record it.",
             r.out,
         )
 

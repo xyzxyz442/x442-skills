@@ -30,8 +30,9 @@ merges after the run.
 
 **The runner owns each board write.** A session gets a brief and returns a result file. The board
 pointer and the hooks of a repository can be git-ignored. A new worktree then has neither, and a
-session there cannot claim or release. The runner works from the main checkout with one session id, keeps the
-leases alive, and hands every lease back on every path.
+session there cannot claim or release. The runner works from the main checkout with one session id
+and keeps the leases alive. It tries to hand every lease back on every path. The report names a lease
+that it could not hand back.
 
 **The `verify` command decides.** The runner runs the `verify` of the repository in each worktree. Its
 exit code decides, and the words of the session do not. A change to a judge or a frozen path is ISSUES.

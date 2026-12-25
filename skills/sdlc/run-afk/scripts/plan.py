@@ -255,7 +255,8 @@ def print_plan(plan: Plan, env: Env) -> None:
         say(f"Protected branches: {', '.join(one(p) for p in plan.patterns)}")
         if plan.default_branch is None:
             say(
-                "The default branch of the remote is unknown, so it is not protected. "
+                "The default branch of the remote is unknown. It is protected only when a "
+                "pattern in the list matches it. "
                 "Run `git remote set-head origin --auto` to record it."
             )
     if plan.reading is None:
