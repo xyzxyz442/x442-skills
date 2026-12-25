@@ -447,6 +447,36 @@ class Plans(Base):
         r = self.go("plan", "job")
         self.assertIn("session 12 points, week 1 points, $2.50, 30 minutes", r.out)
 
+    def test_plan_prints_the_protected_branches_and_warns_when_the_default_is_unknown(
+        self,
+    ):
+        self.ready("job")
+        self.script(usage_entry())
+        r = self.go("plan", "job")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertIn("Protected branches: main, master, develop, release/*\n", r.out)
+        self.assertIn(
+            "The default branch of the remote is unknown, so it is not protected. "
+            "Run `git remote set-head origin --auto` to record it.",
+            r.out,
+        )
+
+    def test_plan_names_the_default_branch_that_the_clone_records(self):
+        bare = self.root / "code-origin.git"
+        self.git(self.root, "init", "-q", "--bare", "-b", "trunk", str(bare))
+        self.git(self.repo, "remote", "add", "origin", str(bare))
+        self.git(self.repo, "branch", "-m", "main", "trunk")
+        self.git(self.repo, "push", "-q", "origin", "trunk")
+        self.git(self.repo, "remote", "set-head", "origin", "trunk")
+        self.ready("job")
+        self.script(usage_entry())
+        r = self.go("plan", "job")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertIn(
+            "Protected branches: main, master, develop, release/*, trunk\n", r.out
+        )
+        self.assertNotIn("is unknown", r.out)
+
     def test_plan_refuses_a_plan_that_needs_too_many_agents(self):
         tasks = "\n".join(f"### Task {n}: step\n" for n in range(1, 9))
         (self.repo / "docs").mkdir()

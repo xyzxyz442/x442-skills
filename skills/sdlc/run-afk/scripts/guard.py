@@ -97,20 +97,25 @@ def _git(repo: Path, *args: str) -> str:
     return r.stdout
 
 
-def protected_patterns(repo: Path, cfg: Config) -> tuple[str, ...]:
-    """The protected patterns, plus the default branch of `origin` when `origin/HEAD` exists.
+def remote_default(repo: Path) -> str | None:
+    """The default branch that the clone records in `origin/HEAD`, or None when it records none.
 
     A missing `origin/HEAD` is the only quiet case. Any other failure raises GuardError.
     """
-    patterns = tuple(cfg.protected)
     r = _run(repo, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
     if r.returncode == 1:  # -q: the ref does not exist, or it is not a symbolic ref
-        return patterns
+        return None
     if r.returncode != 0:
         raise GuardError(f"git symbolic-ref in {repo} failed: {r.stderr.strip()}")
     prefix = "refs/remotes/origin/"
     full = r.stdout.strip()
-    name = full[len(prefix) :] if full.startswith(prefix) else ""
+    return full[len(prefix) :] if full.startswith(prefix) else None
+
+
+def protected_patterns(repo: Path, cfg: Config) -> tuple[str, ...]:
+    """The protected patterns, plus the default branch of `origin` when `origin/HEAD` exists."""
+    patterns = tuple(cfg.protected)
+    name = remote_default(repo)
     if name and name not in patterns:
         patterns += (name,)
     return patterns

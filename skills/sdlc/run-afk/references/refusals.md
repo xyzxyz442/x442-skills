@@ -1,0 +1,81 @@
+# What the plan refuses
+
+`plan` and `run` print their causes in the wording below. There are three kinds: a refusal of the whole
+run, a refusal of one handoff, and a handoff that the run cannot start. Each row names what the owner
+can do. The agent names the cause and the file, and never changes the config for the owner.
+
+`plan` starts no build session. It does call `claude --version` and `/usage`, and `/usage` costs 0
+turns and 0 USD. So `plan` needs a `claude` that is signed in.
+
+## The whole run
+
+The plan prints `The preflight REFUSES this run:` and one line for each cause. The exit code is 2.
+
+| The plan prints                        | The cause                                                       | The owner can                                      |
+| -------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------- |
+| `claude is not on PATH`                | no Claude Code on `PATH`                                        | install it, or fix `PATH`                          |
+| `claude --version`                     | the command failed or printed no version                        | run `claude --version` by hand and repair it       |
+| `is older than 2.1.259`                | the version is too old                                          | update Claude Code                                 |
+| `the usage cannot be read`             | `/usage` failed or gave no report, so no limit is known         | run `usage`, sign in again, try again              |
+| `limits.usdPerRun must be set`         | the account is an API key, with no plan limits                  | set `limits.usdPerRun` in `~/.agents/afk.json`     |
+| `is not on AC power`                   | the Mac runs on its battery, or its power source cannot be read | plug it in, and check `pmset -g batt`              |
+| `verify is not set`                    | no `verify` in any `afk.json`                                   | add `verify` to `REPO/.agents/afk.json`            |
+| `The AFK contract`                     | `.agents/delegate/worker.md` has no such section                | run `x442-setup-delegate-agent` again              |
+| `another run holds the lock`           | a run of this repository is alive                               | wait for it, or run `stop`                         |
+| `the guard cannot read the repository` | git failed when it listed the protected branches                | run `git status` in `REPO` and repair what it says |
+| `the repository has no commit`         | nothing to branch from                                          | make a first commit                                |
+
+An account counts as an API key when `/usage` reports no plan limits and `apiKeySource` is not
+`none`. When `/usage` reports no plan limits and `apiKeySource` is `none` or missing, the runner
+cannot tell, so it prints `the usage cannot be read` and refuses.
+
+A few causes end the command before the plan, with `run-afk:` and exit code 2:
+
+| The message holds                         | The cause                                              | The owner can                                     |
+| ----------------------------------------- | ------------------------------------------------------ | ------------------------------------------------- |
+| `is not inside a git repository`          | `--repo` or the folder is not a repository             | pass the right `--repo`                           |
+| a path of an `afk.json` file and a reason | a bad file, an unknown key or a value out of range     | fix the file that the message names               |
+| `the board cannot be read`                | the board is missing, or its CLI failed                | run `x442-setup-handoff` or `x442-repair-handoff` |
+| `no board found for`                      | no pointer and no `.agents/handoff/` in the repository | add `board` to `.agents/handoff.json`             |
+| `points at`                               | the board pointer names a folder that is gone          | correct the pointer                               |
+| ``has no `handoff` command``              | the board is not installed                             | run `x442-setup-handoff`                          |
+
+## One handoff, under `Refused`
+
+| The plan prints                       | The cause                                  | The owner can                               |
+| ------------------------------------- | ------------------------------------------ | ------------------------------------------- |
+| `status is`                           | the handoff is not `open`                  | reopen it, or leave it out                  |
+| `leased by`                           | another session holds the lease            | wait until that session hands it back       |
+| `restricted`                          | a run never builds a restricted handoff    | build it with a person present              |
+| `waits for review`                    | earlier work still waits for a review      | review it first with `x442-review-handoff`  |
+| `review is`                           | the review field holds another state       | settle the review, then plan again          |
+| `a standalone doc, not work`          | the id names a reference doc               | name a coordination handoff                 |
+| `empty section:`                      | `Context`, `Where` or `Verify` has no text | write it                                    |
+| `in a cycle of depends_on`            | handoffs wait on each other                | break the cycle on the board                |
+| `over the limit of`                   | more handoffs than `limits.handoffs`       | raise it in `~/.agents/afk.json`, or split  |
+| `sub-agents, and agentsPerSession is` | the plan is bigger than one session holds  | split the plan, or raise `agentsPerSession` |
+| `the plan file`                       | the file in `plan:` cannot be read         | fix the path, or remove `plan:`             |
+| `no such handoff`                     | the id is not on the board                 | correct the id                              |
+
+A refusal that the board gives for an id that it cannot read shows the end of the CLI message after
+the id.
+
+## One handoff that the run cannot start
+
+The plan lists it with the others and marks it. The run gives it the word BLOCKED and starts no session.
+
+| The plan prints                                       | The cause                               | The owner can              |
+| ----------------------------------------------------- | --------------------------------------- | -------------------------- |
+| `BLOCKED, no session: waits on`, `does not call done` | a dependency is not `done` on the board | close the dependency first |
+| `BLOCKED, no session: waits on`, `cannot be read`     | a dependency is not on the board        | correct `depends_on`       |
+
+In this slice a dependency counts only when the board says `done`. Work that still waits for review
+is not met, so a run never builds on work that the owner has not seen.
+
+## At the start of `run`
+
+| The message holds                      | The cause                    | The owner can                     |
+| -------------------------------------- | ---------------------------- | --------------------------------- |
+| `run-afk needs a person at a terminal` | the command has no terminal  | type it in a terminal             |
+| `no handoff is ready to build`         | every handoff was refused    | fix the refusals, then plan again |
+| `not started: the answer was not yes`  | the owner typed another word | start again and type `yes`        |

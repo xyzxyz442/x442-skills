@@ -20,12 +20,13 @@ the run) and `expect.json`, read-only. `proofs` ignores the dir and tests these 
 - Each bad run is a copy of the good world with one rule broken. It must fail exactly the check
   that BAD names. A copy is enough: the good run already proved the commands.
 - The plan starts nothing and names each refusal. The run command needs a terminal.
-- Each command that SKILL.md prints works against the runner as it is, and SKILL.md names each
-  refusal that the plan prints.
+- Each command that SKILL.md prints works against the runner as it is, and the table of
+  references/refusals.md names each refusal in the words of the plan.
 """
 
 import json
 import os
+import platform
 import pty
 import re
 import shlex
@@ -313,14 +314,26 @@ class World:
                 except OSError:
                     return
 
+        def drain_err():
+            # a pipe that nobody reads can fill up and block the runner
+            for chunk in iter(lambda: proc.stderr.read(4096), b""):
+                err.append(chunk)
+
+        err: list = []
         threading.Thread(target=drain, daemon=True).start()
-        os.write(master, b"yes\n")
+        reader = threading.Thread(target=drain_err, daemon=True)
+        reader.start()
         try:
+            os.write(master, b"yes\n")
             code = proc.wait(timeout=240)
         finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
             os.close(master)
-        with proc.stderr:
-            return code, proc.stderr.read().decode()
+            reader.join(timeout=10)
+            proc.stderr.close()
+        return code, b"".join(err).decode(errors="replace")
 
     def sessions(self) -> list:
         """The calls that were sessions, not usage reads."""
@@ -563,23 +576,51 @@ def _break(run: str, world: Path) -> None:
 
 # --- the skill text ----------------------------------------------------------------------------
 
-# The words of the plan for each refusal that an owner can fix, and the way to make the plan print it.
+# The words of the plan for each preflight refusal that an owner can fix, and the way to make the
+# plan print it.
 PREFLIGHT = {
     "verify is not set": "verify",
     "is not on AC power": "power",
     "is older than": "old claude",
+    "claude --version": "no version",
     "the usage cannot be read": "no usage",
     "The AFK contract": "no contract",
 }
-WORK_REFUSALS = ("restricted", "empty section", "waits on")
-
-
-def _skill_text() -> str:
-    parts = []
-    for path in [SKILL / "SKILL.md", *sorted((SKILL / "references").glob("*.md"))]:
-        if path.is_file():
-            parts.append(path.read_text(encoding="utf-8"))
-    return "\n".join(parts)
+# Refusals that the fixture or a scratch doc provokes, and so are checked against the plan output.
+WORK_REFUSALS = (
+    "restricted",
+    "empty section:",
+    "does not call done",
+    "status is",
+    "waits for review",
+    "review is",
+    "a standalone doc, not work",
+    "in a cycle of depends_on",
+    "the plan file",
+    "no such handoff",
+    "cannot be read",
+)
+# The rest of what the plan or the run can print. No case here provokes them, so the check reads
+# only that the table names them. Keep this list in step with plan.py and board.py.
+OTHER_REFUSALS = (
+    "claude is not on PATH",
+    "limits.usdPerRun must be set",
+    "another run holds the lock",
+    "the guard cannot read the repository",
+    "the repository has no commit",
+    "leased by",
+    "over the limit of",
+    "sub-agents, and agentsPerSession is",
+    "is not inside a git repository",
+    "the board cannot be read",
+    "no board found for",
+    "points at",
+    "has no `handoff` command",
+    "run-afk needs a person at a terminal",
+    "no handoff is ready to build",
+    "not started: the answer was not yes",
+)
+TABLE = SKILL / "references/refusals.md"
 
 
 def _documented(verb: str) -> list:
@@ -659,11 +700,50 @@ def _commands_check(world: World) -> dict:
     )
 
 
+def _extra_docs(world: World) -> list:
+    """Scratch docs on the scratch board, one for each refusal that the fixture does not hold."""
+    src = (FIXTURE / "board/parser-handoff.md").read_text(encoding="utf-8")
+    plan_line = re.search(r"^plan: .*$", src, re.M).group(0)
+
+    def make(name: str, old: str, new: str) -> str:
+        text = src.replace("id: parser-handoff", f"id: {name}-handoff")
+        if old not in text:
+            raise RuntimeError(f"the fixture doc does not hold {old!r}")
+        (world.board / f"{name}-handoff.md").write_text(
+            text.replace(old, new, 1), encoding="utf-8"
+        )
+        return f"{name}-handoff"
+
+    return [
+        make("rv", "schema: 4", "schema: 4\nreview: changes_requested"),
+        make("pend", "schema: 4", "schema: 4\nreview: pending"),
+        make("memo", "type: coordination", "type: standalone"),
+        make("fin", "status: open", "status: done"),
+        make("loopa", "depends_on: []", "depends_on: [loopb-handoff]"),
+        make("loopb", "depends_on: []", "depends_on: [loopa-handoff]"),
+        make("lost", plan_line, "plan: docs/plans/missing.md"),
+        make("dep", "depends_on: []", "depends_on: [ghost-handoff]"),
+        "ghost",
+    ]
+
+
 def _refusals_check(world: World) -> dict:
-    """The plan refuses for each cause that SKILL.md names, and SKILL.md uses the plan's own words."""
-    text = "SKILL.md names each refusal that the plan prints, in the words of the plan"
-    skill = _skill_text()
-    problems = []
+    """The plan refuses for each cause, and the table of the skill uses the words of the plan."""
+    text = "the table of refusals names each refusal in the words of the plan"
+    table = TABLE.read_text(encoding="utf-8") if TABLE.is_file() else ""
+    problems, notes = [], []
+    if not TABLE.is_file():
+        problems.append("references/refusals.md does not exist")
+    skill = (
+        (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        if (SKILL / "SKILL.md").is_file()
+        else ""
+    )
+    if "references/refusals.md" not in skill:
+        problems.append("SKILL.md does not link references/refusals.md")
+    for phrase in ("set-head origin --auto",):
+        if phrase not in skill:
+            problems.append(f"SKILL.md does not name {phrase!r}")
     afk = world.repo / ".agents/afk.json"
     rules = world.repo / ".agents/delegate/worker.md"
     original = {afk: afk.read_bytes(), rules: rules.read_bytes()}
@@ -673,11 +753,21 @@ def _refusals_check(world: World) -> dict:
         "old claude": lambda: world.extra.update(
             FAKE_CLAUDE_VERSION="2.1.200 (Claude Code)"
         ),
+        "no version": lambda: world.extra.update(FAKE_CLAUDE_VERSION="none"),
         "no usage": lambda: None,
         "no contract": lambda: rules.write_text("old rules\n"),
     }
+    extra: list = []
     try:
         for phrase, name in PREFLIGHT.items():
+            if phrase not in table:
+                problems.append(f"the table does not use {phrase!r}")
+            if name == "power" and platform.system() != "Darwin":
+                # plan.py reads the power on Darwin only, so the plan cannot print this line here
+                notes.append(
+                    "the power refusal was not provoked: this system is not Darwin"
+                )
+                continue
             world.extra.clear()
             for path, data in original.items():
                 path.write_bytes(data)
@@ -686,19 +776,31 @@ def _refusals_check(world: World) -> dict:
             done = world.cli("plan", IDS[0])
             if done.returncode != 2 or phrase not in done.stdout:
                 problems.append(f"{name}: the plan did not refuse with {phrase!r}")
-            if phrase not in skill:
-                problems.append(f"SKILL.md does not use {phrase!r}")
+        world.extra.clear()
+        for path, data in original.items():
+            path.write_bytes(data)
+        extra = _extra_docs(world)
+        world.script(usage_entry())
+        done = world.cli("plan", *IDS, *extra)
+        plan = done.stdout
+        if done.returncode != 0:
+            problems.append(f"the plan of the scratch docs exited {done.returncode}")
     finally:
         world.extra.clear()
         for path, data in original.items():
             path.write_bytes(data)
-    plan = getattr(world, "facts", {}).get("plan_out", "")
+        for doc in extra:
+            (world.board / f"{doc}.md").unlink(missing_ok=True)
     for phrase in WORK_REFUSALS:
         if phrase not in plan:
             problems.append(f"the plan of the fixture does not print {phrase!r}")
-        if phrase not in skill:
-            problems.append(f"SKILL.md does not use {phrase!r}")
-    return gc.expectation(text, not problems, "; ".join(problems) or "all named")
+    for phrase in (*WORK_REFUSALS, *OTHER_REFUSALS):
+        if phrase not in table:
+            problems.append(f"the table does not use {phrase!r}")
+    evidence = "; ".join(problems) or "all named"
+    return gc.expectation(
+        text, not problems, "; ".join([evidence, *notes]) if notes else evidence
+    )
 
 
 # --- the proofs --------------------------------------------------------------------------------
@@ -721,6 +823,8 @@ def _plan_check(world: World) -> list:
             "bare-handoff — empty section: Verify",
             "BLOCKED, no session: waits on format-handoff",
             "verify: test ! -e broken.flag",
+            "Protected branches: main, master, develop, release/*",
+            "The default branch of the remote is unknown, so it is not protected.",
         )
         if want not in plan
     ]
@@ -731,9 +835,9 @@ def _plan_check(world: World) -> list:
             "; ".join(quiet) or "one usage read, no run folder, no branch",
         ),
         gc.expectation(
-            "the plan names each refusal and each blocked handoff, and prints verify",
+            "the plan names each refusal and each blocked handoff, and prints verify and the protected branches",
             not named,
-            f"missing: {named}" if named else "all four lines are in the plan",
+            f"missing: {named}" if named else "all six lines are in the plan",
         ),
     ]
 

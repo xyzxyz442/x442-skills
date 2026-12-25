@@ -46,7 +46,8 @@ never runs the `verify:` command of a handoff.
 The handoff becomes ISSUES and waits for the owner. A new file is not an edit.
 
 `frozen` lists the paths that a run never builds on. A change to one, new file or not, makes the
-handoff ISSUES. Both lists add to the defaults:
+handoff ISSUES. In a workspace or repository file, both lists add to the defaults. In the home
+file, they replace the defaults:
 
 | List     | Defaults                                                           |
 | -------- | ------------------------------------------------------------------ |
@@ -57,22 +58,27 @@ A pattern must match the whole path. `*` also crosses `/`, and the match is case
 
 ## The keys
 
-| Key                            | Default                                  | Effect                                                                            |
-| ------------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------- |
-| `limits.session.stopAtPercent` | 80                                       | No new session starts at or above this use of the session window                  |
-| `limits.session.onReach`       | `wait`                                   | `wait` for the reset inside `hours`, or `stop`                                    |
-| `limits.weekly.stopAtPercent`  | 60                                       | The run stops at this use of any weekly row that applies                          |
-| `limits.weekly.maxRunPercent`  | 15                                       | The run stops when the week rose by this many points since it began               |
-| `limits.hardStopPercent`       | 95                                       | A running session ends when any row reaches this                                  |
-| `limits.usdPerSession`         | 10                                       | Passed as `--max-budget-usd`. An estimate, not a bill                             |
-| `limits.usdPerRun`             | none                                     | Required when the account has no plan limits, such as an API key                  |
-| `limits.agentsPerSession`      | 20                                       | Sub-agents that one session may start. A bigger plan is refused                   |
-| `limits.handoffs`              | 3                                        | Handoffs that one run may start                                                   |
-| `limits.minutesPerSession`     | 180                                      | A longer session, `setup` or `verify` is ended                                    |
-| `limits.hours`                 | 10                                       | No session starts after this                                                      |
-| `models.build`                 | `claude-sonnet-5-5` high                 | The model and the effort of a build session                                       |
-| `branches.protected`           | `main`, `master`, `develop`, `release/*` | Branches that a run never moves. The default branch of the remote is always added |
-| `setup`, `verify`              | none                                     | See above                                                                         |
+| Key                            | Default                                  | Effect                                                                                                                                                                                                |
+| ------------------------------ | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `limits.session.stopAtPercent` | 80                                       | No new session starts at or above this use of the session window                                                                                                                                      |
+| `limits.session.onReach`       | `wait`                                   | `wait` for the reset inside `hours`, or `stop`                                                                                                                                                        |
+| `limits.weekly.stopAtPercent`  | 60                                       | The run stops at this use of any weekly row that applies                                                                                                                                              |
+| `limits.weekly.maxRunPercent`  | 15                                       | The run stops when the week rose by this many points since it began                                                                                                                                   |
+| `limits.hardStopPercent`       | 95                                       | A running session ends when any row reaches this. The runner checks every 300 seconds, so the end can come up to five minutes late, and 30 seconds more for the stop                                  |
+| `limits.usdPerSession`         | 10                                       | Passed as `--max-budget-usd`. An estimate, not a bill                                                                                                                                                 |
+| `limits.usdPerRun`             | none                                     | Required when the account has no plan limits, such as an API key                                                                                                                                      |
+| `limits.agentsPerSession`      | 20                                       | Sub-agents that one session may start. A bigger plan is refused                                                                                                                                       |
+| `limits.handoffs`              | 3                                        | Handoffs that one run may start                                                                                                                                                                       |
+| `limits.minutesPerSession`     | 180                                      | A longer session, `setup` or `verify` is ended                                                                                                                                                        |
+| `limits.hours`                 | 10                                       | No session starts after this                                                                                                                                                                          |
+| `models.build`                 | `claude-sonnet-5-5` high                 | The model and the effort of a build session                                                                                                                                                           |
+| `branches.protected`           | `main`, `master`, `develop`, `release/*` | Branches that a run never moves. The default branch of the remote is added when the clone records `origin/HEAD`. Run `git remote set-head origin --auto` to record it. The plan prints the final list |
+| `setup`, `verify`              | none                                     | See above                                                                                                                                                                                             |
+
+**A list in the home file replaces the default.** This holds for `branches.protected`, `judges` and
+`frozen`. A list in a workspace or repository file adds to the list that it finds. So a home list must
+repeat each default that you want to keep, or the default is gone. The same file may set a lower limit
+and nothing else changes.
 
 A percent is a whole number from 1 to 95. A session does not start when the current use plus the
 median of past sessions passes a ceiling. The plan shows that median, or `unknown`.

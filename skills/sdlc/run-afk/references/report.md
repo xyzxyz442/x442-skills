@@ -2,13 +2,31 @@
 
 The runner gives each handoff one word. The first row of this table that matches wins.
 
-| Word        | The handoff has                                                                                                   |
-| ----------- | ----------------------------------------------------------------------------------------------------------------- |
-| BLOCKED     | a dependency that the board does not call `done`, or a result that the worker calls `blocked`                     |
-| GAP         | a session that ended on an error, a time limit or a stop; no commit; or no usable result                          |
-| ISSUES      | a red `verify`, an open call, `partial`, a box that the evidence does not name, or a judge or frozen path changed |
-| PASS        | a commit, a green `verify`, evidence that names each box, no open call and no judge changed                       |
-| NOT STARTED | nothing yet: the run ended before the handoff came up                                                             |
+| Word        | The handoff has                                                                               |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| BLOCKED     | a dependency that the board does not call `done`, or a result that the worker calls `blocked` |
+| GAP         | a session that ended on an error, a time limit or a stop; no commit; or no usable result      |
+| ISSUES      | one cause from the list below                                                                 |
+| PASS        | a commit, a green `verify`, evidence that names each box, no open call and no judge changed   |
+| NOT STARTED | nothing yet: the run ended before the handoff came up                                         |
+
+The causes of ISSUES, in the order that the runner checks them. The note of the handoff names the
+first one that holds:
+
+1. `verify` did not run, or it exited with a code other than 0.
+2. The worker left an open call.
+3. The worker reports `partial`.
+4. The evidence does not name a box of `## Verify`.
+5. A judge or a frozen path changed. Also an uncommitted file that `verify` could use, or a worktree
+   that is not on the work branch.
+6. The board refused the text of the worker. The branch and the worktree hold what it wrote.
+
+The causes of GAP are these:
+
+- A session that ended on an error, a time limit, a hard stop or a stop.
+- A setup or an export that failed, or a worktree that is gone.
+- No commit, or a brief copy that is missing or unusable.
+- A runner error while it closed the handoff.
 
 - **The exit code of `verify` decides.** The words of the session do not.
 - **A PASS says `no AFK review yet`.** This slice has no review session, so each handoff needs the

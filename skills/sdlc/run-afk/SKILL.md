@@ -55,7 +55,7 @@ In the commands below, `SKILL_DIR` is the folder of this skill and `REPO` is the
 python3 -I SKILL_DIR/scripts/run-afk.py --repo REPO plan ID1 ID2
 ```
 
-6. Read the plan with the owner. Explain each refusal with the table below.
+6. Read the plan with the owner. Explain each refusal with the file below.
 
 ### Add `.agents/afk.json` to a repository
 
@@ -88,41 +88,26 @@ guesses one.
 
 ### What the plan checks
 
-The preflight REFUSES the whole run when one of these fails. The plan prints each cause in this
-wording.
+`plan` starts no build session and writes nothing. It does call `claude --version` and `/usage`, and
+`/usage` costs 0 turns and 0 USD.
 
-| The plan prints                        | The cause                                      | The owner can                                   |
-| -------------------------------------- | ---------------------------------------------- | ----------------------------------------------- |
-| `claude is not on PATH`                | no Claude Code                                 | install it, or fix `PATH`                       |
-| `is older than 2.1.259`                | the version is too old                         | update Claude Code                              |
-| `the usage cannot be read`             | `/usage` failed, so no limit is known          | run `usage`, sign in again, try again           |
-| `limits.usdPerRun must be set`         | the account is an API key, with no plan limits | set `limits.usdPerRun` in `~/.agents/afk.json`  |
-| `is not on AC power`                   | the Mac runs on its battery                    | plug it in                                      |
-| `verify is not set`                    | no `verify` in any `afk.json`                  | add `verify` to `REPO/.agents/afk.json`         |
-| `The AFK contract`                     | `worker.md` is old                             | run `x442-setup-delegate-agent` again           |
-| `another run holds the lock`           | a run of this repository is alive              | wait for it, or run `stop`                      |
-| `the guard cannot read the repository` | git failed on the branch snapshot              | run `git status` in `REPO`, repair what it says |
-| `the repository has no commit`         | nothing to branch from                         | make a first commit                             |
+The preflight REFUSES the whole run when a check fails. These are the checks:
 
-An account whose `apiKeySource` is not `none` counts as an API key. It has no plan limits, so
-`limits.usdPerRun` is required.
+- Claude Code is on `PATH` and is version 2.1.259 or later.
+- `/usage` can be read. An account with no plan limits and `apiKeySource` other than `none` counts
+  as an API key, and then `limits.usdPerRun` is required.
+- The Mac is on AC power, and the power source can be read.
+- `verify` is set, and `.agents/delegate/worker.md` holds `The AFK contract`.
+- No other run holds the lock, the guard can read the branches, and the repository has a commit.
 
-The plan also lists each handoff that it leaves out, under `Refused`, and each one that it cannot
-start.
+The plan also prints the protected branches. When the clone records no default branch for the remote,
+it says so and warns that this branch is not protected. Run `git remote set-head origin --auto`
+to record it.
 
-| The plan prints                       | The cause                                 | The owner can                                |
-| ------------------------------------- | ----------------------------------------- | -------------------------------------------- |
-| `restricted`                          | a run never builds a restricted handoff   | build it with a person present               |
-| `leased by`                           | another session holds the lease           | wait until that session hands it back        |
-| `waits for review`                    | earlier work still waits for a review     | review it first with `x442-review-handoff`   |
-| `status is`                           | the handoff is not open                   | reopen it, or leave it out                   |
-| `empty section: Verify`               | a section has no text                     | write it; the same for `Context` and `Where` |
-| `over the limit of`                   | more handoffs than `limits.handoffs`      | raise it in `~/.agents/afk.json`, or split   |
-| `sub-agents, and agentsPerSession is` | the plan is bigger than one session holds | split the plan, or raise `agentsPerSession`  |
-| `BLOCKED, no session: waits on`       | a dependency is not `done` on the board   | close the dependency first                   |
-
-In this slice a dependency counts only when the board says `done`. Work that still waits for review
-is not met, so a run never builds on work that the owner has not seen.
+[references/refusals.md](references/refusals.md) lists every cause that the plan or the run can print,
+in the words of the plan. Each cause has what the owner can do. The list covers a refusal of the
+whole run, a refusal of one handoff, and a handoff that the run cannot start. Explain each line of the plan
+from that file. A dependency counts only when the board says `done`.
 
 Done when the plan prints no `REFUSES` block, and each handoff that the owner wants is in the list.
 
@@ -148,7 +133,10 @@ Tell the owner:
   python3 -I SKILL_DIR/scripts/run-afk.py --repo REPO stop
   ```
 
-- To stop at once, press Ctrl-C. The runner ends the session and still writes the report.
+- To stop at once, press Ctrl-C. The runner sends SIGTERM to the session and kills it after 30
+  seconds if it still runs. Then it writes the report. A second Ctrl-C skips the wait.
+- A hard stop is not at once. The runner reads the usage every 300 seconds during a session.
+  A session can run up to five minutes past the hard stop.
 - Read the limits at any time with `usage`:
 
   ```bash

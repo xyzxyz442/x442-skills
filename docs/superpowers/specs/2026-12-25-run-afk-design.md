@@ -230,7 +230,9 @@ main --------------------------------------------- (never moved by a run)
 - Worktrees and branches stay after a run, because the review reads them.
 - `branches.run` sets the name pattern of the run branch. The default is `wip/afk-{run}`.
 - `branches.protected` lists patterns. The default is `main`, `master`, `develop` and `release/*`. The
-  default branch of the remote is always added. A run branch that matches a pattern is refused.
+  default branch of the remote is added when the clone records `origin/HEAD`. The command
+  `git remote set-head origin --auto` records it. The plan prints the final list, and it warns when the
+  default branch is unknown. A run branch that matches a pattern is refused.
 
 **The guard** has three layers:
 
@@ -288,7 +290,8 @@ config one time, at the start, from outside the worktrees.
 
 ## The report and the return
 
-The report is a standalone board doc, `afk-YYYY-MM-DD`. A second run on one day takes `-2`.
+The report is a standalone board doc, `afk-YYYY-MM-DD-handoff`, because the CLI adds the suffix. A second
+run on one day takes `-2` before the suffix.
 
 The board does not scan the body of a standalone doc. So worker text must pass the board's scan first. The
 report holds only fixed phrases, names that the runner made, and lines that the board accepted:

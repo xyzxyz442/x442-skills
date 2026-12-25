@@ -41,6 +41,7 @@ class Plan:
     claude: str | None = None
     version: str = "unknown"
     patterns: tuple[str, ...] = ()
+    default_branch: str | None = None
     reading: usage.Usage | None = None
     medians: dict[str, float] = field(default_factory=dict)
     work: list[board.Doc] = field(default_factory=list)
@@ -140,6 +141,7 @@ def make_plan(
         )
     try:
         plan.patterns = guard.protected_patterns(repo, cfg)
+        plan.default_branch = guard.remote_default(repo)
         guard.snapshot(repo, plan.patterns)
     except guard.GuardError as err:
         bad(f"the guard cannot read the repository: {err}")
@@ -232,6 +234,13 @@ def print_plan(plan: Plan, env: Env) -> None:
         f"Limits: session stop at {cfg.session_stop} % ({cfg.session_on_reach}), week stop at "
         f"{cfg.weekly_stop} %, at most {cfg.weekly_max_run} points of week for this run"
     )
+    if plan.patterns:
+        say(f"Protected branches: {', '.join(one(p) for p in plan.patterns)}")
+        if plan.default_branch is None:
+            say(
+                "The default branch of the remote is unknown, so it is not protected. "
+                "Run `git remote set-head origin --auto` to record it."
+            )
     if plan.reading is None:
         say("Use now: unknown")
     elif plan.reading.rows is None:
