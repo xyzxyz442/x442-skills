@@ -3,7 +3,7 @@
 
 Every git call runs with the system and global config off and an identity from the environment.
 The inherited GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and GIT_CONFIG_* are cleared first, because
-the suite can run inside a git hook. A test never touches the repository it lives in.
+the suite can run inside a git hook or under the guard of `run-afk`. A test never touches the repository it lives in.
 
 Run: python3 -I test_guard.py
 """
@@ -26,6 +26,19 @@ import guard  # noqa: E402
 
 WORK = "feature/work"
 OTHER = "feature/other"
+
+
+def setUpModule():
+    """No inherited GIT_CONFIG_* for any test, `guard.install` included.
+
+    `install` adds its entries after the GIT_CONFIG_COUNT that it finds in os.environ, and
+    `run-afk` runs `verify` with a guard on. A test that reads the entries by number would fail there.
+    """
+    patch = mock.patch.dict(os.environ)
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+    for key in [k for k in os.environ if k.startswith("GIT_CONFIG")]:
+        del os.environ[key]
 
 
 def clean_env() -> dict[str, str]:
