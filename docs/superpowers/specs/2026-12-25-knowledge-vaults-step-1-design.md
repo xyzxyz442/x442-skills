@@ -140,6 +140,11 @@ One file outside every repo, `~/.agents/knowledge.json`:
 }
 ```
 
+- `NAME` in `vaults` is a setting, and the owner picks it (the owner's decision). No name is special:
+  `reference` and `personal` are examples in this document. A rule looks at the level of a vault, never
+  at its name. A name holds letters, digits, `-` and `_`, and case does not matter.
+- `vaults.NAME.aliases` is an optional list of old names. A page holds the vault name in its links, so
+  a rename would break them. With the old name as an alias, each old link still works (my call).
 - `vaults.NAME.level` is the default level of a page in that vault.
 - `places` maps folders to vaults. The entry with the longest matching path wins. Entries do not
   merge (my call), so the file shows the whole answer for a folder in one place.
