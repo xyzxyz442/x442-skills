@@ -103,6 +103,7 @@ job_installer() {
   step "audit-skills test_compare.py" skills/engineering/audit-skills/scripts python3 -I test_compare.py || rc=1
   step "audit-skills test_gate.py" skills/engineering/audit-skills/scripts python3 -I test_gate.py || rc=1
   step "audit-skills test_cli.py" skills/engineering/audit-skills/scripts python3 -I test_cli.py || rc=1
+  step "ground test_kmap.py" skills/sdlc/ground/scripts python3 -I test_kmap.py || rc=1
   return $rc
 }
 
