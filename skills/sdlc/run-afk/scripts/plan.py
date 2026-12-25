@@ -156,6 +156,18 @@ def make_plan(
     plan.refused = list(refused)
     for doc in work:
         plan.estimate[doc.id] = None
+        branch = names(repo, doc.id)[0]
+        pattern = next(
+            (p for p in plan.patterns if afkconfig.matches(branch, (p,))), None
+        )
+        if pattern:
+            plan.refused.append(
+                (
+                    doc.id,
+                    f"the work branch {branch} matches the protected pattern {pattern}",
+                )
+            )
+            continue
         if doc.plan:
             path = repo / doc.plan
             try:

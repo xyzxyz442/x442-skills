@@ -609,6 +609,7 @@ OTHER_REFUSALS = (
     "the guard cannot read the repository",
     "the repository has no commit",
     "leased by",
+    "the work branch",
     "over the limit of",
     "sub-agents, and agentsPerSession is",
     "is not inside a git repository",

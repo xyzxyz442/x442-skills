@@ -42,20 +42,21 @@ A few causes end the command before the plan, with `run-afk:` and exit code 2:
 
 ## One handoff, under `Refused`
 
-| The plan prints                       | The cause                                  | The owner can                               |
-| ------------------------------------- | ------------------------------------------ | ------------------------------------------- |
-| `status is`                           | the handoff is not `open`                  | reopen it, or leave it out                  |
-| `leased by`                           | another session holds the lease            | wait until that session hands it back       |
-| `restricted`                          | a run never builds a restricted handoff    | build it with a person present              |
-| `waits for review`                    | earlier work still waits for a review      | review it first with `x442-review-handoff`  |
-| `review is`                           | the review field holds another state       | settle the review, then plan again          |
-| `a standalone doc, not work`          | the id names a reference doc               | name a coordination handoff                 |
-| `empty section:`                      | `Context`, `Where` or `Verify` has no text | write it                                    |
-| `in a cycle of depends_on`            | handoffs wait on each other                | break the cycle on the board                |
-| `over the limit of`                   | more handoffs than `limits.handoffs`       | raise it in `~/.agents/afk.json`, or split  |
-| `sub-agents, and agentsPerSession is` | the plan is bigger than one session holds  | split the plan, or raise `agentsPerSession` |
-| `the plan file`                       | the file in `plan:` cannot be read         | fix the path, or remove `plan:`             |
-| `no such handoff`                     | the id is not on the board                 | correct the id                              |
+| The plan prints                       | The cause                                                | The owner can                                |
+| ------------------------------------- | -------------------------------------------------------- | -------------------------------------------- |
+| `status is`                           | the handoff is not `open`                                | reopen it, or leave it out                   |
+| `leased by`                           | another session holds the lease                          | wait until that session hands it back        |
+| `restricted`                          | a run never builds a restricted handoff                  | build it with a person present               |
+| `the work branch`                     | the work branch `feature/ID` matches a protected pattern | change `branches.protected`, or leave it out |
+| `waits for review`                    | earlier work still waits for a review                    | review it first with `x442-review-handoff`   |
+| `review is`                           | the review field holds another state                     | settle the review, then plan again           |
+| `a standalone doc, not work`          | the id names a reference doc                             | name a coordination handoff                  |
+| `empty section:`                      | `Context`, `Where` or `Verify` has no text               | write it                                     |
+| `in a cycle of depends_on`            | handoffs wait on each other                              | break the cycle on the board                 |
+| `over the limit of`                   | more handoffs than `limits.handoffs`                     | raise it in `~/.agents/afk.json`, or split   |
+| `sub-agents, and agentsPerSession is` | the plan is bigger than one session holds                | split the plan, or raise `agentsPerSession`  |
+| `the plan file`                       | the file in `plan:` cannot be read                       | fix the path, or remove `plan:`              |
+| `no such handoff`                     | the id is not on the board                               | correct the id                               |
 
 A refusal that the board gives for an id that it cannot read shows the end of the CLI message after
 the id.

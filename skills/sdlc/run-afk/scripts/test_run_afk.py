@@ -497,6 +497,26 @@ class Plans(Base):
         self.assertEqual(r.code, 2)
         self.assertEqual(self.runs(), [])
 
+    def test_plan_refuses_a_handoff_whose_work_branch_is_protected(self):
+        self.config(verify="true", branches={"protected": ["main", "feature/job-*"]})
+        self.ready("job", "other")
+        self.script(usage_entry())
+        r = self.go("plan", "job", "other")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertRegex(
+            r.out,
+            r"job-handoff — the work branch feature/job-handoff matches the protected "
+            r"pattern feature/job-\*",
+        )
+        self.assertIn("feature/other-handoff", r.out)
+        self.assertNotIn("feature/other-handoff matches", r.out)
+        self.script(usage_entry())
+        # a run of only the refused handoff has nothing to start, and it never says "moved"
+        r = self.go("run", "job")
+        self.assertEqual(r.code, 2)
+        self.assertEqual(self.runs(), [])
+        self.assertNotIn("moved", r.out + r.err)
+
     def test_the_preflight_refuses(self):
         self.ready("job")
         cases = {
