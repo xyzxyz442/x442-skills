@@ -149,6 +149,42 @@ class Interrupts:
             self._depth -= 1
 
 
+# --- one call with a time limit ------------------------------------------------------------------
+
+
+def run_group(
+    argv: list[str], *, timeout: float, **popen
+) -> subprocess.CompletedProcess:
+    """Run argv in its own process group, and capture its output as text.
+
+    `subprocess.run` kills only the child on a time limit, so a grandchild goes on and can hold the
+    pipes. Here the whole group is killed on a time limit and on any other exit by exception.
+    Raises `subprocess.TimeoutExpired` after the kill, and `OSError` when argv cannot start.
+    """
+    proc = subprocess.Popen(
+        argv,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        start_new_session=True,
+        **popen,
+    )
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except BaseException:
+        kill_group(proc)
+        raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+def kill_group(proc: subprocess.Popen) -> None:
+    """Kill the process group of a call, so that no part of it goes on in the background."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.communicate()
+
+
 # --- the shell commands of a run ----------------------------------------------------------------
 
 

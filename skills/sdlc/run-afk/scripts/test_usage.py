@@ -6,11 +6,15 @@ Run: python3 -I test_usage.py
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
+import os
+import signal
 import stat
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -470,6 +474,43 @@ class Read(unittest.TestCase):
         with self.assertRaises(usage.UsageError) as cm:
             usage.read(claude, timeout=1)
         self.assertIn("timed out", str(cm.exception))
+
+    def test_a_timeout_kills_a_grandchild_that_holds_the_pipe(self):
+        pid = self.dir / "grandchild.pid"
+        claude = self.stub("claude", f'sleep 60 &\necho $! > "{pid}"\nexec sleep 60\n')
+
+        def clean_up():
+            # whatever the result, do not leave the sleep of the stub behind
+            if pid.exists():
+                with contextlib.suppress(ProcessLookupError, ValueError):
+                    os.kill(int(pid.read_text()), signal.SIGKILL)
+
+        self.addCleanup(clean_up)
+        with self.assertRaises(usage.UsageError) as cm:
+            usage.read(claude, timeout=1)
+        self.assertIn("timed out", str(cm.exception))
+        time.sleep(0.2)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid.read_text()), 0)
+
+    def test_a_grandchild_that_outlives_claude_is_killed_at_the_timeout(self):
+        pid = self.dir / "grandchild.pid"
+        claude = self.stub("claude", f'sleep 60 &\necho $! > "{pid}"\nexit 0\n')
+
+        def clean_up():
+            if pid.exists():
+                with contextlib.suppress(ProcessLookupError, ValueError):
+                    os.kill(int(pid.read_text()), signal.SIGKILL)
+
+        self.addCleanup(clean_up)
+        began = time.monotonic()
+        with self.assertRaises(usage.UsageError) as cm:
+            usage.read(claude, timeout=1)
+        self.assertIn("timed out", str(cm.exception))
+        self.assertLess(time.monotonic() - began, 10)
+        time.sleep(0.2)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid.read_text()), 0)
 
     def test_a_missing_binary_raises(self):
         with self.assertRaises(usage.UsageError):

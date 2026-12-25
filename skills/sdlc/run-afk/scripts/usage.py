@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
+from procs import run_group
+
 if TYPE_CHECKING:
     from afkconfig import Config
 
@@ -150,15 +152,11 @@ def parse(stream: str) -> Usage:
 def read(claude: str, timeout: int = 60) -> Usage:
     """Run `/usage` once and parse it. A failure raises UsageError without the raw output."""
     try:
-        done = subprocess.run(
+        done = run_group(
             [claude, *USAGE_ARGS],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=timeout,
-            check=False,
+            stdin=subprocess.DEVNULL,
+            encoding="utf-8",
         )
     except subprocess.TimeoutExpired as err:
         raise UsageError(f"/usage timed out after {timeout} s") from err

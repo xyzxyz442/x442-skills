@@ -27,13 +27,14 @@ import json
 import os
 import re
 import secrets
-import signal
 import subprocess
 import sys
 import time
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+
+from procs import run_group
 
 RESULT_STATUSES = ("done", "partial", "blocked")
 SECTIONS_NEEDED = ("Context", "Where", "Verify")
@@ -449,30 +450,19 @@ class Board:
     ) -> subprocess.CompletedProcess:
         """Run argv in its own process group. On a time limit the whole group is killed."""
         try:
-            proc = subprocess.Popen(
+            return run_group(
                 argv,
+                timeout=self.TIMEOUT,
                 cwd=cwd,
                 env=self._env,
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                errors="replace",
-                start_new_session=True,
             )
         except OSError as err:
             raise BoardError(f"{name} could not start: {err}") from err
-        try:
-            out, err = proc.communicate(timeout=self.TIMEOUT)
         except subprocess.TimeoutExpired as exc:
-            _kill(proc)
             raise BoardError(
                 f"{name} timed out after {self.TIMEOUT:g} seconds"
             ) from exc
-        except BaseException:
-            _kill(proc)
-            raise
-        return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
     def _cli(self, *args: str) -> str:
         """Run the board CLI from the repository. A failure raises with the end of its stderr."""
@@ -718,15 +708,6 @@ class Board:
                 f"({_tail(pushed.stderr) or 'no reason given'}); the next board write carries it",
                 file=sys.stderr,
             )
-
-
-def _kill(proc: subprocess.Popen) -> None:
-    """Kill the process group of a call, so that no part of it goes on in the background."""
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-    proc.communicate()
 
 
 # --- select, helpers ----------------------------------------------------------------------------
