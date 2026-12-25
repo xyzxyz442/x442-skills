@@ -24,6 +24,7 @@ the run) and `expect.json`, read-only. `proofs` ignores the dir and tests these 
   references/refusals.md names each refusal in the words of the plan.
 """
 
+import hashlib
 import json
 import os
 import platform
@@ -278,6 +279,20 @@ class World:
             path.chmod(0o755)
         self.worker.write_text(WORKER)
 
+    def state(self) -> dict:
+        """Every file of the board folder by its hash, and every ref of the repository."""
+        files = {
+            str(p.relative_to(self.board)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(self.board.rglob("*"))
+            if p.is_file() or p.is_symlink()
+        }
+        refs = self.git("for-each-ref", "--format=%(refname) %(objectname)")
+        return {
+            "board": files,
+            "refs": refs.splitlines(),
+            "head": self.git("rev-parse", "HEAD"),
+        }
+
     def script(self, *entries: dict) -> None:
         """The calls of the next run-afk command, in order. Each command starts at entry 0."""
         self.plan = json.dumps(list(entries))
@@ -347,8 +362,10 @@ class World:
     def play(self) -> None:
         """Plan the fixture, then run it, as the owner does."""
         self.script(usage_entry())
+        before = self.state()
         planned = self.cli("plan", *IDS)
         self.facts = {
+            "changed": changed(before, self.state()),
             "plan_code": planned.returncode,
             "plan_out": planned.stdout,
             "calls": len(self.calls.read_text().splitlines()),
@@ -807,16 +824,41 @@ def _refusals_check(world: World) -> dict:
 # --- the proofs --------------------------------------------------------------------------------
 
 
-def _plan_check(world: World) -> list:
-    facts = world.facts
-    plan = facts["plan_out"]
+def changed(before: dict, after: dict) -> list:
+    """What differs between two states of the board folder and the repository refs."""
+    found = [
+        f"board file {name}"
+        for name in sorted(before["board"].keys() | after["board"].keys())
+        if before["board"].get(name) != after["board"].get(name)
+    ]
+    if before["refs"] != after["refs"]:
+        found.append("the refs of the repository")
+    if before["head"] != after["head"]:
+        found.append("HEAD of the repository")
+    return found
+
+
+def _quiet(facts: dict) -> list:
+    """What the plan did that it must not do. Empty for a plan that starts and writes nothing."""
     quiet = []
+    if facts["changed"]:
+        quiet.append("the plan wrote: " + ", ".join(facts["changed"]))
     if facts["plan_code"] != 0:
         quiet.append(f"exit {facts['plan_code']}")
     if facts["calls"] != 1 or facts["sessions"] != 0:
         quiet.append(f"{facts['calls']} claude calls, {facts['sessions']} sessions")
     if facts["runs"] or facts["branches"]:
         quiet.append("the plan left a run folder or a branch")
+    return quiet
+
+
+def _plan_check(world: World) -> list:
+    facts = world.facts
+    plan = facts["plan_out"]
+    quiet = _quiet(facts)
+    # The check must be able to fail: one written file and one moved ref turn it red.
+    now = world.state()
+    seen = _quiet({**facts, "changed": changed(now, _moved(now))})
     named = [
         want
         for want in (
@@ -836,11 +878,26 @@ def _plan_check(world: World) -> list:
             "; ".join(quiet) or "one usage read, no run folder, no branch",
         ),
         gc.expectation(
+            "the check that the plan wrote nothing goes red on a written file and a moved ref",
+            any("board file x.md" in q for q in seen)
+            and any("refs" in q for q in seen),
+            "; ".join(seen) or "it stayed quiet",
+        ),
+        gc.expectation(
             "the plan names each refusal and each blocked handoff, and prints verify and the protected branches",
             not named,
             f"missing: {named}" if named else "all six lines are in the plan",
         ),
     ]
+
+
+def _moved(state: dict) -> dict:
+    """A copy of a state with one file written and one ref moved."""
+    return {
+        **state,
+        "board": {**state["board"], "x.md": "0"},
+        "refs": [*state["refs"], "refs/heads/x 0"],
+    }
 
 
 def _outcome_check(world: World) -> dict:
