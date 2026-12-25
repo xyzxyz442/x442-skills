@@ -594,6 +594,24 @@ class Writes(Case):
         self.assertTrue(any("release job-handoff" in s for s in subjects), subjects)
         self.assertTrue(any("checkpoint job-handoff" in s for s in subjects), subjects)
 
+    def test_a_push_that_did_not_land_is_reported_by_the_board(self):
+        self.file_doc("job")
+        self.publish()
+        b = self.make()
+        self.export(b)
+        self.assertFalse(b.take_unlanded())  # the claim reached the remote
+        self.git(
+            self.board_dir, "remote", "set-url", "origin", str(self.root / "gone.git")
+        )
+        b.set_state("job", "AFK run — PASS", [])
+        self.assertTrue(b.take_unlanded())
+        self.assertFalse(b.take_unlanded())  # taking it clears it
+        b.hand_back("job", "PASS — unit: ran it")
+        self.assertTrue(b.take_unlanded())
+        self.assertFalse(
+            b.holds("job-handoff")
+        )  # the release is real, only its push is not
+
     def test_holds_tells_whose_lease_it_is(self):
         self.file_doc("job")
         self.publish()

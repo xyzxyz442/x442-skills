@@ -46,6 +46,9 @@ _KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$")
 _LEASE = re.compile(r"🔒\s+(.*?)\s+until\b")
 # The CLI says this when a session that does not hold a live lease tries to release it.
 NOT_HOLDER = "only its holder can release it"
+# What the CLI prints, and still exits 0, when a write is kept on this machine only. A release and a
+# checkpoint print these two lines (`release_commit_push` in the payload CLI).
+UNLANDED = ("the push did not land", "could not be committed to the board")
 _BEGIN = "<!-- handoff:result:begin -->"
 _END = "<!-- handoff:result:end -->"
 
@@ -434,6 +437,7 @@ class Board:
             )
         # The board shows the first 8 characters of a session id, so they come first and differ.
         self.session_id = f"{secrets.token_hex(4)}-afk-{_safe(run)}"
+        self._unlanded = False
         self._env = dict(os.environ)
         self._env.update(
             HANDOFF_BOARD_PATH=str(self.board),
@@ -471,7 +475,14 @@ class Board:
         if done.returncode != 0:
             why = _tail(done.stderr) or _tail(done.stdout) or f"exit {done.returncode}"
             raise BoardError(f"{name} failed: {why}")
+        if any(mark in done.stdout + done.stderr for mark in UNLANDED):
+            self._unlanded = True
         return done.stdout
+
+    def take_unlanded(self) -> bool:
+        """True when a write since the last call was kept on this machine only. It clears the flag."""
+        found, self._unlanded = self._unlanded, False
+        return found
 
     def _git(self, *args: str) -> subprocess.CompletedProcess:
         return self._exec(["git", *args], self.board, f"git {args[0]}")

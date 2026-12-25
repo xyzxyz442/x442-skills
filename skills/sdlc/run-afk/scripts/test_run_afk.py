@@ -1429,6 +1429,23 @@ class Closing(Fast):
         self.assertIn("THE LEASE IS STILL HELD", text)
         self.assertEqual(len(self.report_docs()), 1)
 
+    def test_a_push_that_did_not_land_is_one_note_in_the_report(self):
+        self.one()
+        real = FastBoard.hand_back
+
+        def unlanded(b, id, note):
+            real(b, id, note)
+            b._unlanded = True  # the CLI exits 0 and prints that the push did not land
+
+        with mock.patch.object(FastBoard, "hand_back", unlanded):
+            self.assertEqual(self.go("run", "job").code, 0)
+        text = (self.runs()[-1] / "report.md").read_text()
+        notes = text.split("### Notes", 1)[1]
+        self.assertEqual(notes.count("job-handoff did not reach the remote"), 1, notes)
+        self.assertNotIn(
+            "did not land", text
+        )  # fixed words, never the output of the CLI
+
     def test_a_refused_state_text_is_replaced_by_a_neutral_one(self):
         self.one()
         with self.refuse("set_state", 1):

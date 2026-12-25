@@ -138,6 +138,7 @@ class Run:
         self.snapshot: dict[str, str] = {}
         self.last_reading: dict[str, float | None] = {}
         self.keep_awake: subprocess.Popen | None = None
+        self.unlanded: set[str] = set()
 
     # --- records ---
 
@@ -147,6 +148,18 @@ class Run:
     def note(self, text: str, detail: str | None = None) -> None:
         print(f"run-afk: {text}" + (f" ({detail})" if detail else ""), file=sys.stderr)
         self.log("note", text=text, detail=detail)
+
+    def check_landing(self, id_: str) -> None:
+        """Say once for a handoff that a board write was kept on this machine only.
+
+        The CLI prints a warning and exits 0 when its push does not land. The note has fixed words,
+        so nothing of the CLI output reaches the report.
+        """
+        if self.bd.take_unlanded() and id_ not in self.unlanded:
+            self.unlanded.add(id_)
+            self.note(
+                f"a board write for {id_} did not reach the remote; push the board by hand"
+            )
 
     def halt(self, reason: str) -> None:
         if self.halted is None:
@@ -682,6 +695,7 @@ class Run:
         except Exception as err:  # noqa: BLE001
             self.note(f"the board refused the state of {rec.doc.id}", str(err))
             return False
+        self.check_landing(rec.doc.id)
         return True
 
     def read_calls(self, id_: str) -> list[str]:
@@ -707,6 +721,7 @@ class Run:
         for text in (wording, f"{word} — see the AFK report; branch {rec.branch}"):
             try:
                 self.bd.hand_back(rec.doc.id, text)
+                self.check_landing(rec.doc.id)
                 return "released"
             except Exception as err:  # noqa: BLE001
                 self.note(f"the hand back of {rec.doc.id} failed", str(err))
