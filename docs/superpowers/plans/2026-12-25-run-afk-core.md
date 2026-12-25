@@ -46,7 +46,13 @@ All paths below are under `skills/sdlc/run-afk/`.
 | File                                         | Owns                                                   |
 | -------------------------------------------- | ------------------------------------------------------ |
 | `SKILL.md`                                   | Prepare, start and return, for the agent and the owner |
-| `scripts/run-afk.py`                         | The CLI, the preflight, the plan and the loop          |
+| `references/`                                | The config table, the words and the report layout      |
+| `scripts/run-afk.py`                         | The CLI and its commands                               |
+| `scripts/plan.py`                            | The preflight checks and the plan that they make       |
+| `scripts/run.py`                             | The loop, and the end of each handoff                  |
+| `scripts/common.py`                          | The errors, the clock and the output line              |
+| `scripts/lock.py`                            | The lock of a repository and the stop request          |
+| `scripts/procs.py`                           | The git calls, the shell commands and the signals      |
 | `scripts/afkconfig.py`                       | The `afk.json` cascade                                 |
 | `scripts/usage.py`                           | The limits: read, decide                               |
 | `scripts/guard.py`, `scripts/guard-hook.sh`  | The git guard and the protected snapshot               |
@@ -420,10 +426,10 @@ It ends with "Chains after run-handoff."
 
 The skill has three parts. **Prepare**: check the handoffs, run `plan`, and explain each refusal. **Start**: give the owner the command, and never start it for them. **Return**: read the report, take open calls and BLOCKED first, then `x442-review-handoff` for each handoff, then the merge that the owner asks for.
 
-`CONTEXT.md` gets **AFK run** (_Avoid_: night run, batch), **Run report** and **Judge**. ADR 0047 records the decision, ADR 0043's rejected `handoff swarm` command, and why the runner owns every board write. ADR 0046 is taken by a branch that is not merged yet.
+`CONTEXT.md` gets **AFK run** (_Avoid_: night run, batch), **Run report** and **Judge**. ADR 0047 records the decision, ADR 0043's rejected `handoff swarm` command, and why the runner owns every board write.
 
 - [ ] **Step 1: Write the harness first.** `proofs` plays one good run and four bad runs with `fake-claude`. The bad runs are a moved `main`, a PASS over a red `verify`, a lease left behind, and a handoff closed as `done`. Each bad run must fail exactly its own expectation.
-- [ ] **Step 2: Run it and see it fail.** Run: `python3 -I harness/lib/run-evals.py harness/run-afk-workspace`.
+- [ ] **Step 2: Run it and see it fail.** Run: `python3 -I skills/engineering/check-skill/scripts/harness/run-evals.py --workspace run-afk-workspace`.
 - [ ] **Step 3: Write the skill, the ADR, the config, the glossary and the catalog lines.**
 - [ ] **Step 4: Run the harness and `check-skill.py --all`.** Expected: 100 % and `0 failing`.
 - [ ] **Step 5: Run `pnpm run ci`, then `pnpm run ci:linux`.** Expected: every job passes.

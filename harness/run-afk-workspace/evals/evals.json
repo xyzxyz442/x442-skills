@@ -1,0 +1,15 @@
+{
+  "skill_name": "x442-run-afk",
+  "skill_path": "skills/sdlc/run-afk",
+  "verify_script": null,
+  "notes": "x442-run-afk is a discipline around one runner and ships no verify-*.sh, so grade.py checks what a run leaves behind. `proofs` is the post-state case that run-evals can score. It runs the real run-afk.py over the fixture with a pty for the yes, the fake claude of the skill, a scratch repository, a scratch board and a scratch HOME. No agent and no LLM call runs, and no real board or home folder is touched. The good run must pass each check, and each bad run must fail exactly the check that BAD in grade.py names. A real run starts paid sessions, so the owner starts it, and no harness case does.",
+  "evals": [
+    {
+      "id": "proofs",
+      "kind": "post-state",
+      "prompt": "Prove the grader and the commands of the skill. Run the fixture once as the owner does, then break one rule at a time in a copy of the result.",
+      "fixture": "fixtures/bundle",
+      "expected_output": "One passing expectation for the good run, one for each bad run ('<run> fails exactly on [...]'), one for the word of each handoff, two for the plan, one for the commands that SKILL.md prints, one for the refusals that it names, and one for the world before a run. Each bad run breaks one rule, so a check that stops working turns its proof red."
+    }
+  ]
+}

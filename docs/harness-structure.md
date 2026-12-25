@@ -8,7 +8,7 @@ read-only `verify-*.sh` checkers each skill already ships.
 This document is the **contract**; [harness/](../harness/README.md) is the implementation.
 
 - **All porting-checklist steps are done.** The shared library (in the `check-skill` skill), the
-  `.gitignore` entries, `harness/README.md`, and **twenty-one** workspaces. Twenty cover every
+  `.gitignore` entries, `harness/README.md`, and **twenty-two** workspaces. Twenty-one cover every
   shipped skill:
   - the project-setup and graph suites: `initial-project-workspace/`,
     `setup-project-tooling-workspace/`, `setup-graph-hooks-workspace/`,
@@ -23,11 +23,12 @@ This document is the **contract**; [harness/](../harness/README.md) is the imple
     verifier;
   - `release-announcement-workspace/`, the first workspace for a productivity skill and the first
     text-output grader (step 9 below);
-  - the SDLC phase skills: `debug-workspace/`, `review-handoff-workspace/`, `retro-workspace/` and
-    `swarm-handoff-workspace/`. Each grades what an agent leaves behind, and its `proofs` case replays
-    good and bad runs to prove the grader.
+  - the SDLC phase skills: `debug-workspace/`, `review-handoff-workspace/`, `retro-workspace/`,
+    `swarm-handoff-workspace/` and `run-afk-workspace/`. Each grades what an agent leaves behind, and its
+    `proofs` case replays good and bad runs to prove the grader. The last one runs the real runner of the
+    skill against a fake `claude`, a scratch repository, a scratch board and a scratch home folder.
 
-  The twenty-first workspace, `agents-md-blocks-workspace/`, is the first that names an INVARIANT
+  The twenty-second workspace, `agents-md-blocks-workspace/`, is the first that names an INVARIANT
   rather than a skill — see [Cross-skill workspaces](#cross-skill-workspaces). Every grader has been
   exercised against its fixtures — post-state fixtures score 1.00, the unwired pre-states and
   drifted repair targets score 0.00.

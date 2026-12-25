@@ -486,6 +486,25 @@ The word for a **feature worker** that returned no usable result, also after one
 review and is never counted as a pass.
 _Avoid_: failure, dropout, timeout
 
+**AFK run**:
+One run of `x442-run-afk`. While the owner is away, a runner starts one fresh `claude -p` session
+for each approved handoff. It runs `verify` itself and files a **run report** on the board. The owner
+types one yes at a terminal. It never merges and never closes a handoff. Distinguished from a
+**Swarm**, which a session starts and watches.
+_Avoid_: night run, batch
+
+**Run report**:
+The standalone board doc that an **AFK run** files at its end. It gives each handoff one word, and
+it lists each open call, each denied call and each **judge** change. It holds no worker text that
+the board has not scanned. It is a claim until a review checks it.
+_Avoid_: log, summary
+
+**Judge**:
+A path that decides if work is good: a grader, an eval case with its bar, or a `verify-*.sh`. An
+**AFK run** cannot approve a change to an existing judge, so the handoff becomes ISSUES. Distinguished
+from a frozen path, which a run never builds on at all.
+_Avoid_: test file, oracle
+
 **Executed by**:
 Whether a human was in the loop for the work behind a closure — **HITL** if a person was present,
 **AFK** if nobody watched. Agent-executed work is AFK by default, because assuming supervision that

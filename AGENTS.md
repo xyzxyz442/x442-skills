@@ -95,6 +95,7 @@ One line per skill, by category. A skill is `beta` unless marked. The
   - `review-handoff` — review a change against its handoff as the spec.
   - `retro` — group repeated mistakes and propose a fix for each.
   - `swarm-handoff` — build the ready slices of a bundle in parallel.
+  - `run-afk` — build approved handoffs while the owner is away.
 - `productivity`
   - `release-announcement` — turn a release into an announcement for its channel.
 

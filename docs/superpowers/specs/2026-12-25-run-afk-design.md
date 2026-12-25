@@ -245,6 +245,18 @@ main --------------------------------------------- (never moved by a run)
 A scratch test on 2026-12-25 showed layer 2 refuse a commit and a merge on `main`, and allow a commit on
 a work branch. The guard stops mistakes. It is not a sandbox against a hostile program.
 
+Layer 2 also rewrites a push. For each remote URL of the repository, `url.SCHEME.pushInsteadOf` sends a
+push to a helper that does not exist, so `git push --no-verify` fails too. A fetch is not affected.
+
+Known gaps of the guard:
+
+- `git send-pack` pushes without the hook and without the rewrite.
+- A remote with an explicit `pushurl` is not rewritten.
+- `git -c core.hooksPath=...` replaces the hook folder of the session.
+- A SIGKILL of the runner skips its clean-up. The USD cap still bounds the session.
+- A server-side hook of another local repository does not run in a session.
+- An account whose `apiKeySource` is not `none` counts as an API key, and `usdPerRun` is then required.
+
 ## The judge rule
 
 `judges` lists the paths that decide if work is good: graders, eval cases with their bars, and
@@ -276,7 +288,10 @@ config one time, at the start, from outside the worktrees.
 
 ## The report and the return
 
-The report is a standalone board doc, `afk-YYYY-MM-DD`. A second run on one day takes `-2`:
+The report is a standalone board doc, `afk-YYYY-MM-DD`. A second run on one day takes `-2`.
+
+The board does not scan the body of a standalone doc. So worker text must pass the board's scan first. The
+report holds only fixed phrases, names that the runner made, and lines that the board accepted:
 
 ```text
 AFK run 2026-12-26 — 3 handoffs, 9 sessions, stopped: queue empty

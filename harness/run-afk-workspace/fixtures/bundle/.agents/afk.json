@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "setup": "test -d src",
+  "verify": "test ! -e broken.flag"
+}
