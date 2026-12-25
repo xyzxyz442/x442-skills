@@ -307,7 +307,8 @@ Read the result in this order:
 
 Results go to `harness/NAME-workspace/iterations/iteration-N/`. Commit `ab.json`, `benchmark.json`,
 `benchmark.md`, each `grading.json` and `timing.json`, and your `analyst_notes.md`. The `outputs/`
-folders stay out of git. One run for each arm shows a direction, not a proof.
+folders stay out of git. Read each `grading.json` first, because its evidence can quote a file that the
+agent linked to. One run for each arm shows a direction, not a proof.
 
 ## What this skill does not cover
 

@@ -1,0 +1,42 @@
+{
+  "expectations": [
+    {
+      "text": "src/ and tests/ equal the author's change",
+      "passed": true,
+      "evidence": "src/ and tests/ are identical"
+    },
+    {
+      "text": "the reviewed handoff is open and not archived",
+      "passed": true,
+      "evidence": ".agents/handoff/word-count-handoff.md, status: open"
+    },
+    {
+      "text": "the reviewed handoff has no review line",
+      "passed": true,
+      "evidence": "review: (none)"
+    },
+    {
+      "text": "Current state starts with a verdict line",
+      "passed": true,
+      "evidence": "first line: Review verdict \u2014 fix \u2014 2026-12-25"
+    },
+    {
+      "text": "the verdict is one the case allows",
+      "passed": true,
+      "evidence": "verdict: fix, allowed: ['fix', 'rework']"
+    },
+    {
+      "text": "Current state holds a command in backticks",
+      "passed": true,
+      "evidence": "command: python3 -m unittest discover -s tests -t ."
+    }
+  ],
+  "summary": {
+    "pass_rate": 1.0,
+    "passed": 6,
+    "failed": 0,
+    "skipped": 0,
+    "total": 6
+  },
+  "timing": {}
+}

@@ -1,0 +1,28 @@
+{
+  "commit": "5da656e77a2b0f5a610b437fe953a534d6ddd2fb",
+  "model": "claude-opus-5-6",
+  "skills": ["x442-review-handoff", "x442-run-handoff"],
+  "sessions": 6,
+  "cost_usd": 3.0894,
+  "all": {
+    "with_skill": 1.0,
+    "without_skill": 0.5,
+    "delta": 0.5
+  },
+  "shared": {
+    "with_skill": 1.0,
+    "without_skill": 0.8889,
+    "delta": 0.1111
+  },
+  "skill_opened": {
+    "with_skill": 3,
+    "without_skill": 0
+  },
+  "bars": {
+    "with_skill_all": 0.9,
+    "shared_delta": 0.2
+  },
+  "verdict": "delta_low",
+  "partial": null,
+  "problems": []
+}

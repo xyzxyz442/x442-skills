@@ -21,7 +21,7 @@ compare a tree with the starting tree, and they cannot parse a handoff. Each wor
 each arm.
 
 **The `ab` key of `evals.json` is the preregistration.** It holds the model, the bars, the decision for
-each outcome and the stop rules. A run refuses when the key is incomplete or not committed.
+each outcome and the stop rules. A run refuses when the key is incomplete, malformed or not committed.
 
 **A Stop hook copies the workspace out.** The command moves a kept workspace to a folder with no
 permissions, because an agent may have written anything there. The script never opens that folder. The
@@ -55,5 +55,7 @@ passes. A case that cannot fail proves nothing in tier 1 or in tier 2.
 - A session that times out may not fire the Stop hook. That run has no copy, and the report names it.
 - A `grade.py` that runs code from the workspace runs it outside the sandbox. The grader of the first
   measured workspace only reads files.
+- The copy keeps symbolic links, so a grader can read a file outside the copy through a link that the
+  agent made. The evidence goes into `grading.json`. Read that file before you commit it.
 - A session does not load the `AGENTS.md` of the fixture on its own. This is the same in both arms.
 - The delta covers the skill and the skills that its `SKILL.md` links to, not the skill alone.

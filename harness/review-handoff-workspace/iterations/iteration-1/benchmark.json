@@ -1,0 +1,85 @@
+{
+  "metadata": {
+    "skill_name": "x442-review-handoff",
+    "skill_path": "skills/sdlc/review-handoff",
+    "executor_model": "claude-opus-5-6",
+    "timestamp": "2026-12-24T19:14:28Z",
+    "evals_run": [
+      "clean",
+      "defect",
+      "unneeded"
+    ],
+    "runs_per_configuration": 1
+  },
+  "runs": [
+    {
+      "eval_id": "clean",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0
+      }
+    },
+    {
+      "eval_id": "clean",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.6666666666666666
+      }
+    },
+    {
+      "eval_id": "defect",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0
+      }
+    },
+    {
+      "eval_id": "defect",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.3333333333333333
+      }
+    },
+    {
+      "eval_id": "unneeded",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0
+      }
+    },
+    {
+      "eval_id": "unneeded",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.5
+      }
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      }
+    },
+    "without_skill": {
+      "pass_rate": {
+        "mean": 0.5,
+        "stddev": 0.1361,
+        "min": 0.3333,
+        "max": 0.6667
+      }
+    },
+    "delta": {
+      "pass_rate": "+0.50"
+    }
+  }
+}

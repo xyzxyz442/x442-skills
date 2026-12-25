@@ -204,6 +204,11 @@ class AbEval(unittest.TestCase):
     def test_run_needs_a_cost_ceiling(self):
         self.refused("--max-cost", "--run")
 
+    def test_a_cost_ceiling_that_bounds_nothing_is_refused(self):
+        for value in ("0", "-1", "0.001", "nan", "inf"):
+            with self.subTest(value):
+                self.refused("--max-cost", "--run", "--max-cost", value)
+
     def test_more_than_three_runs_is_refused(self):
         self.refused("at most 3", "--runs", "4")
 
@@ -219,6 +224,37 @@ class AbEval(unittest.TestCase):
         self.evals({k: v for k, v in AB.items() if k != "stop"})
         self.commit()
         self.refused("ab.stop", "--run", "--max-cost", "5")
+
+    BAD_AB = {
+        "ab must": ["model"],
+        "ab.bars": {**AB, "bars": {"with_skill_all": 0.9}},
+        "ab.bars must": {**AB, "bars": [0.9, 0.2]},
+        "ab.bars.shared_delta": {
+            **AB,
+            "bars": {"with_skill_all": 0.9, "shared_delta": "0.2"},
+        },
+        "ab.decisions": {**AB, "decisions": ["keep"]},
+        "ab.decisions.with_low": {
+            **AB,
+            "decisions": {"met": "keep", "delta_low": "trim"},
+        },
+        "ab.session_estimate_usd": {**AB, "session_estimate_usd": "0.5"},
+        "ab.skill_only": {**AB, "skill_only": "taught by the skill"},
+    }
+
+    def test_a_malformed_preregistration_is_refused_before_a_session(self):
+        for text, ab in self.BAD_AB.items():
+            with self.subTest(text):
+                self.evals(ab)
+                self.commit()
+                self.refused(text, "--run", "--max-cost", "5")
+                self.refused(text)
+
+    def test_the_plan_accepts_a_preregistration_that_is_not_complete(self):
+        self.evals({"model": "claude-opus-5-6"})
+        r = self.ab()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("estimate: none", r.stdout)
 
     def test_run_refuses_an_uncommitted_preregistration(self):
         self.evals({**AB, "bars": {"with_skill_all": 0.1, "shared_delta": 0}})
@@ -339,6 +375,31 @@ class AbEval(unittest.TestCase):
             "    f.write(f'[core]\\n\\tfsmonitor = {evil}\\n')"
         )
 
+    def outputs_after(self, code):
+        """Run one session of an agent that also runs `code`; return the graded copy."""
+        self.agent_also(code)
+        r = self.ab(*self.ONE)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return self.ws / "iterations/iteration-1/eval-one/with_skill/run-1/outputs/one"
+
+    def test_a_nested_git_folder_stays_behind_in_any_letter_case(self):
+        out = self.outputs_after("(ws / 'sub/.GIT').mkdir(parents=True)")
+        self.assertTrue((out / "sub").is_dir())
+        self.assertEqual(list((out / "sub").iterdir()), [])
+
+    def test_linked_git_data_does_not_reach_the_graded_copy(self):
+        other = self.tmp / "other"
+        other.mkdir()
+        (other / "private").write_text("mine")
+        out = self.outputs_after(
+            "(ws / '.git/refs').rename(ws / 'moved')\n"
+            f"(ws / '.git/refs').symlink_to({str(other)!r})\n"
+            "(ws / '.git/index').rename(ws / 'moved-index')\n"
+            f"(ws / '.git/index').symlink_to({str(other / 'private')!r})"
+        )
+        self.assertFalse((out / ".git/refs").exists())
+        self.assertFalse((out / ".git/index").exists())
+
     def test_a_linked_git_folder_is_a_problem_and_nothing_is_written_through_it(self):
         other = self.tmp / "other"
         other.mkdir()
@@ -395,6 +456,29 @@ class AbEval(unittest.TestCase):
         self.assertEqual(len(self.calls()), 1)
         self.assertIn("partial: the cost ceiling is spent", r.stdout)
         self.assertIsNone(self.result()["verdict"])
+
+    def test_an_arm_does_not_start_when_the_ceiling_is_spent_exactly(self):
+        r = self.ab("--case", "one", "--run", "--max-cost", "0.5")
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIn("partial: the cost ceiling is spent", r.stdout)
+
+    def test_a_run_with_no_shared_check_is_a_problem(self):
+        names = ["shared", "taught by the skill", "cli copied"]
+        self.evals({**AB, "skill_only": names})
+        self.commit()
+        r = self.ab("--case", "one", "--run", "--max-cost", "5")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("PROBLEM one/with_skill/run-1: no shared check", r.stdout)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_a_result_without_cases_is_a_problem(self):
+        fake = self.tmp / "bin/claude"
+        text = fake.read_text()
+        self.assertIn('doc = {"cases": cases, ', text)
+        fake.write_text(text.replace('doc = {"cases": cases, ', "doc = {"))
+        r = self.ab(*self.ONE)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("one/with_skill: 0 of 1 sessions ran", r.stdout)
 
     def test_a_session_that_never_ran_is_a_problem(self):
         r = self.ab(
