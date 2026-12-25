@@ -244,8 +244,8 @@ and getting explicit confirmation. Default to at most 3 runs per configuration.
   each have an `iterations/iteration-1/` with a `+1.00` benchmark: `with_skill` is the skill's own
   tooling applied to the pre-state fixture, `without_skill` is the untouched fixture. Executor is
   `deterministic (no LLM)`, so the delta is structural — it exercises the grade → aggregate →
-  benchmark pipeline end-to-end and is the template for a true agent A/B (the deferred follow-up that
-  needs LLM runs). Only `benchmark.{json,md}`, `analyst_notes.md`, and per-run
+  benchmark pipeline end-to-end and is the template for an agent A/B. The first agent A/B is
+  `review-handoff-workspace/iterations/iteration-1`, which `ab-eval.py` ran with LLM sessions. Only `benchmark.{json,md}`, `analyst_notes.md`, and per-run
   `grading.json`/`timing.json` are committed; the produced `outputs/` trees are gitignored.
 
 ## Fixtures are inputs, not source

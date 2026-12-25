@@ -32,7 +32,8 @@ This document is the **contract**; [harness/](../harness/README.md) is the imple
   exercised against its fixtures — post-state fixtures score 1.00, the unwired pre-states and
   drifted repair targets score 0.00.
   A first **deterministic** benchmark is committed (`setup-graph-hooks` and `setup-project-tooling`
-  iteration-1, `+1.00` delta); a true agent A/B remains the follow-up (see [Iterations](#iterations)).
+  iteration-1, `+1.00` delta); the first agent A/B is
+  `review-handoff` iteration-1 (see [Iterations](#iterations)).
 
 - Every grader wraps its target with `isolated_git_target` (a fixture nested inside x442-skills is
   copied to its own git root first, so the bundled `verify-*.sh` grades the fixture, not the outer
@@ -521,26 +522,26 @@ Recorded so they are not inherited by accident:
   works, but it puts the pass condition in two places when the skill also ships a checker.
 
 **Which of these this repo inherited:** none. The README status lists every on-disk workspace
-(gap 1 avoided); `outputs/`/`iterations/` trees are gitignored except the two committed benchmark iterations (gap 4 avoided);
+(gap 1 avoided); `outputs/`/`iterations/` trees are gitignored except the three committed benchmark iterations (gap 4 avoided);
 the thirteen graders that have a verifier wrap a `verify-*.sh` (gap 5 avoided). `release-announcement` and
 `agents-md-blocks` ship no verifier to wrap. The benchmark gap (3) does not apply:
-the only iterations this repo commits are the two deterministic `setup-graph-hooks` and
-`setup-project-tooling` A/B runs, which report the cases they actually ran — there is no
-misleading 100% to inherit. Gap 2 (a verifier
+this repo commits three iterations: the two deterministic `setup-graph-hooks` and
+`setup-project-tooling` A/B runs, and the agent A/B of `review-handoff`. Each reports the cases it
+actually ran — there is no misleading 100% to inherit. Gap 2 (a verifier
 with no workspace) is **now closed** — `setup-project-tooling-workspace/` exists.
 
 ## Open gaps in this repo's harness
 
 Distinct from the inherited list above — these are current to this repo's own harness:
 
-- **Committed iterations: a first deterministic benchmark exists; the true agent A/B is the
-  follow-up.** `setup-graph-hooks/iterations/iteration-1` (`fresh-wired`) and
+- **Committed iterations: two deterministic benchmarks and one agent A/B.** `setup-graph-hooks/iterations/iteration-1` (`fresh-wired`) and
   `setup-project-tooling/iterations/iteration-1` (`fresh`) are committed: the `with_skill` arm is the
   skill's own tooling applied to the pre-state fixture, `without_skill` is the untouched fixture, and
   the benchmark shows a `+1.00` delta. This is **deterministic** (executor `deterministic (no LLM)`),
   so the delta is _structural_ — it proves the grade → aggregate → benchmark pipeline end-to-end and
   establishes the template, but does not measure whether the skill helps a _model_. A true
-  **agent A/B** runs through `ab-eval.py`. The first subject is `review-handoff-workspace`.
+  **agent A/B** runs through `ab-eval.py`. The first one is
+  `review-handoff-workspace/iterations/iteration-1` (verdict `delta_low`). Other skills have none yet.
 - **`register-cross-repo-graph`'s `single-sibling` case depends on the graph tools — made explicit
   (closed).** It requires `code-review-graph` (the grader fails fast with a legible precondition when
   it is absent, instead of a confusing verifier cascade), and the graphify merged-graph facet is
