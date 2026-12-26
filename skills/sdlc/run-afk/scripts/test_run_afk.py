@@ -40,6 +40,7 @@ import board  # noqa: E402
 import common  # noqa: E402
 import guard  # noqa: E402
 import lock as afk_lock  # noqa: E402
+import plan as afk_plan  # noqa: E402
 import procs  # noqa: E402
 import run as afk_run  # noqa: E402
 
@@ -419,6 +420,26 @@ class Plans(Base):
         self.assertEqual(r.code, 2, r.out)
         self.assertEqual(self.go("plan", "job", "nosuch").code, 0)
 
+    def test_plan_says_why_a_finished_bundle_has_no_work(self):
+        self.ready("one")
+        self.cli("new", "pack", "--orchestrator", "--children", "one")
+        self.put_field(self.doc_path("one"), "status", "done")
+        self.script(usage_entry())
+        r = self.go("plan", "pack")
+        self.assertEqual(r.code, 2, r.out)
+        self.assertIn("none: every handoff that you named is done", r.out)
+
+    def test_no_board_setting_reaches_the_version_check(self):
+        seen = self.root / "version.env"
+        # names only: a failure prints what is compared, and an environment holds secrets
+        names = r"env | sed -n 's/^\(HANDOFF_[A-Z_]*\)=.*/\1/p'"
+        self.tool("claude", f"{names} > {shlex.quote(str(seen))}\necho 2.1.352\n")
+        with mock.patch.dict(os.environ, HANDOFF_BOARD_PATH="/nowhere"):
+            self.assertEqual(
+                afk_plan.claude_version(str(self.bin / "claude")), ("2.1.352", None)
+            )
+        self.assertEqual(seen.read_text(), "")
+
     def test_plan_prints_unknown_without_history(self):
         self.ready("job")
         self.script(usage_entry())
@@ -783,6 +804,8 @@ class Happy(Base):
             "superpowers:executing-plans",
             "The AFK contract",
             "You may start up to 20",
+            # the brief asks for a pull request, and a run that cannot push must not report that
+            "do not open a pull request, also when the brief asks for one",
         ):
             self.assertIn(needle, prompt)
         self.assertNotIn("Some context.", prompt)  # no history of the handoff itself
@@ -1205,6 +1228,17 @@ class Guard(Fast):
         self.assertEqual(list(self.outcomes()), ["one-handoff"])
         self.assertFalse(self.leased("one"))
         self.assertFalse(self.leased("two"))
+
+    def test_a_guard_hook_that_the_session_changed_is_issues(self):
+        self.ready("job")
+        hook = '"$(git config core.hooksPath)/pre-push"'
+        self.script(usage_entry(), *turns(self.work("job", post=[f"echo : >> {hook}"])))
+        self.go("run", "job")
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual(
+            (out["word"], out["touched"]),
+            ("ISSUES", ["the session changed the guard hook pre-push"]),
+        )
 
     def test_commit_on_another_branch_does_not(self):
         other = self.repo.parent / "owner-tree"

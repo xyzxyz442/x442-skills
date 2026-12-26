@@ -16,6 +16,9 @@ Known gaps, which a test pins or the runner check catches:
 - `git send-pack` pushes without the hook and without the rewrite.
 - A remote with an explicit `pushurl` is not rewritten, because the rewrite reads `remote.*.url`.
 - `git -c core.hooksPath=...` replaces the hook folder of the session.
+- A program that installs a git hook writes into the hook folder of the session, because
+  `core.hooksPath` names it. `altered` finds that after the session. `verify` can do it too, and
+  then only the branch check is left. The folder belongs to one handoff, so the next one is whole.
 - A remote added after `install`, or a URL typed in another form, is not rewritten. A rewrite
   matches the start of a URL, so it also stops a push to a URL that starts with a remote URL.
 
@@ -170,6 +173,16 @@ def install(dest: Path, repo: Path, branch: str) -> dict[str, str]:
         env[f"GIT_CONFIG_KEY_{count + offset}"] = key
         env[f"GIT_CONFIG_VALUE_{count + offset}"] = value
     return env
+
+
+def altered(dest: Path) -> list[str]:
+    """The hooks in dest that are not as `install` left them: edited, removed or switched off."""
+    want = HOOK.read_bytes()
+
+    def intact(hook: Path) -> bool:
+        return hook.is_file() and os.access(hook, os.X_OK) and hook.read_bytes() == want
+
+    return sorted(name for name in HOOK_NAMES if not intact(dest / name))
 
 
 def snapshot(repo: Path, patterns: Iterable[str]) -> dict[str, str]:

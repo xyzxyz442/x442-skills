@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parent / "ab-eval.py"
 
@@ -192,6 +193,19 @@ class AbEval(unittest.TestCase):
     def test_the_plan_counts_one_case_and_one_arm(self):
         r = self.ab("--case", "one", "--one-arm")
         self.assertIn("1 session (1 case x 1 arm x 1 run)", r.stdout)
+
+    def test_a_grader_inherits_no_handoff_setting(self):
+        # with HANDOFF_BOARD_PATH set, a grader that drives the handoff CLI writes to a real board
+        self.write(
+            "harness/demo-workspace/grade.py",
+            "import os, sys\n"
+            "if any(k.startswith('HANDOFF_') for k in os.environ):\n"
+            "    sys.exit('a handoff setting leaked')\n" + GRADER,
+        )
+        self.commit()
+        with mock.patch.dict(os.environ, HANDOFF_BOARD_PATH="/nowhere"):
+            r = self.ab("--run", "--max-cost", "5")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     # --- refusals: exit 2, no session ---
 

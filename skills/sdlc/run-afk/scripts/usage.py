@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
+from common import child_env
 from procs import run_group
 
 if TYPE_CHECKING:
@@ -157,6 +158,7 @@ def read(claude: str, timeout: int = 60) -> Usage:
             timeout=timeout,
             stdin=subprocess.DEVNULL,
             encoding="utf-8",
+            env=child_env({}),
         )
     except subprocess.TimeoutExpired as err:
         raise UsageError(f"/usage timed out after {timeout} s") from err

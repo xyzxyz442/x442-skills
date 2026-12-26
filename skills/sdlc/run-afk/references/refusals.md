@@ -58,7 +58,9 @@ A few causes end the command before the plan, with `run-afk:` and exit code 2:
 | `the plan file`                       | the file in `plan:` cannot be read                       | fix the path, or remove `plan:`                                            |
 | `no such handoff`                     | the id is not on the board                               | correct the id                                                             |
 
-When the plan refuses every handoff, `plan` exits 2. When at least one is ready, it exits 0.
+When the plan refuses every handoff, `plan` exits 2. When at least one is ready, it exits 0. A bundle
+with no open child gives no refusal. The plan prints `none: every handoff that you named is done`, and
+`plan` exits 2.
 
 A refusal that the board gives for an id that it cannot read shows the end of the CLI message after
 the id. When that message says `you have no HANDOFF_GROUP set`, the board has sections and the

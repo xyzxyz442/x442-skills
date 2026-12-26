@@ -18,6 +18,7 @@ import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -468,6 +469,16 @@ class Read(unittest.TestCase):
             ],
         )
         self.assertEqual(stdin.read_text(), "")
+
+    def test_read_passes_no_handoff_setting(self):
+        seen = self.dir / "env.txt"
+        data = DATA / "usage-subscription.jsonl"
+        # names only: a failure prints what is compared, and an environment holds secrets
+        names = r"env | sed -n 's/^\(HANDOFF_[A-Z_]*\)=.*/\1/p'"
+        claude = self.stub("claude", f'{names} > "{seen}"\ncat "{data}"\n')
+        with mock.patch.dict(os.environ, HANDOFF_BOARD_PATH="/nowhere"):
+            usage.read(claude)
+        self.assertEqual(seen.read_text(), "")
 
     def test_a_timeout_raises(self):
         claude = self.stub("claude", "exec sleep 30\n")

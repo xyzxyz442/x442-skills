@@ -76,6 +76,8 @@ Read these files first, in this order:
 Branch: {branch}. Your worktree stands on it already. Do not create, switch or merge a branch.
 Base commit: {base}
 Result file: .agents/afk/{doc.id}.brief.md in your worktree. Do not commit it.
+Do not push and do not open a pull request, also when the brief asks for one. The owner does that
+after the review, so it is not an open call and not a missing step.
 
 Follow the installed skills, as an attended session does. The x442 skills come first.
 - x442-run-handoff — the slices and the boxes in "## Verify".
@@ -511,6 +513,10 @@ class Run:
         if not tree.is_dir():
             rec.end = "worktree-gone"
             return
+        rec.touched += [
+            f"the session changed the guard hook {name}"
+            for name in guard.altered(rec.dir / "hooks")
+        ]
         have = current_branch(tree)
         if have != rec.branch:
             rec.touched.append(f"the worktree is on {have}, not on the work branch")

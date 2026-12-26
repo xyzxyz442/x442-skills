@@ -643,6 +643,20 @@ class Protected(Base):
         self.assertEqual(got, self.cfg().protected)
 
 
+class Altered(Base):
+    def test_an_untouched_guard_has_no_altered_hook(self):
+        self.assertEqual(guard.altered(self.guard_dir), [])
+
+    def test_a_hook_that_was_edited_removed_or_switched_off_is_named(self):
+        with open(self.guard_dir / "post-commit", "a") as fh:
+            fh.write("echo more\n")
+        (self.guard_dir / "pre-push").unlink()
+        (self.guard_dir / "pre-commit").chmod(0o644)
+        self.assertEqual(
+            guard.altered(self.guard_dir), ["post-commit", "pre-commit", "pre-push"]
+        )
+
+
 class Snapshot(Base):
     def test_matches_is_the_config_matcher(self):
         self.assertIs(guard.matches, afkconfig.matches)

@@ -17,8 +17,8 @@ first one that holds:
 2. The worker left an open call.
 3. The worker reports `partial`.
 4. The evidence does not name a box of `## Verify`.
-5. A judge or a frozen path changed. Also an uncommitted file that `verify` could use, or a worktree
-   that is not on the work branch.
+5. A judge or a frozen path changed, or the session changed a guard hook. Also an uncommitted file
+   that `verify` could use, or a worktree that is not on the work branch.
 6. The board refused the text of the worker, or the run lost its lease and the board took no text.
    The row says which. The branch and the worktree hold what the worker wrote.
 

@@ -20,7 +20,7 @@ import board
 import guard
 import report
 import usage
-from common import Env, Refused, afk_home, say
+from common import Env, Refused, afk_home, child_env, say
 from lock import Lock
 from procs import git_has, names
 
@@ -75,6 +75,7 @@ def claude_version(claude: str) -> tuple[str, str | None]:
             text=True,
             timeout=30,
             stdin=subprocess.DEVNULL,
+            env=child_env({}),
         )
     except (OSError, subprocess.SubprocessError) as err:
         return "unknown", f"claude --version failed ({type(err).__name__})"
@@ -228,7 +229,9 @@ def print_plan(plan: Plan, env: Env) -> None:
                 "so no evidence is checked"
             )
     if not plan.work:
-        say("  none")
+        # `select` refuses nothing and returns nothing only for a bundle that is finished or empty
+        why = "" if plan.refused else ": every handoff that you named is done"
+        say(f"  none{why}")
     if plan.refused:
         say("Refused:")
         for id_, why in plan.refused:
