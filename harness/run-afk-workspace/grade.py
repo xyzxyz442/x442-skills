@@ -686,7 +686,9 @@ def _commands_check(world: World) -> dict:
     run_id = sorted((world.home / ".agents/afk/runs").iterdir())[-1].name
     # what each verb must do in the finished world, with no terminal and no run alive
     want = {
-        "plan": (0, "AFK plan for"),
+        # both handoffs were built and wait for review, so the plan refuses each of them and says why;
+        # `play` checks that the plan of the untouched board exits 0
+        "plan": (2, "waits for review"),
         "run": (2, "run-afk needs a person at a terminal"),
         "stop": (0, "nothing to stop"),
         "report": (0, "AFK run"),
