@@ -14,6 +14,14 @@
 # this path is only reached if the toolchain breaks after install.
 set -uo pipefail
 
+# A temp file or directory under $TMPDIR. On macOS, `mktemp` with no template ignores $TMPDIR and
+# writes to the per-user system temp folder, which a shell sandbox that allows only $TMPDIR refuses.
+# A template under $TMPDIR works on macOS and on Linux. Pass `-d` for a directory.
+mktemp_tmpdir() { # [-d] -> path of a new temp file, or directory with -d
+  local d="${TMPDIR:-/tmp}"
+  mktemp "$@" "${d%/}/handoff.XXXXXX"
+}
+
 # hooks.sh lives at <board>/scripts/hooks.sh, so the board root is its PARENT — everything below
 # (docs, .locks/, config) is resolved from there. The flat fallback covers a board installed before
 # the restructure whose settings.json still points at <board>/hooks.sh: there is no sibling
@@ -630,7 +638,7 @@ touch_my_leases() { # auto-touch: extend every lease held by THIS session so act
     [ -d "$d" ] || continue
     [ "$(sed -n 's/^session=//p' "$d/owner" 2> /dev/null)" = "$sess" ] || continue
     local t
-    t="$(mktemp)" || continue
+    t="$(mktemp_tmpdir)" || continue
     grep -v '^expires=' "$d/owner" > "$t"
     echo "expires=$(($(date +%s) + TTL_HOURS * 3600))" >> "$t"
     cat "$t" > "$d/owner"

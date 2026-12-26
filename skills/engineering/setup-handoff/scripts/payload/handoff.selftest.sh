@@ -4195,6 +4195,9 @@ chk_contains "a typo'd flag AFTER a valid one is refused too" \
 # Hand-edited `sensitivity` values, in their own file for the same reason.
 # shellcheck disable=SC1091
 . "$HERE/sensitivity.selftest.sh"
+# Temp files under $TMPDIR, in their own file for the same reason.
+# shellcheck disable=SC1091
+. "$HERE/tmpdir.selftest.sh"
 
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]
