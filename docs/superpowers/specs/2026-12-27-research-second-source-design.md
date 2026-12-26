@@ -104,17 +104,18 @@ On success, stdout holds one JSON object and the exit code is 0:
 }
 ```
 
-`dropped` counts the claims with no `http` or `https` URL. On a failure, the exit code is 1 and stdout
+`dropped` counts the claims that have no `http` or `https` URL, or a text of more than 1000 characters.
+It also counts the claims after the first 12. On a failure, the exit code is 1 and stdout
 holds `{"status": "failed", "reason": REASON, "detail": TEXT}`:
 
-| Reason       | Meaning                                                               |
-| ------------ | --------------------------------------------------------------------- |
-| `no-agy`     | The command `agy` is not installed                                    |
-| `timeout`    | The time limit was reached                                            |
-| `error`      | `agy` ended with an error, or with a status that is not `SUCCESS`     |
-| `no-search`  | `agy` answered without one finished `search_web` step                 |
-| `empty`      | `agy` reported success, but gave no text or no claim with a URL       |
-| `bad-output` | The output has no result event, or the result does not fit the schema |
+| Reason       | Meaning                                                                         |
+| ------------ | ------------------------------------------------------------------------------- |
+| `no-agy`     | The command `agy` is not installed                                              |
+| `timeout`    | The time limit was reached                                                      |
+| `error`      | `agy` did not start, ended with an error, or gave another status than `SUCCESS` |
+| `no-search`  | `agy` answered without one finished `search_web` step                           |
+| `empty`      | `agy` reported success, but gave no text or no claim with a URL                 |
+| `bad-output` | The output has no result event, or the result does not fit the schema           |
 
 A usage error, such as an empty question, exits with 2 and starts no call.
 

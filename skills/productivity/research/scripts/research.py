@@ -23,6 +23,8 @@ import time
 
 MAX_MINUTES = 15
 MAX_QUESTION = 2000
+MAX_CLAIMS = 12
+MAX_TEXT = 1000
 DENY = (
     "read_file(*)",
     "write_file(*)",
@@ -32,33 +34,22 @@ DENY = (
     "download_url(*)",
 )
 TEXT = {"type": "string"}
+KINDS = ["official", "repository", "paper", "blog", "forum", "other"]
+CLAIM = {
+    "type": "object",
+    "required": ["claim", "url", "source_date", "source_type"],
+    "properties": {
+        "claim": TEXT,
+        "url": TEXT,
+        "source_date": TEXT,
+        "source_type": {"type": "string", "enum": KINDS},
+    },
+}
 SCHEMA = {
     "type": "object",
     "required": ["claims", "gaps"],
     "properties": {
-        "claims": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["claim", "url", "source_date", "source_type"],
-                "properties": {
-                    "claim": TEXT,
-                    "url": TEXT,
-                    "source_date": TEXT,
-                    "source_type": {
-                        "type": "string",
-                        "enum": [
-                            "official",
-                            "repository",
-                            "paper",
-                            "blog",
-                            "forum",
-                            "other",
-                        ],
-                    },
-                },
-            },
-        },
+        "claims": {"type": "array", "items": CLAIM},
         "gaps": {"type": "array", "items": TEXT},
     },
 }
@@ -101,13 +92,25 @@ def _events(stdout: str) -> list[dict]:
     return out
 
 
-def _usable(claim: object) -> bool:
-    return (
-        isinstance(claim, dict)
-        and isinstance(claim.get("claim"), str)
-        and isinstance(claim.get("url"), str)
-        and claim["url"].startswith(("http://", "https://"))
-    )
+def _claims(items: list) -> list[dict]:
+    """The usable claims, with known keys only. A web page can steer the answer, so limit its size."""
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        claim = {key: item[key] for key in CLAIM["properties"] if key in item}
+        if not all(isinstance(v, str) and len(v) <= MAX_TEXT for v in claim.values()):
+            continue
+        if claim.get("claim") and claim.get("url", "").startswith(
+            ("http://", "https://")
+        ):
+            out.append(claim)
+    return out[:MAX_CLAIMS]
+
+
+def _gaps(value: object) -> list[str]:
+    items = value if isinstance(value, list) else []
+    return [s[:MAX_TEXT] for s in items if isinstance(s, str)][:MAX_CLAIMS]
 
 
 def parse(stdout: str, code: int, stderr: str) -> dict:
@@ -134,7 +137,7 @@ def parse(stdout: str, code: int, stderr: str) -> dict:
         raise Failed("empty", "agy reported success and gave no text")
     if not isinstance(found, dict) or not isinstance(found.get("claims"), list):
         raise Failed("bad-output", "the result does not fit the schema")
-    claims = [c for c in found["claims"] if _usable(c)]
+    claims = _claims(found["claims"])
     if not claims:
         raise Failed("empty", "agy gave no claim with a URL")
     return {
@@ -142,36 +145,43 @@ def parse(stdout: str, code: int, stderr: str) -> dict:
         "searches": searches,
         "claims": claims,
         "dropped": len(found["claims"]) - len(claims),
-        "gaps": found.get("gaps") or [],
+        "gaps": _gaps(found.get("gaps")),
     }
 
 
 def _run(command: list[str], folder: str, seconds: float) -> tuple[str, int, str]:
-    try:
-        proc = subprocess.Popen(
-            command,
-            cwd=folder,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            start_new_session=True,
-        )
-    except FileNotFoundError:
-        raise Failed("no-agy", "the command `agy` is not installed") from None
-    with proc:
+    # Files, not pipes: a process that `agy` leaves behind can hold a pipe open until our limit.
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
-            out, err = proc.communicate(timeout=seconds)
-        except subprocess.TimeoutExpired:
-            raise Failed("timeout", f"no answer after {seconds:g} seconds") from None
-        finally:
+            proc = subprocess.Popen(
+                command,
+                cwd=folder,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=err,
+                start_new_session=True,
+            )
+        except FileNotFoundError:
+            raise Failed("no-agy", "the command `agy` is not installed") from None
+        except OSError as error:
+            raise Failed("error", f"agy did not start: {error}") from None
+        with proc:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass  # nothing of the group is left
-    return out, proc.returncode, err
+                proc.wait(timeout=seconds)
+            except subprocess.TimeoutExpired:
+                raise Failed(
+                    "timeout", f"no answer after {seconds:g} seconds"
+                ) from None
+            finally:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass  # nothing of the group is left
+        texts = []
+        for file in (out, err):
+            file.seek(0)
+            texts.append(file.read().decode("utf-8", errors="replace"))
+    return texts[0], proc.returncode, texts[1]
 
 
 def call(question: str, seconds: float, model: str | None) -> dict:
@@ -202,8 +212,12 @@ def main(args: list[str]) -> int:
     question = sys.stdin.read().strip()
     if not 0 < len(question) <= MAX_QUESTION:
         ap.error(f"give a question of 1 to {MAX_QUESTION} characters on stdin")
-    # A tool that stops this script sends SIGTERM. Exit through `finally`, so `agy` stops too.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    if "\0" in question:
+        ap.error("the question holds a NUL character")
+    # A stopped tool sends SIGTERM, and a closed terminal sends SIGHUP. Exit through `finally`, so
+    # `agy` stops too.
+    for stop in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(stop, lambda number, _: sys.exit(128 + number))
     try:
         out = call(question, opts.minutes * 60, opts.model)
     except Failed as err:

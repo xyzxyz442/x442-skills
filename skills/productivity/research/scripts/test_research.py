@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,13 @@ sys.path.insert(0, str(HERE))
 import research  # noqa: E402
 
 CLI = HERE / "research.py"
+# The real `agy` spends quota and sends the question to Google. When the first `agy` in PATH cannot
+# start, the system tries the next one. So no folder with an `agy` stays in PATH.
+SAFE_PATH = [
+    d
+    for d in os.environ["PATH"].split(os.pathsep)
+    if d and not os.path.lexists(os.path.join(d, "agy"))
+]
 
 FAKE = r"""
 import json, os, subprocess, sys, time
@@ -82,6 +90,17 @@ elif mode == "text-only":
     result(response="Here is what I found.")
 elif mode == "odd-claims":
     result(structured_output={"claims": ["A", {"claim": "C"}, claim("A", "https://example.com/a")]})
+elif mode == "lingers":
+    result(structured_output=GOOD)
+    log["child"] = subprocess.Popen(["sleep", "60"]).pid
+    with open(os.environ["FAKE_LOG"], "w") as f:
+        json.dump(log, f)
+elif mode == "flood":
+    page = "https://example.com/a"
+    many = [claim("x" * 100000, page)] + [{**claim("A", page), "more": "x" * 100000}] * 50
+    result(structured_output={"claims": many, "gaps": ["g" * 100000] * 50})
+elif mode == "odd-gaps":
+    result(structured_output={**GOOD, "gaps": "none"})
 """
 
 
@@ -98,14 +117,18 @@ class Command(unittest.TestCase):
         self.fake.chmod(0o755)
         (self.tmp / "work").mkdir()
 
-    def run_cli(self, mode, *args, question="What is new?", path=None):
-        env = {
+    def env(self, mode, path=None):
+        path = path or os.pathsep.join([str(self.bin), *SAFE_PATH])
+        return {
             **os.environ,
-            "PATH": path or f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "PATH": path,
             "TMPDIR": str(self.tmp / "work"),
             "FAKE_MODE": mode,
             "FAKE_LOG": str(self.log_path),
         }
+
+    def run_cli(self, mode, *args, question="What is new?", path=None):
+        env = self.env(mode, path)
         return subprocess.run(
             [sys.executable, "-I", str(CLI), *args],
             input=question,
@@ -212,13 +235,13 @@ class Command(unittest.TestCase):
             self.wait_gone(self.log()["child"], seconds=5)
 
     def test_a_stopped_script_stops_agy_too(self):
-        env = {
-            **os.environ,
-            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-            "TMPDIR": str(self.tmp / "work"),
-            "FAKE_MODE": "hang",
-            "FAKE_LOG": str(self.log_path),
-        }
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig):
+                self.stop_with(sig)
+                self.log_path.write_text("")
+
+    def stop_with(self, sig):
+        env = self.env("hang")
         proc = subprocess.Popen(
             [sys.executable, "-I", str(CLI)],
             stdin=subprocess.PIPE,
@@ -233,10 +256,30 @@ class Command(unittest.TestCase):
             if self.log_path.exists() and self.log_path.stat().st_size:
                 break
             time.sleep(0.05)
-        proc.terminate()
+        proc.send_signal(sig)
         proc.wait(timeout=10)
         with self.assertRaises(ProcessLookupError):
             self.wait_gone(self.log()["child"], seconds=5)
+
+    def test_a_child_that_holds_the_output_open_does_not_cost_the_result(self):
+        r = self.run_cli("lingers", "--minutes", "0.05")
+        self.assertEqual((r.returncode, json.loads(r.stdout)["status"]), (0, "ok"))
+        with self.assertRaises(ProcessLookupError):
+            self.wait_gone(self.log()["child"], seconds=5)
+
+    def test_a_flood_is_cut(self):
+        r = self.run_cli("flood")
+        d = json.loads(r.stdout)
+        self.assertEqual((len(d["claims"]), d["dropped"]), (12, 39))
+        self.assertLess(len(r.stdout), 20000)
+
+    def test_gaps_are_always_a_list(self):
+        self.assertEqual(json.loads(self.run_cli("odd-gaps").stdout)["gaps"], [])
+
+    def test_agy_that_cannot_start_is_an_error(self):
+        self.fake.write_bytes(b"\x00\x01 not a program")
+        r = self.run_cli("good")
+        self.assertEqual((r.returncode, json.loads(r.stdout)["reason"]), (1, "error"))
 
     def test_agy_limit_is_later_than_ours_and_never_zero(self):
         a = research.argv("q", 0.5, None)
@@ -249,6 +292,7 @@ class Command(unittest.TestCase):
             (["--minutes", "nan"], "q"),
             ([], "  "),
             ([], "x" * 2001),
+            ([], "a\0b"),
         ):
             with self.subTest(args=args, size=len(question)):
                 r = self.run_cli("good", *args, question=question)

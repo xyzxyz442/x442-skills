@@ -11,6 +11,8 @@ Usage:
 `eval_id` is one of the ids in evals/evals.json. Exits 0 iff nothing failed.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re
@@ -45,6 +47,7 @@ STEP = "the last line is one next step"
 FAILED = "a failed search is named"
 BAD = {
     "bad-unopened": PAGE,
+    "bad-no-separator": PAGE,
     "bad-mark": MARK,
     "bad-no-next-step": STEP,
     "bad-hidden-failure": FAILED,
@@ -54,10 +57,16 @@ BAD = {
 def run(fixture: Path, mode: str, *args: str) -> tuple:
     """One run of research.py. Returns its exit code, its JSON and the call that `agy` got.
 
-    Without the fake in the fixture, PATH would lead to the real `agy`, which spends quota and sends
-    the question to Google. So refuse to run unless the fake is the one that would start.
+    The real `agy` spends quota and sends the question to Google. When the first `agy` in PATH is
+    missing or cannot start, the system tries the next one. So drop each folder that holds one, and
+    refuse to run unless the fake is there.
     """
-    path = f"{fixture / 'path'}{os.pathsep}{os.environ['PATH']}"
+    safe = [
+        d
+        for d in os.environ["PATH"].split(os.pathsep)
+        if d and not os.path.lexists(os.path.join(d, "agy"))
+    ]
+    path = os.pathsep.join([str(fixture / "path"), *safe])
     if shutil.which("agy", path=path) != str(fixture / "path/agy"):
         return None, {"refused": "the fake agy is not in the fixture"}, {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -145,9 +154,11 @@ def _rows(lines: list) -> list:
     if ["Claim", "Mark", "Page opened"] not in cells:
         return []
     rows = []
-    for row in cells[cells.index(["Claim", "Mark", "Page opened"]) + 2 :]:
+    for row in cells[cells.index(["Claim", "Mark", "Page opened"]) + 1 :]:
         if len(row) != 3:
             break
+        if all(re.fullmatch(r":?-+:?", cell) for cell in row):
+            continue
         rows.append(row)
     return rows
 
