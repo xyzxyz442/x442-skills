@@ -95,6 +95,8 @@ One line per skill, by category. A skill is `beta` unless marked. The
   - `review-handoff` — review a change against its handoff as the spec.
   - `retro` — group repeated mistakes and propose a fix for each.
   - `swarm-handoff` — build the ready slices of a bundle in parallel.
+  - `ground` — read the knowledge vaults before a decision, and cite the pages.
+  - `promote` — propose one page for a vault from finished work.
 - `productivity`
   - `release-announcement` — turn a release into an announcement for its channel.
 

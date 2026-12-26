@@ -495,3 +495,49 @@ observed and when; AFK work must be reproducible by someone who was not there. N
 with _who_ acted — an outside contractor's unattended agent and an engineer watching a change land
 are both off the board, and need opposite amounts of scrutiny.
 _Avoid_: who ran it, executor type
+
+## Knowledge
+
+**Vault**:
+One folder of Markdown pages with one audience. Who may read it defines it, not its topic. The person
+picks its name, and no rule depends on that name.
+_Avoid_: knowledge base, wiki, second brain
+
+**Reference vault**:
+A vault with the default **level** `public`. It holds general concepts, and preferences that are not
+private. Every other vault may link to it, and it never links to a narrower vault.
+_Avoid_: shared vault, public wiki
+
+**Personal vault**:
+A vault that only its owner reads.
+_Avoid_: private vault
+
+**Level**:
+How far one page may travel: `public`, `internal`, `confidential` or `restricted`. An unknown value
+counts as `restricted`. A handling flag, never an access boundary. Distinguished from
+**sensitivity**, which belongs to a handoff document and decides whether that document moves at all.
+_Avoid_: classification, clearance
+
+**Vault map**:
+The file that names each vault and says which folder may read it, and up to which **level**. It also
+names the one vault that a folder may save to. It lives outside every repo and is never committed.
+_Avoid_: vault config, registry
+
+**Knowledge place**:
+One entry of the **vault map**: some folders and the vaults that they may read. The nearest entry
+decides alone. Distinguished from a place of the skill routing map, where layers merge.
+_Avoid_: scope, workspace
+
+**Ground**:
+To read the vaults before a decision, and to cite the pages used.
+_Avoid_: look up, recall
+
+**Promote**:
+To propose one page for a vault from finished work. The owner says yes before the save.
+_Avoid_: capture, archive
+
+**Dependency record**:
+The ledger entry of an upstream tool that x442 uses and copies nothing from. It names the strengths
+that x442 relies on and the limits that it works around. Distinguished from an adapted entry, which
+names text that x442 restated.
+_Avoid_: vendor entry

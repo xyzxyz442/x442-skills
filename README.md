@@ -20,10 +20,12 @@ for sharing later.
 > [`register-cross-repo-handoff`](skills/engineering/register-cross-repo-handoff/SKILL.md)) — all
 > five _beta_. `skills/productivity/` holds
 > [`release-announcement`](skills/productivity/release-announcement/SKILL.md) _(beta)_,
-> `skills/sdlc/` holds four phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
+> `skills/sdlc/` holds six phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
 > [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_,
-> [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_ and
-> [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md) _(beta)_, and `skills/engineering/` also holds the **delegate suite**
+> [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_,
+> [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md) _(beta)_,
+> [`ground`](skills/sdlc/ground/SKILL.md) _(beta)_ and
+> [`promote`](skills/sdlc/promote/SKILL.md) _(beta)_, and `skills/engineering/` also holds the **delegate suite**
 > ([`register-delegate-agents`](skills/engineering/register-delegate-agents/SKILL.md),
 > [`setup-delegate-agent`](skills/engineering/setup-delegate-agent/SKILL.md),
 > [`run-delegate-agent`](skills/engineering/run-delegate-agent/SKILL.md)).
@@ -91,7 +93,9 @@ The design these skills share — and what they wire into the repos they touch:
     │   ├── debug/                  # SKILL.md + scripts/  (beta)
     │   ├── review-handoff/         # SKILL.md + references/  (beta)
     │   ├── retro/                  # SKILL.md + scripts/  (beta)
-    │   └── swarm-handoff/          # SKILL.md + references/  (beta)
+    │   ├── swarm-handoff/          # SKILL.md + references/  (beta)
+    │   ├── ground/                 # SKILL.md + scripts/  (beta)
+    │   └── promote/                # SKILL.md  (beta)
     ├── productivity/               # category README + skills
     │   └── release-announcement/   # SKILL.md only  (beta)
     └── personal/                   # category README  (not promoted — --personal)
@@ -227,6 +231,8 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 | [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) | `beta` | Reviews a change cold against its handoff as the spec: spec and standards kept apart, a defect reported only with the command that proves it, and the verdict written as a handoff release. |
 | [`retro`](skills/sdlc/retro/SKILL.md)                   | `beta` | Reads the handoff board and git history since the last retro, groups repeated mistakes into classes, and proposes the highest fix for each. The person picks.                               |
 | [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md)   | `beta` | Builds the ready slices of a bundle in parallel, one worker for each, after the person approves the call count. Every slice goes back for review.                                           |
+| [`ground`](skills/sdlc/ground/SKILL.md)                 | `beta` | Finds pages in the knowledge vaults that a folder may read, and cites each one before a decision. A map outside every repo holds the vault names and the policy.                            |
+| [`promote`](skills/sdlc/promote/SKILL.md)               | `beta` | Proposes at most one page for a vault from finished work, checks it for blocked terms and private links, and saves it after one yes.                                                        |
 
 ### Productivity
 
