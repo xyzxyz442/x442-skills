@@ -41,6 +41,7 @@ harness/
 ├── review-handoff-workspace/
 ├── retro-workspace/
 ├── swarm-handoff-workspace/
+├── run-afk-workspace/
 ├── ground-workspace/
 ├── promote-workspace/
 └── agents-md-blocks-workspace/     # cross-skill: the shared AGENTS.md managed-block invariant

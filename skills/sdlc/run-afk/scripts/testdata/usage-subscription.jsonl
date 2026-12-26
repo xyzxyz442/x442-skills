@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","apiKeySource":"none"}
+{"type":"assistant","usage_report":{"rate_limits":{"limits":[{"kind":"session","group":"session","percent":41,"resets_at":"2026-12-24T20:10:00+00:00","scope":null},{"kind":"weekly_all","group":"weekly","percent":14,"resets_at":"2026-12-29T20:00:00+00:00","scope":null},{"kind":"weekly_scoped","group":"weekly","percent":0,"resets_at":"2026-12-29T20:00:00+00:00","scope":{"model":{"display_name":"Fable"}}}]}}}

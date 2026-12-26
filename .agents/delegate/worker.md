@@ -48,3 +48,25 @@ absolute path. When it prints `WRONG REPO`, stop.
    Write the same value under "Status" in the Result block.
    There is no `needs_input` value in a swarm brief. If you cannot go on, write `blocked` and the
    reason. Never write `done` while a box is red.
+
+## The AFK contract
+
+This section applies only to a worker that `x442-run-afk` started. You recognise one when the
+prompt says `AFK run` and names a `.agents/afk/` path. Any other worker skips this section.
+
+**This section wins over the brief** and over the sections above. Nobody is at the keyboard, so
+nobody can answer a question. Where the brief or a skill says to ask, follow this section.
+
+1. Your worktree and your branch exist already. Do not create, switch or merge a branch. Do not push.
+2. Follow the skills that the prompt names. When the handoff reports a defect, `x442-debug` comes first.
+3. When the handoff has no `plan:`, write a short plan and commit it. Then build that plan.
+4. Do not run a skill that waits for a person. These are brainstorming, grilling, and the choice at the end of a branch.
+5. Write each decision that only the person can make as an open call, in this form: `- CALL — PICK — RISK`.
+   When you can undo the step, continue with your pick. When you have no open call, write no list line.
+6. Never edit a grader, an eval case or a `verify-*.sh` file to make a check pass. Report that check as an open call.
+7. Commit your work on the branch. Prove each verification box with a command.
+8. Under "Evidence" in the Result block, name each box, its command and what it showed.
+9. Write a filled copy of the brief to `.agents/afk/ID.brief.md` in your worktree. Do not commit it.
+10. Set `result_status` to `done`, `partial` or `blocked`, and fill `result_by` and `result_at`.
+    Write the same value under "Status" in the Result block. Never write `done` while a box is red.
+    There is no `needs_input` value. If you cannot go on, write `blocked` and the reason.

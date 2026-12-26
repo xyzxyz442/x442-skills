@@ -20,10 +20,11 @@ for sharing later.
 > [`register-cross-repo-handoff`](skills/engineering/register-cross-repo-handoff/SKILL.md)) — all
 > five _beta_. `skills/productivity/` holds
 > [`release-announcement`](skills/productivity/release-announcement/SKILL.md) _(beta)_,
-> `skills/sdlc/` holds six phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
+> `skills/sdlc/` holds seven phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
 > [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_,
 > [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_,
 > [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md) _(beta)_,
+> [`run-afk`](skills/sdlc/run-afk/SKILL.md) _(beta)_,
 > [`ground`](skills/sdlc/ground/SKILL.md) _(beta)_ and
 > [`promote`](skills/sdlc/promote/SKILL.md) _(beta)_, and `skills/engineering/` also holds the **delegate suite**
 > ([`register-delegate-agents`](skills/engineering/register-delegate-agents/SKILL.md),
@@ -48,7 +49,7 @@ The design these skills share — and what they wire into the repos they touch:
 
 - [x] **Iteration 0** — bootstrap: AI context files ([AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), [ANTIGRAVITY.md](ANTIGRAVITY.md), [GEMINI.md](GEMINI.md), [.github/copilot-instructions.md](.github/copilot-instructions.md)), license, editor config, dev-loop scripts under `scripts/`.
 - [x] **Iteration 1** — first skills land under `skills/engineering/`: [`initial-project`](skills/engineering/initial-project/SKILL.md), [`setup-project-tooling`](skills/engineering/setup-project-tooling/SKILL.md) _(experimental at the time; now beta)_, and [`setup-graph-hooks`](skills/engineering/setup-graph-hooks/SKILL.md) (both of which `initial-project` offers to run on completion).
-- [ ] **Iteration 2** — the eval harness — fixtures, graders, and A/B benchmarks that score what a skill actually produces — lands in [`harness/`](harness/README.md), specced by [docs/harness-structure.md](docs/harness-structure.md) and built on the per-skill read-only `verify-*.sh` checkers. Shipped so far: the shared graders (in `check-skill`) plus **twenty-one** workspaces — twenty grading the shipped skills (including a behavioral `setup-graph-hooks` fixture that proves the wired hooks actually steer a search), plus `agents-md-blocks-workspace` for the cross-skill `AGENTS.md` managed-block invariant no single-skill workspace can catch, and the first committed benchmark iterations — deterministic `+1.00` A/B runs for [`setup-graph-hooks`](harness/setup-graph-hooks-workspace/iterations/iteration-1) and [`setup-project-tooling`](harness/setup-project-tooling-workspace/iterations/iteration-1) that exercise the grade → aggregate → benchmark pipeline end-to-end. All three tiers of [`check-skill`](skills/engineering/check-skill/SKILL.md) have shipped, and the first **agent** A/B (LLM-driven, to measure whether a skill helps a model) is committed for [`review-handoff`](harness/review-handoff-workspace/iterations/iteration-1). Still open: an agent A/B for the other skills.
+- [ ] **Iteration 2** — the eval harness — fixtures, graders, and A/B benchmarks that score what a skill actually produces — lands in [`harness/`](harness/README.md), specced by [docs/harness-structure.md](docs/harness-structure.md) and built on the per-skill read-only `verify-*.sh` checkers. Shipped so far: the shared graders (in `check-skill`) plus **twenty-four** workspaces — twenty-three grading the shipped skills (including a behavioral `setup-graph-hooks` fixture that proves the wired hooks actually steer a search), plus `agents-md-blocks-workspace` for the cross-skill `AGENTS.md` managed-block invariant no single-skill workspace can catch, and the first committed benchmark iterations — deterministic `+1.00` A/B runs for [`setup-graph-hooks`](harness/setup-graph-hooks-workspace/iterations/iteration-1) and [`setup-project-tooling`](harness/setup-project-tooling-workspace/iterations/iteration-1) that exercise the grade → aggregate → benchmark pipeline end-to-end. All three tiers of [`check-skill`](skills/engineering/check-skill/SKILL.md) have shipped, and the first **agent** A/B (LLM-driven, to measure whether a skill helps a model) is committed for [`review-handoff`](harness/review-handoff-workspace/iterations/iteration-1). Still open: an agent A/B for the other skills.
 - [ ] **Iteration 3** — TBD. <!-- TODO -->
 
 ## Layout
@@ -94,6 +95,7 @@ The design these skills share — and what they wire into the repos they touch:
     │   ├── review-handoff/         # SKILL.md + references/  (beta)
     │   ├── retro/                  # SKILL.md + scripts/  (beta)
     │   ├── swarm-handoff/          # SKILL.md + references/  (beta)
+    │   ├── run-afk/                # SKILL.md + references/ + scripts/  (beta)
     │   ├── ground/                 # SKILL.md + scripts/  (beta)
     │   └── promote/                # SKILL.md  (beta)
     ├── productivity/               # category README + skills
@@ -180,7 +182,7 @@ scripts for Antigravity / Gemini / Copilot land in a later iteration.
 
 ## Skills overview
 
-Twenty-one skills: seventeen under [`engineering`](skills/engineering/), three under
+Twenty-five skills: seventeen under [`engineering`](skills/engineering/), seven under
 [`sdlc`](skills/sdlc/), and one under [`productivity`](skills/productivity/). The
 [`personal`](skills/personal/) category holds none now (not
 promoted — install with `--personal`). The [skills catalog](skills/README.md) has the full detail
@@ -231,6 +233,7 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 | [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) | `beta` | Reviews a change cold against its handoff as the spec: spec and standards kept apart, a defect reported only with the command that proves it, and the verdict written as a handoff release. |
 | [`retro`](skills/sdlc/retro/SKILL.md)                   | `beta` | Reads the handoff board and git history since the last retro, groups repeated mistakes into classes, and proposes the highest fix for each. The person picks.                               |
 | [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md)   | `beta` | Builds the ready slices of a bundle in parallel, one worker for each, after the person approves the call count. Every slice goes back for review.                                           |
+| [`run-afk`](skills/sdlc/run-afk/SKILL.md)               | `beta` | Builds approved handoffs while the owner is away, one fresh session for each handoff, and leaves a report on the board. The owner types one yes, and the run never merges or closes work.   |
 | [`ground`](skills/sdlc/ground/SKILL.md)                 | `beta` | Finds pages in the knowledge vaults that a folder may read, and cites each one before a decision. A map outside every repo holds the vault names and the policy.                            |
 | [`promote`](skills/sdlc/promote/SKILL.md)               | `beta` | Proposes at most one page for a vault from finished work, checks it for blocked terms and private links, and saves it after one yes.                                                        |
 

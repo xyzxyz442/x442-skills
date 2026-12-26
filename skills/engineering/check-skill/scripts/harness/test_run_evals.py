@@ -5,11 +5,13 @@ Run: python3 -I test_run_evals.py
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parent / "run-evals.py"
 
@@ -66,6 +68,18 @@ class RunEvals(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("TOTAL 1/1 assertions passed across 1 evals", r.stdout)
         self.assertIn("ABLE TO FAIL 1/1", r.stdout)
+
+    def test_a_grader_inherits_no_handoff_setting(self):
+        # with HANDOFF_BOARD_PATH set, a grader that drives the handoff CLI writes to a real board
+        self.repo({"wired": ("post-state", "done.txt")})
+        (self.ws / "grade.py").write_text(
+            "import os, sys\n"
+            "if any(k.startswith('HANDOFF_') for k in os.environ):\n"
+            "    sys.exit('a handoff setting leaked')\n" + GRADER
+        )
+        with mock.patch.dict(os.environ, HANDOFF_BOARD_PATH="/nowhere"):
+            r = self.run_evals("--root", str(self.root))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_pre_state_case_that_passes_untouched_is_a_problem(self):
         self.repo({"wrong": ("pre-state", "done.txt")})

@@ -25,6 +25,11 @@ chk() { # description expected actual
   fi
 }
 
+# A caller can put a git config in the environment (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n` and
+# `GIT_CONFIG_VALUE_n`), as `run-afk` does for `verify`. Such an entry would override the
+# core.hooksPath of the scratch repos, so clear them before any repo exists.
+for _v in $(compgen -v | grep -E '^GIT_CONFIG_(COUNT|KEY_|VALUE_)' || true); do unset "$_v"; done
+
 SCRATCH="$(mktemp -d)"
 # The verifier reads the user's own config for predecessor hooks; keep it off the real one.
 export GRAPH_HOOKS_USER_DIR="$SCRATCH/user"

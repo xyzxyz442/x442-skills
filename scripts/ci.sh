@@ -22,6 +22,10 @@ JOBS="standalone no-rm python-isolated check-skill fixtures installer cli harnes
 # could turn a push that must fail into a prompt that hangs.
 export GIT_TERMINAL_PROMPT=0
 
+# A shell that names a handoff board (HANDOFF_BOARD_PATH and its siblings) would send the test
+# documents of the suites and the graders to that board, and push them.
+for name in $(compgen -v HANDOFF_); do unset "$name"; done
+
 step() { # label dir command...
   local label="$1" dir="$2"
   shift 2
@@ -104,6 +108,13 @@ job_installer() {
   step "audit-skills test_gate.py" skills/engineering/audit-skills/scripts python3 -I test_gate.py || rc=1
   step "audit-skills test_dependencies.py" skills/engineering/audit-skills/scripts python3 -I test_dependencies.py || rc=1
   step "audit-skills test_cli.py" skills/engineering/audit-skills/scripts python3 -I test_cli.py || rc=1
+  step "run-afk test_afkconfig.py" skills/sdlc/run-afk/scripts python3 -I test_afkconfig.py || rc=1
+  step "run-afk test_usage.py" skills/sdlc/run-afk/scripts python3 -I test_usage.py || rc=1
+  step "run-afk test_guard.py" skills/sdlc/run-afk/scripts python3 -I test_guard.py || rc=1
+  step "run-afk test_session.py" skills/sdlc/run-afk/scripts python3 -I test_session.py || rc=1
+  step "run-afk test_board.py" skills/sdlc/run-afk/scripts python3 -I test_board.py || rc=1
+  step "run-afk test_report.py" skills/sdlc/run-afk/scripts python3 -I test_report.py || rc=1
+  step "run-afk test_run_afk.py" skills/sdlc/run-afk/scripts python3 -I test_run_afk.py || rc=1
   step "ground test_kmap.py" skills/sdlc/ground/scripts python3 -I test_kmap.py || rc=1
   step "ground test_pages.py" skills/sdlc/ground/scripts python3 -I test_pages.py || rc=1
   step "ground test_draft.py" skills/sdlc/ground/scripts python3 -I test_draft.py || rc=1
