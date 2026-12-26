@@ -155,9 +155,10 @@ new again. Nothing removes an accepted entry.
 
 ## Upstream watch (monthly)
 
-x442 takes skills from upstream in two ways. It adapts text into its own files, listed in the
-committed ledger `.agents/upstream.json`. It also installs skills with `pnpm dlx skills`, recorded
-in `~/.agents/.skill-lock.json`. The owner keeps a local clone of each upstream repo. The watch
+x442 uses an upstream in three ways. It adapts text into its own files, listed under `entries` in the
+committed ledger `.agents/upstream.json`. It depends on a tool and copies nothing from it, listed
+under `dependencies` in the same ledger. It also installs skills with `pnpm dlx skills`, recorded in
+`~/.agents/.skill-lock.json`. The owner keeps a local clone of each upstream repo. The watch
 pulls those clones and lists what is new or changed. It prints the command for each decision and
 never runs one. No LLM runs.
 
@@ -185,6 +186,24 @@ them, and never name a machine path in x442.
 
 The run writes `~/.agents/audit/upstream/YYYY-MM-DD.md` and `.json`. The source sections come
 before the ledger and lock sections.
+
+### Dependencies
+
+A dependency records why x442 uses a tool, and what x442 does about its limits. Each row names the
+upstream paths behind it:
+
+- `relies_on` holds a strength: `what` and `paths`.
+- `works_around` holds a limit: `limit`, `ours`, `drop_when` and `paths`.
+
+The run compares those paths at the recorded commit with the latest release of the local clone. A
+dependency with no clone in `sources.json` shows as `unreachable`. The report gives two lists:
+
+- **Check that this still holds** names each strength whose paths changed. Test it before you update.
+- **Maybe no longer needed** names each limit whose paths changed, with its `drop_when` text. Remove
+  the workaround only when that text is true.
+
+After the review, `upstream accept ID` moves the recorded release and commit. It never edits a row,
+and it never updates the tool.
 
 ### Pull and release
 

@@ -846,6 +846,54 @@ class UpstreamSources(unittest.TestCase):
         got = json.loads(ledger.read_text())["entries"][0]
         self.assertEqual(got["upstream"], "gone")
 
+    def depend(self, commit: str, release: str) -> Path:
+        ledger = self.tmp / "upstream.json"
+        dep = {
+            "id": "acme-tool",
+            "repo": "acme/skills",
+            "release": release,
+            "commit": commit,
+            "licence": "MIT",
+            "checked": "2026-12-03",
+            "relies_on": [{"what": "a safe save", "paths": ["save.md"]}],
+            "works_around": [],
+        }
+        ledger.write_text(
+            json.dumps({"schema": 1, "entries": [], "dependencies": [dep]})
+        )
+        return ledger
+
+    def test_a_changed_dependency_is_reported_and_accepted(self):
+        old = self.publish({"save.md": "1\n"}, "v1.0.0")
+        new = self.publish({"save.md": "2\n"}, "v2.0.0")
+        ledger = self.depend(old, "v1.0.0")
+        proc = self.cli("upstream", "check", "--ledger", str(ledger))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("acme-tool", proc.stdout)
+        self.assertEqual(self.report()["dependencies"][0]["state"], "changed")
+        md = self.md()
+        self.assertLess(md.index("## Dependencies"), md.index("## Adapted"))
+        self.assertIn("a safe save", md)
+        proc = self.cli("upstream", "accept", "acme-tool")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        got = json.loads(ledger.read_text())["dependencies"][0]
+        self.assertEqual((got["release"], got["commit"]), ("v2.0.0", new))
+
+    def test_an_unreachable_dependency_is_not_accepted(self):
+        self.publish({"save.md": "1\n"}, "v1.0.0")
+        ledger = self.depend("c" * 40, "v1.0.0")
+        self.cli("upstream", "check", "--ledger", str(ledger))
+        before = ledger.read_text()
+        proc = self.cli("upstream", "accept", "acme-tool")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("commit not in the clone", proc.stderr)
+        self.assertEqual(ledger.read_text(), before)
+
+    def test_a_report_without_dependencies_still_renders(self):
+        self.publish({"save.md": "1\n"}, "v1.0.0")
+        self.run_check()
+        self.assertNotIn("## Dependencies", self.md())
+
     def test_ahead_install_gets_no_downgrade_command(self):
         self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "foo")}, "v1.0.0")
         later = self.publish({"skills/foo/SKILL.md": SKILL % ("foo", "later")})

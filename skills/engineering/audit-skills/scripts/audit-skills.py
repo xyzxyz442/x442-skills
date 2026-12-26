@@ -38,6 +38,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import accepted  # noqa: E402
 import compare  # noqa: E402
+import dependencies  # noqa: E402
 import gate as gate_mod  # noqa: E402
 import inventory  # noqa: E402
 import quality  # noqa: E402
@@ -358,6 +359,7 @@ def cmd_upstream(a, root: Path) -> int:
         return _err("no ledger and no lock: pass --ledger FILE or --lock FILE")
     try:
         adapted = upstream.load_ledger(ledger) if ledger else []
+        deps = dependencies.load(ledger) if ledger else []
         skip = upstream.load_skip(root)
         locked = upstream.load_lock(lock) if lock else []
         kept = [e for e in locked if str(e["repo"]).split("/")[0].lower() not in skip]
@@ -419,6 +421,7 @@ def cmd_upstream(a, root: Path) -> int:
         "ledger": str(ledger) if ledger else None,
         "lock": str(lock) if lock else None,
         "entries": checked,
+        "dependencies": dependencies.check(deps, live),
         "skipped": len(locked) - len(kept),
         "sources": (upstream.source_lines(repo, adapted) if ledger and repo else None),
         "clones": clones,
@@ -610,6 +613,19 @@ def _utc_stamp(report: dict) -> str | None:
     return made.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _accept_dependency(report: dict, dep: dict) -> int:
+    if dep["state"] == "unreachable":
+        return _err("%s was not checked: %s" % (dep["id"], dep["reason"]))
+    ledger = Path(report["ledger"])
+    try:
+        dependencies.accept(ledger, dep["id"], dep["release"], date.today())
+    except (OSError, ValueError, KeyError) as e:
+        return _err(str(e))
+    name = dep["release"]["name"] or dep["release"]["sha"][:7]
+    print("accepted: %s at %s in %s" % (dep["id"], name, ledger))
+    return 0
+
+
 def _upstream_accept(a, root: Path) -> int:
     if not a.id:
         return _err("upstream accept needs an ID")
@@ -624,6 +640,9 @@ def _upstream_accept(a, root: Path) -> int:
         return _err("cannot read %s: %s" % (newest, e))
     hits = [e for e in report["entries"] if e["id"] == a.id]
     hits.sort(key=lambda e: e["kind"] != "adapted")
+    dep = next((d for d in report.get("dependencies", []) if d["id"] == a.id), None)
+    if dep and not hits:
+        return _accept_dependency(report, dep)
     if hits and hits[0]["state"] == "gone" and hits[0]["kind"] == "adapted":
         if not report.get("ledger"):
             return _err("the newest report names no ledger")
