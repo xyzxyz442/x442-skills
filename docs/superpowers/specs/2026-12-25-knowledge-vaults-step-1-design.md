@@ -171,14 +171,14 @@ git repository. The owner names the folders and the excluded paths before the fi
 Both go in `skills/sdlc/`. `ground` ships the script `knowledge.py`, with the Python standard library
 only. `promote` calls the same script, as `run-handoff` uses the CLI of `setup-handoff`.
 
-| Command            | Does                                                                          |
-| ------------------ | ----------------------------------------------------------------------------- |
-| `init`             | The owner runs it in a terminal. It asks for each setting and writes the map. |
-| `find TERMS`       | Lists matching pages from every vault that this folder may read.              |
-| `show VAULT#ID`    | Prints one page, or refuses and says why.                                     |
-| `new-id VAULT`     | Prints a free page ID.                                                        |
-| `check-draft FILE` | Checks a draft against the map before a save.                                 |
-| `verify`           | Checks the map and the pages of every mapped vault. Read-only.                |
+| Command            | Does                                                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `init`             | The owner runs it in a terminal. It asks for each setting and writes the map.            |
+| `find TERMS`       | Lists matching pages from every vault that this folder may read.                         |
+| `show VAULT#ID`    | Prints one page, or refuses and says why.                                                |
+| `new-id VAULT`     | Prints a free page ID.                                                                   |
+| `check-draft FILE` | Checks a draft against the map before a save.                                            |
+| `verify`           | Checks the map and the pages of every mapped vault. Read-only. `--all` is for the owner. |
 
 No command writes to a vault.
 

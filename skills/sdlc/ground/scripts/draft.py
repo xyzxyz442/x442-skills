@@ -92,14 +92,14 @@ def _fold_line(line: str) -> str:
 def _term(raw: str) -> re.Pattern[str]:
     """A blocked term. Spaces, line breaks, `-` and `_` between its words do not matter.
 
-    A term of up to three characters matches a whole word only. As a part of a word it would
-    refuse most drafts.
+    A Latin term of up to three characters matches a whole word only. As a part of a word it would
+    refuse most drafts. Other scripts can write no space between words, so they get no such rule.
     """
     term = _fold_line(raw).strip()
     words = [w for w in re.split(r"[\s_-]+", term) if w] or [term]
     text = r"[\s_-]*".join(map(re.escape, words))
-    if len(term) <= 3:
-        text = rf"(?<![^\W\d_]){text}(?![^\W\d_])"
+    if len(term) <= 3 and all(c <= "\u024f" for c in term):
+        text = rf"(?<![a-z\u00df-\u024f]){text}(?![a-z\u00df-\u024f])"
     return re.compile(text)
 
 

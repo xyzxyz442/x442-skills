@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 from pathlib import Path
 
 LEVELS = ("public", "internal", "confidential", "restricted")
@@ -162,25 +161,20 @@ def load(path: Path) -> dict:
 
 
 def _main_checkout(cwd: Path) -> Path:
-    """In a linked git worktree, the same folder in the main checkout. Otherwise `cwd`."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    cmd = ["git", "rev-parse", "--path-format=absolute"]
-    cmd += ["--git-dir", "--git-common-dir", "--show-toplevel"]
-    try:
-        r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
-    except OSError:
-        return cwd
-    lines = r.stdout.splitlines()
-    if r.returncode != 0 or len(lines) != 3:
-        return cwd
-    git_dir, common, top = (Path(x).resolve() for x in lines)
-    # A bare repo has no main checkout, so its worktree stands for itself.
-    if git_dir == common or common.name != ".git":
-        return cwd
-    try:
-        return common.parent / cwd.relative_to(top)
-    except ValueError:
-        return common.parent
+    """In a linked git worktree, the same folder in the main checkout. Otherwise `cwd`.
+
+    It reads the `.git` file of the worktree and does not run git. A git that is old or refuses the
+    folder would leave the worktree on a wider entry, which reads more.
+    """
+    for top in (cwd, *cwd.parents):
+        try:
+            git_dir = top / (top / ".git").read_text().partition("gitdir:")[2].strip()
+            common = (git_dir / (git_dir / "commondir").read_text().strip()).resolve()
+        except (OSError, ValueError):
+            continue  # no `.git` here, a normal checkout, or a submodule
+        # A bare repo has no main checkout, so its worktree stands for itself.
+        return common.parent / cwd.relative_to(top) if common.name == ".git" else cwd
+    return cwd
 
 
 def _same(a: Path, b: Path) -> bool:

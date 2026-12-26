@@ -6,7 +6,7 @@
     knowledge.py show VAULT#ID      one page, noted in the record of this session
     knowledge.py new-id VAULT       a free page ID for the vault this folder may write to
     knowledge.py check-draft FILE   every reason to refuse a draft
-    knowledge.py verify             the map and the pages of every mapped vault
+    knowledge.py verify [--all]     the map and the pages of every mapped vault
 
 No command writes to a vault. Exit codes: 0 done, 1 refused or a failed check, 2 usage or map
 error. `find` with no match exits 0.
@@ -37,7 +37,7 @@ LATER = {
 BLOCKED_HEAD = """\
 # One term on each line: a name that must never reach a public vault.
 # Letter case and the breaks between words do not matter. A term of up to 3 characters
-# matches a whole word only. A line that starts with # is a comment.
+# matches a whole word only in Latin script. A line that starts with # is a comment.
 """
 
 
@@ -119,14 +119,17 @@ def cmd_check_draft(file: str) -> int:
 
 
 def _page_problems(data: dict, page: pages.Page, ids: dict[str, set]) -> list[str]:
+    """The faults of one page. `ids` holds the page IDs of each vault that may be named."""
     out = []
     fields, _ = pages.parse(page.text)
     if fields.get("kb_id") and page.id is None:
         out.append("`kb_id` is not a valid ID")
     if any(x.casefold() not in kmap.LEVELS for x in fields.get("kb_level", [])):
         out.append("unknown level, so the page counts as restricted")
-    names = draft.links_out(data, page.vault, page.text)
-    out += [f"links to another vault: {n}" for n in names]
+    for name in draft.links_out(data, page.vault, page.text):
+        # A name out of reach stays out of the text, whether or not the map holds it.
+        known = kmap.resolve(data, name) in ids
+        out.append("links to another vault" + (f": {name}" if known else ""))
     for name, which in dict.fromkeys(draft.LINK.findall(page.text)):
         vault = kmap.resolve(data, name)
         if which and vault in ids and which not in ids[vault]:
@@ -134,43 +137,58 @@ def _page_problems(data: dict, page: pages.Page, ids: dict[str, set]) -> list[st
     return out
 
 
-def cmd_verify() -> int:
-    """Each problem of a vault that this folder may read, and a count for the other vaults."""
+def cmd_verify(everything: bool = False) -> int:
+    """Each problem that this folder may see, and a count of the rest.
+
+    A problem of a vault or a page out of reach is only counted, because its text would describe
+    what the folder may not read. With `everything` the owner sees all of them.
+    """
     data = kmap.load(kmap.map_path())
     entry = kmap.place(data, Path.cwd()) or {"read": {}, "write": None}
-    problems: list[tuple[str, str]] = []
+    seen: list[str] = []
+    hidden = 0
     scans: dict[str, list[pages.Page]] = {}
+
+    def problem(name: str, text: str, found: list[pages.Page]) -> None:
+        nonlocal hidden
+        reach = name in entry["read"] and all(pages.allowed(p, entry) for p in found)
+        if everything or reach:
+            seen.append(text)
+        else:
+            hidden += 1
+
     for name in data["vaults"]:
         try:
             scans[name] = pages.scan(name, data)
         except FileNotFoundError:
-            problems.append((name, f"the folder of the vault {name} is missing"))
-    ids = {name: {p.id for p in found if p.id} for name, found in scans.items()}
+            problem(name, f"the folder of the vault {name} is missing", [])
+    names = set(scans) if everything else set(scans) & set(entry["read"])
+    ids = {name: {p.id for p in scans[name] if p.id} for name in names}
     for name, found in scans.items():
         public = data["vaults"][name]["level"] == "public"
         no_terms = draft.blocked(data, True, "")[0] if public else []
-        problems += [(name, f"{name}: {x}") for x in no_terms]
+        for text in no_terms:
+            problem(name, f"{name}: {text}", [])
         for page_id, n in Counter(p.id for p in found if p.id).items():
             if n > 1:
-                problems.append((name, f"{name}#{page_id}: {n} pages have this ID"))
+                same = [p for p in found if p.id == page_id]
+                problem(name, f"{name}#{page_id}: {n} pages have this ID", same)
         for page in found:
-            label = page.ref
-            allowed = entry["read"].get(name)
-            if page.id is None and kmap.rank(page.level) > kmap.rank(allowed):
-                label = f"{name}: a page above the level of this folder"
-            found_here = _page_problems(data, page, ids)
+            texts = _page_problems(data, page, ids)
             if public and not no_terms:
-                found_here += draft.blocked(data, True, page.text)[0]
-            problems += [(name, f"{label}: {x}") for x in found_here]
-    for name, text in problems:
-        if name in entry["read"]:
-            print(text)
-    hidden = sum(name not in entry["read"] for name, _ in problems)
+                texts += draft.blocked(data, True, page.text)[0]
+            for text in texts:
+                problem(name, f"{page.ref}: {text}", [page])
+    for text in seen:
+        print(text)
     if hidden:
-        print(f"{count(hidden, 'problem')} in vaults that this folder may not read")
-    if not problems:
+        print(
+            f"{count(hidden, 'problem')} in vaults or pages that this folder may not read. "
+            "The owner sees them with `verify --all` in a terminal"
+        )
+    if not seen and not hidden:
         print(f"clean: {count(len(scans), 'vault')}")
-    return 1 if problems else 0
+    return 1 if seen or hidden else 0
 
 
 # --- init: the owner answers in a terminal ------------------------------------------------------
@@ -341,7 +359,7 @@ def main(argv: list[str]) -> int:
     sub.add_parser("show").add_argument("ref")
     sub.add_parser("new-id").add_argument("vault")
     sub.add_parser("check-draft").add_argument("file")
-    sub.add_parser("verify")
+    sub.add_parser("verify").add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
@@ -359,7 +377,10 @@ def main(argv: list[str]) -> int:
             return cmd_new_id(args.vault)
         if args.command == "check-draft":
             return cmd_check_draft(args.file)
-        return cmd_verify()
+        if args.all and not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print("verify --all: the owner runs this in a terminal", file=sys.stderr)
+            return 2
+        return cmd_verify(args.all)
     except pages.Refused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1

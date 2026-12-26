@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kmap  # noqa: E402
@@ -141,6 +142,13 @@ class Place(MapCase):
         got = kmap.place(self.wide(), self.tmp / "work/acme-app-fix")
         self.assertEqual(got["read"], {"reference": "public"})
 
+    def test_a_worktree_needs_no_git_command(self):
+        # An old git, or one that refuses the folder, must not leave it on the wider entry.
+        git(self.repo(), "worktree", "add", "-q", "../acme-app-fix")
+        with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "none")}):
+            got = kmap.place(self.wide(), self.tmp / "work/acme-app-fix")
+        self.assertEqual(got["read"], {"reference": "public"})
+
     def test_linked_worktree_keeps_the_subfolder(self):
         repo = self.repo()
         git(repo, "worktree", "add", "-q", "../acme-app-fix")
@@ -153,6 +161,13 @@ class Place(MapCase):
         )
         got = kmap.place(data, self.tmp / "work/acme-app-fix/src")
         self.assertEqual(got["read"], {"reference": "public"})
+
+    def test_submodule_in_a_linked_worktree_takes_the_main_checkout(self):
+        git(self.repo(), "worktree", "add", "-q", "../acme-app-fix")
+        sub = self.tmp / "work/acme-app-fix/lib"
+        sub.mkdir()
+        (sub / ".git").write_text("gitdir: ../../acme-app/.git/modules/lib\n")
+        self.assertEqual(kmap.place(self.wide(), sub)["read"], {"reference": "public"})
 
     def test_worktree_of_a_bare_repo_uses_its_own_folder(self):
         git(self.repo(), "clone", "-q", "--bare", ".", str(self.tmp / "work/bare.git"))

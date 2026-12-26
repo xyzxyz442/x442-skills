@@ -6,13 +6,16 @@ Two real vault folders. Run: python3 -I test_pages.py
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 import tempfile
 import unicodedata
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 import pages  # noqa: E402
 
 
@@ -132,6 +135,17 @@ class Find(VaultCase):
     def test_an_inbox_folder_lower_down_is_read(self):
         self.page("personal", "wiki/inbox/x.md", title="Event")
         self.assertEqual(self.titles("event"), ["Event"])
+
+    def test_a_named_pipe_does_not_hang(self):
+        os.mkfifo(self.tmp / "personal/pipe.md")
+        self.page("personal", "a.md", title="Event")
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import pages; "
+        code += (
+            "from pathlib import Path; print(len(pages._files(Path(sys.argv[2]), [])))"
+        )
+        args = [sys.executable, "-I", "-c", code, str(HERE), str(self.tmp / "personal")]
+        out = subprocess.run(args, capture_output=True, text=True, timeout=20)
+        self.assertEqual(out.stdout.strip(), "1", out.stderr)
 
     def test_symlink_out_of_the_vault_is_skipped(self):
         self.write("outside", "x.md", "event")

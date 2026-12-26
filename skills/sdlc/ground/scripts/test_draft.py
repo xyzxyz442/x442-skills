@@ -186,6 +186,15 @@ class Blocked(DraftCase):
             with self.subTest(body):
                 self.assertIn("blocked", self.one(self.good(body), blocked="ART\n"))
 
+    def test_a_short_term_in_a_script_without_spaces(self):
+        for term, body in (
+            ("星辰", "我们和星辰公司合作\n"),
+            ("ไทย", "ประเทศไทยแลนด์\n"),
+            ("ART", "บริษัทartไทย\n"),
+        ):
+            with self.subTest(term):
+                self.assertIn("blocked", self.one(self.good(body), blocked=term))
+
     def test_a_personal_page_is_checked_too(self):
         f = self.good("uses acme-broker\n")
         self.assertIn("blocked", self.one(f, self.to_private))

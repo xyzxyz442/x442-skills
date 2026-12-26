@@ -113,7 +113,10 @@ def _files(root: Path, patterns: list[str]) -> list[Path]:
             if name.startswith(".") or f.suffix.lower() != ".md":
                 continue
             # A symlink can point out of the vault, or at an excluded page inside it.
-            if f.is_symlink() or _excluded(f.relative_to(root).as_posix(), patterns):
+            # A named pipe would hang the read.
+            if f.is_symlink() or not f.is_file():
+                continue
+            if _excluded(f.relative_to(root).as_posix(), patterns):
                 continue
             out.append(f)
     return sorted(out)
@@ -158,7 +161,7 @@ def scan(name: str, data: dict) -> list[Page]:
     return out
 
 
-def _allowed(page: Page, entry: dict) -> bool:
+def allowed(page: Page, entry: dict) -> bool:
     if page.level == "restricted":
         return False
     return kmap.rank(page.level) <= kmap.rank(entry["read"][page.vault])
@@ -182,7 +185,7 @@ def find(
             text = "\n".join([title, *map(fold, page.tags), fold(page.body)])
             if not all(t in text for t in want):
                 continue
-            if _allowed(page, entry):
+            if allowed(page, entry):
                 hits.append((sum(t in title for t in want), page))
             else:
                 withheld += 1
@@ -209,7 +212,7 @@ def get(data: dict, entry: dict, ref: str) -> Page:
         raise Refused(f"no page {which} in the vault {name}")
     if any(p.level == "restricted" for p in same):
         raise Refused(f"{ref} is restricted: only the owner opens it, in Obsidian")
-    if not all(_allowed(p, entry) for p in same):
+    if not all(allowed(p, entry) for p in same):
         level = max((p.level for p in same), key=kmap.rank)
         raise Refused(f"{ref} is {level}, above what this folder may read")
     if len(same) > 1:

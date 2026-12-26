@@ -36,7 +36,8 @@ python3 -I SKILL_DIR/scripts/knowledge.py verify
   matter. Quote a phrase to keep its words together.
 - `show` prints one page, and notes the vault and the level in the record of this session. For a page
   with no ID, use the `VAULT#PATH` that `find` printed.
-- `verify` checks the map and the pages of every mapped vault.
+- `verify` checks the map and the pages of every mapped vault. It only counts a problem that this
+  folder may not see. The owner sees each one with `verify --all` in a terminal.
 
 Exit code 0 is done, 1 is a refusal, and 2 is a usage or map error. A `find` with no match exits 0.
 

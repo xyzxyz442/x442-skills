@@ -239,7 +239,6 @@ class Commands(Home):
         self.assertEqual(r.returncode, 1)
         for words in (
             "reference#KB-7f3k9q: 2 pages have this ID",
-            "unknown level",
             "reference#KB-oooooo: links to another vault: personal",
             "reference#KB-tttttt: line 4 names a blocked term",
             "reference#bad.md: `kb_id`",
@@ -247,13 +246,49 @@ class Commands(Home):
         ):
             self.assertIn(words, r.stdout)
         self.assertNotIn("lvl.md", r.stdout)  # it counts as restricted
+        self.assertIn("1 problem in vaults or pages that this folder may not", r.stdout)
 
     def test_verify_gives_only_a_count_for_a_vault_out_of_reach(self):
         self.page("personal/bad.md", kb_id="KB-1")
         r = self.cli("verify")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("1 problem in vaults that this folder may not read", r.stdout)
+        self.assertIn(
+            "1 problem in vaults or pages that this folder may not read", r.stdout
+        )
         self.assertNotIn("personal", r.stdout + r.stderr)
+
+    def test_verify_does_not_describe_what_the_folder_may_not_read(self):
+        self.page("personal/x.md", kb_id="KB-xxxxxx")
+        self.page(
+            "reference/secret.md",
+            "personal#KB-123456 and acme-broker\n",
+            kb_id="KB-pppppp",
+            kb_level="restricted",
+        )
+        self.page(
+            "reference/out.md",
+            "personal#KB-nnnnnn ghost#KB-gggggg\n",
+            kb_id="KB-qqqqqq",
+        )
+        r = self.cli("verify")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("reference#KB-qqqqqq: links to another vault", r.stdout)
+        for word in ("personal", "ghost", "KB-pppppp", "KB-nnnnnn", "missing page"):
+            self.assertNotIn(word, r.stdout + r.stderr)
+
+    def test_verify_all_needs_a_terminal(self):
+        r = self.cli("verify", "--all")
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("terminal", r.stderr)
+
+    def test_verify_all_shows_the_owner_each_problem(self):
+        self.page("personal/lvl.md", title="L", kb_level="secretish")
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            with contextlib.redirect_stdout(out):
+                code = knowledge.cmd_verify(everything=True)
+        self.assertEqual(code, 1)
+        self.assertIn("personal#lvl.md: unknown level", out.getvalue())
 
     def test_verify_names_a_missing_vault(self):
         (self.home / "vaults/reference").rename(self.home / "moved")
