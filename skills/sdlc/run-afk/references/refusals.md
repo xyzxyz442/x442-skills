@@ -59,7 +59,9 @@ A few causes end the command before the plan, with `run-afk:` and exit code 2:
 | `no such handoff`                     | the id is not on the board                               | correct the id                                                             |
 
 A refusal that the board gives for an id that it cannot read shows the end of the CLI message after
-the id.
+the id. When that message says `you have no HANDOFF_GROUP set`, the board has sections and the
+repository names none. Add `group` to `.agents/handoff.json`, or put `HANDOFF_GROUP=SECTION` before
+the `run-afk.py` command.
 
 **After a crashed run, `leased by` stays until the lease ends.** A crashed run hands nothing back, and
 only the session that holds a lease can release it. That session is gone. The lease ends after the TTL

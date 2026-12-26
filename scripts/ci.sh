@@ -22,6 +22,10 @@ JOBS="standalone no-rm python-isolated check-skill fixtures installer cli harnes
 # could turn a push that must fail into a prompt that hangs.
 export GIT_TERMINAL_PROMPT=0
 
+# A shell that names a handoff board (HANDOFF_BOARD_PATH and its siblings) would send the test
+# documents of the suites and the graders to that board, and push them.
+for name in $(compgen -v HANDOFF_); do unset "$name"; done
+
 step() { # label dir command...
   local label="$1" dir="$2"
   shift 2

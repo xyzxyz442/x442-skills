@@ -68,7 +68,7 @@ def prepare(args, env: Env) -> tuple[Plan, Lock]:
 def cmd_plan(args, env: Env) -> int:
     plan, _ = prepare(args, env)
     print_plan(plan, env)
-    return 2 if plan.problems else 0
+    return 2 if plan.problems or not plan.work else 0
 
 
 def new_run(env: Env) -> tuple[str, Path]:

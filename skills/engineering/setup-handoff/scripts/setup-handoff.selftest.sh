@@ -25,6 +25,10 @@ INSTALLER="$HERE/setup-handoff.sh"
 # prompt outright is cheap insurance against that, on a push that must never succeed anyway.
 export GIT_TERMINAL_PROMPT=0
 
+# No setting of the developer's shell may reach a fixture. With HANDOFF_BOARD_PATH inherited, the CLI
+# under test writes to that real board and pushes. It happened on 2026-12-26.
+for name in $(compgen -v HANDOFF_); do unset "$name"; done
+
 # ADR 0018: setup now asks the board's own remote for its visibility before installing (the same
 # tracker-github.sh adapter the mirror uses). Every board below carries a github.com remote, so
 # without a substitute adapter that check would shell out to the REAL `gh` — exactly the network

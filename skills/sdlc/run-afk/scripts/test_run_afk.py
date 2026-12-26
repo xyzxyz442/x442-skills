@@ -411,6 +411,14 @@ class Plans(Base):
             self.main_commit, self.git(self.repo, "rev-parse", "main").strip()
         )
 
+    def test_plan_exits_2_when_every_handoff_is_refused(self):
+        self.ready("job", plan=None)
+        self.script(usage_entry(), usage_entry())
+        r = self.go("plan", "nosuch")
+        self.assertIn("Refused:", r.out)
+        self.assertEqual(r.code, 2, r.out)
+        self.assertEqual(self.go("plan", "job", "nosuch").code, 0)
+
     def test_plan_prints_unknown_without_history(self):
         self.ready("job")
         self.script(usage_entry())
@@ -794,6 +802,26 @@ class Happy(Base):
             [e["kind"] for e in self.events()],
             ["start", "begin", "session", "outcome", "end", "report"],
         )
+
+    def test_no_board_setting_reaches_setup_the_session_or_verify(self):
+        # `verify` often runs the tests of a handoff CLI: with these set, they write to the real board
+        os.environ.update(
+            HANDOFF_BOARD_PATH=str(self.board_dir), HANDOFF_SESSION_ID="owner"
+        )
+        seen = {name: self.root / f"{name}.env" for name in ("setup", "verify")}
+        self.config(
+            **{k: f"env > {shlex.quote(str(path))}" for k, path in seen.items()}
+        )
+        self.ready("job", plan=None)
+        self.script(usage_entry(), *turns(self.work("job")))
+        r = self.go("run", "job")
+        self.assertEqual(self.outcomes()["job-handoff"]["word"], "PASS", r.err)
+        names = {k: path.read_text().splitlines() for k, path in seen.items()}
+        names["session"] = self.sessions_started()[0]["env_names"]
+        for step, lines in names.items():
+            with self.subTest(step):
+                self.assertTrue(any(n.startswith("GIT_CONFIG_COUNT") for n in lines))
+                self.assertEqual([n for n in lines if n.startswith("HANDOFF_")], [])
 
     def test_a_failed_setup_starts_no_session(self):
         self.config(verify="true", setup="exit 4")

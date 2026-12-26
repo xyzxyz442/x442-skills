@@ -98,6 +98,8 @@ def grade_case(
         ],
         capture_output=True,
         text=True,
+        # A grader that drives the handoff CLI must never follow HANDOFF_BOARD_PATH to a real board.
+        env={k: v for k, v in os.environ.items() if not k.startswith("HANDOFF_")},
     )
     try:
         result = json.loads(grading.read_text())

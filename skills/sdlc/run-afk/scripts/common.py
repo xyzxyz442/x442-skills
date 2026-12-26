@@ -8,6 +8,7 @@ This module imports no other module of run-afk.
 
 from __future__ import annotations
 
+import os
 import platform
 import time
 from dataclasses import dataclass
@@ -49,6 +50,16 @@ class Env:
 
 def afk_home() -> Path:
     return Path.home() / ".agents" / "afk"
+
+
+def child_env(added: dict[str, str]) -> dict[str, str]:
+    """The environment of a session, `setup` or `verify`: ours without HANDOFF_*, plus `added`.
+
+    Only the runner writes to the board. A `verify` that tests a handoff CLI would otherwise follow
+    HANDOFF_BOARD_PATH to the owner's real board, and write and push its test documents there.
+    """
+    kept = {k: v for k, v in os.environ.items() if not k.startswith("HANDOFF_")}
+    return {**kept, **added}
 
 
 def say(text: str) -> None:

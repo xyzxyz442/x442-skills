@@ -31,7 +31,8 @@ merges after the run.
 **The runner owns each board write.** A session gets a brief and returns a result file. The board
 pointer and the hooks of a repository can be git-ignored. A new worktree then has neither, and a
 session there cannot claim or release. The runner works from the main checkout with one session id
-and keeps the leases alive. It tries to hand every lease back on every path. The report names a lease
+and keeps the leases alive. It removes each `HANDOFF_*` variable from the environment of a session,
+of `setup` and of `verify`, so a test suite cannot reach the board. It tries to hand every lease back on every path. The report names a lease
 that it could not hand back.
 
 **The `verify` command decides.** The runner runs the `verify` of the repository in each worktree. Its

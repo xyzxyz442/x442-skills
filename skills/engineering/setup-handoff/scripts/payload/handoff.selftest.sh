@@ -31,6 +31,10 @@ chmod +x "$SRC/handoff"
 mkdir -p "$SRC/lint"
 cp "$HERE/../setup-handoff.sh" "$ASSETS/mirror-workflow.yml" "$SRC/lint/"
 
+# No setting of the developer's shell may reach a fixture. With HANDOFF_BOARD_PATH inherited, the CLI
+# under test writes to that real board and pushes. It happened on 2026-12-26.
+for name in $(compgen -v HANDOFF_); do unset "$name"; done
+
 # ONE session id per run, pinned here so the suite never inherits the developer's.
 #
 # Lease ownership is proven by `session_id()`, which falls back to the AMBIENT CLAUDE_SESSION_ID /

@@ -26,7 +26,7 @@ import report
 import session
 import sessionsettings
 import usage
-from common import Env, GitFailed, Moved, RunStop, say
+from common import Env, GitFailed, Moved, RunStop, child_env, say
 from lock import Lock
 from plan import CONTRACT, WORKER_RULES, Plan, dependency_block
 from procs import (
@@ -421,7 +421,7 @@ class Run:
         rec.exported = True
         git(self.repo, "worktree", "add", "-b", rec.branch, str(rec.worktree), rec.base)
         added = guard.install(rec.dir / "hooks", self.repo, rec.branch)
-        env = {**os.environ, **added}
+        env = child_env(added)
         self.guard_check()
 
         if cfg.setup:

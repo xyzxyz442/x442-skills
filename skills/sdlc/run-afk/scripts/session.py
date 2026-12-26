@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
+from common import child_env
+
 if TYPE_CHECKING:
     from afkconfig import Model
 
@@ -117,7 +119,7 @@ def run(
     """
     spec.log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(spec.log.parent, 0o700)
-    env = {**os.environ, **spec.env, CEILING: str(spec.minutes * 60 * 1000)}
+    env = child_env({**spec.env, CEILING: str(spec.minutes * 60 * 1000)})
     end = None
     with tempfile.TemporaryFile() as prompt, _private_file(spec.log) as out:
         with _private_file(err_path(spec.log)) as err:

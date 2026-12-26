@@ -44,6 +44,9 @@ never runs the `verify:` command of a handoff.
 and the entries after it. A test that makes git repositories must clear every `GIT_CONFIG_*` entry
 first. Otherwise the guard overrides the settings of its scratch repositories.
 
+No `HANDOFF_*` variable of the owner's shell reaches `setup`, the session or `verify`. Only the runner
+uses them, to find the board. A `verify` that tests a handoff CLI would otherwise write to that board.
+
 A file that `setup` leaves in the worktree, and that git does not ignore, makes each handoff ISSUES.
 `verify` could use such a file, so the runner counts it as unsaved. Add it to `.gitignore`.
 
