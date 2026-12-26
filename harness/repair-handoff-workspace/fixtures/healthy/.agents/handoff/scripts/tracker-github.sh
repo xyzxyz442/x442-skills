@@ -49,6 +49,14 @@
 #   https://docs.github.com/en/repositories/creating-and-managing-repositories/about-repositories#about-repository-visibility
 #     — internal repositories are visible only to members of the owning enterprise
 set -uo pipefail
+
+# A temp file or directory under $TMPDIR. On macOS, `mktemp` with no template ignores $TMPDIR and
+# writes to the per-user system temp folder, which a shell sandbox that allows only $TMPDIR refuses.
+# A template under $TMPDIR works on macOS and on Linux. Pass `-d` for a directory.
+mktemp_tmpdir() { # [-d] -> path of a new temp file, or directory with -d
+  local d="${TMPDIR:-/tmp}"
+  mktemp "$@" "${d%/}/handoff.XXXXXX"
+}
 op="${1:?usage: tracker-github.sh list|create|update|close|comments|visibility|whoami}"
 command -v gh > /dev/null 2>&1 || {
   echo "tracker-github: the gh CLI is not installed — https://cli.github.com, then gh auth login" >&2
@@ -87,7 +95,7 @@ fi
 
 body_file() { # -> path of a temp file holding the request body
   local f
-  f="$(mktemp)" || exit 1
+  f="$(mktemp_tmpdir)" || exit 1
   printf '%s' "$req" | python3 -I -c 'import json, sys; sys.stdout.write(json.load(sys.stdin).get("body", ""))' > "$f"
   printf '%s' "$f"
 }
@@ -96,7 +104,7 @@ body_file() { # -> path of a temp file holding the request body
 # Keep stderr only when the command fails, so real errors still reach the operator.
 quiet_gh() { # gh-args... -> gh's stdout; its stderr only on failure
   local err rc
-  err="$(mktemp)" || return 1
+  err="$(mktemp_tmpdir)" || return 1
   gh "$@" 2> "$err"
   rc=$?
   [ $rc -eq 0 ] || cat "$err" >&2
@@ -114,7 +122,7 @@ is_managed() { # label -> 0 when it carries a prefix the request names as manage
 
 ensure_labels() { # labels... -> creates any that do not exist yet (idempotent); 1 on a refusal
   local l err
-  err="$(mktemp)" || return 1
+  err="$(mktemp_tmpdir)" || return 1
   for l in "$@"; do
     gh label create "$l" --repo "$repo" --force > /dev/null 2> "$err" && continue
     # A label that is already there is what a rerun should find. Anything else -- a name too long, no
