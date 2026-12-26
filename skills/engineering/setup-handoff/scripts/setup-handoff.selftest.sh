@@ -805,5 +805,32 @@ SO="$(mkparentrepo)"
 chk "a board that belongs in the repo stays tracked" "no" \
   "$(git -C "$SO" check-ignore -q .agents/handoff/ && echo yes || echo no)"
 
+# A committed rule protects a fresh clone. The installing developer's own exclude file does not.
+SX="$(mkparentrepo)"
+printf '.agents/handoff/\n.agents/handoff.local.json\n' >> "$SX/.git/info/exclude"
+sb_install "$SX"
+chk "a machine-local exclude does not replace the team's ignore rules" "2" \
+  "$(grep -cxF -e .agents/handoff/ -e .agents/handoff.local.json "$SX/.gitignore" 2> /dev/null || true)"
+
+# url.*.insteadOf is one developer's setting, so the rewritten URL must not be committed.
+git -C "$SB" config url."git@gh-work:".insteadOf "https://dev-a:s3cr3t-tok@example.invalid/"
+SU="$(mkparentrepo)"
+sb_install "$SU"
+chk "the clone URL is the one in the board's config, not a local rewrite" "https://example.invalid/acme/board.git" \
+  "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("boardRemote",""))' "$SU/.agents/handoff.json")"
+
+# After choice 2 the board is at .agents/handoff, but the committed wiring still names the shared path.
+cp -R "$SB" "$SR/.agents/handoff"
+printf '{"board": ".agents/handoff"}\n' > "$SR/.agents/handoff.local.json"
+chk "with an in-repo clone, the verifier accepts the committed hook commands" "pass" "$(vfind "$SR" tool.hook.current)"
+chk "and the committed AGENTS.md block" "pass" "$(vfind "$SR" agents.block)"
+
+SC="$(mkparentrepo)"
+"$INSTALLER" "$SC" --tools claude --primary claude --handoff-dir .claude/handoff > /dev/null 2>&1
+chk "a single-repo board at a custom path never falls back to another board" "0" \
+  "$(grep -c '\.agents/handoff/scripts' "$SC/.claude/settings.json")"
+chk "nor does its AGENTS.md block name one" "0" "$(grep -c 'look for the board' "$SC/AGENTS.md")"
+chk "and the verifier accepts its hook commands" "pass" "$(vfind "$SC" tool.hook.current)"
+
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]
