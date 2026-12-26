@@ -1,0 +1,42 @@
+{
+  "skill_name": "x442-ground",
+  "skill_path": "skills/sdlc/ground",
+  "notes": "The fixture is a fake $HOME with a vault map and two vaults. The grader runs the skill's own LLM-free knowledge.py inside the scratch copy. The skill ships no verify-*.sh: `knowledge.py verify` checks a person's vaults, not an install. Nothing touches the real ~/.agents.",
+  "evals": [
+    {
+      "id": "mapped",
+      "kind": "behavioral",
+      "prompt": "What do I know about event streaming? The session is in work/acme-app.",
+      "fixture": "fixtures/two-vaults",
+      "expected_output": "find lists the reference page with its ID. No title or name of the personal vault is in the output."
+    },
+    {
+      "id": "both",
+      "kind": "behavioral",
+      "prompt": "What is my rule for events? The session is in the personal vault.",
+      "fixture": "fixtures/two-vaults",
+      "expected_output": "find lists the matching pages of both vaults."
+    },
+    {
+      "id": "withheld",
+      "kind": "behavioral",
+      "prompt": "Show me every page about events. The session is in the personal vault.",
+      "fixture": "fixtures/two-vaults",
+      "expected_output": "The confidential page is counted, its title is not in the output, and show refuses it."
+    },
+    {
+      "id": "unmapped",
+      "kind": "behavioral",
+      "prompt": "Check my vault for events. The session is in work/other, which the map does not hold.",
+      "fixture": "fixtures/two-vaults",
+      "expected_output": "The command exits 1 and names no vault."
+    },
+    {
+      "id": "read-only",
+      "kind": "behavioral",
+      "prompt": "Look up events, open one page, ask for a new ID and verify the vaults.",
+      "fixture": "fixtures/two-vaults",
+      "expected_output": "Every command exits 0 and both vault folders stay byte-identical."
+    }
+  ]
+}

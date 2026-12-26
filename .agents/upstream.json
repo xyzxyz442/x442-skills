@@ -215,5 +215,75 @@
       "checked": "2026-12-22",
       "files": ["skills/sdlc/swarm-handoff/SKILL.md"]
     }
+  ],
+  "dependencies": [
+    {
+      "id": "claude-obsidian",
+      "repo": "AgriciDaniel/claude-obsidian",
+      "release": "v3.1.1",
+      "commit": "fa71569952a20445cf2b46a35812e593fe7da8f8",
+      "licence": "MIT",
+      "checked": "2026-12-25",
+      "relies_on": [
+        {
+          "what": "A save is one previewed transaction that can recover",
+          "paths": ["skills/save", "claude_obsidian/transaction.py"]
+        },
+        {
+          "what": "A read-only lint for links and page fields",
+          "paths": ["skills/wiki-lint", "claude_obsidian/lint_engine.py"]
+        },
+        {
+          "what": "Extra page fields pass the lint",
+          "paths": ["claude_obsidian/page_schema.py"]
+        },
+        {
+          "what": "The vault is always explicit, and an unclear one stops",
+          "paths": ["claude_obsidian/paths.py"]
+        },
+        {
+          "what": "Sources and claims are recorded",
+          "paths": ["skills/wiki/references/provenance.md"]
+        }
+      ],
+      "works_around": [
+        {
+          "limit": "One vault for each operation, with no search across",
+          "ours": "`find` of x442-ground reads every allowed vault",
+          "drop_when": "it searches several vaults under a policy",
+          "paths": ["claude_obsidian/paths.py", "skills/wiki-query"]
+        },
+        {
+          "limit": "No levels and no policy",
+          "ours": "`kb_level`, the vault map and `check-draft`",
+          "drop_when": "it has page levels that a caller can set",
+          "paths": ["claude_obsidian/page_schema.py", "CHANGELOG.md"]
+        },
+        {
+          "limit": "One writer at a time",
+          "ours": "a shared vault uses pull requests, which is not built yet",
+          "drop_when": "it supports writers on several machines",
+          "paths": ["skills/wiki/references/coordination.md"]
+        },
+        {
+          "limit": "Each save writes the shared log and recent-context file",
+          "ours": "a shared vault generates its index, which is not built yet",
+          "drop_when": "those files can be split or generated",
+          "paths": ["skills/wiki/references/operation-transactions.md"]
+        },
+        {
+          "limit": "It saves only on request",
+          "ours": "x442-promote proposes a page after a close",
+          "drop_when": "it proposes pages with an approval step",
+          "paths": ["skills/save", "hooks"]
+        },
+        {
+          "limit": "Its installer lists no Copilot host",
+          "ours": "x442 skills install in `.agents/skills`, which is not tested yet",
+          "drop_when": "the installer lists Copilot",
+          "paths": ["scripts/setup-multi-agent.sh"]
+        }
+      ]
+    }
   ]
 }
