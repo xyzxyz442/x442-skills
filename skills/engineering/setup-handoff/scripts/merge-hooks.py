@@ -105,6 +105,11 @@ CLAUDE_ROOT = 'R="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/n
 IN_REPO_BOARD = ".agents/handoff"
 
 
+def is_shared(hdpath: str) -> bool:
+    """A single-repo board must sit inside its repo, so only a shared one is wired from outside."""
+    return hdpath.startswith(("../", "/"))
+
+
 def command(hdpath: str, tool: str, kind: str) -> str:
     # Identity is NOT baked in here any more. It used to ride as a HANDOFF_REPO=... prefix, which
     # made normal operating configuration invisible to anyone reading the board and stale the
@@ -129,7 +134,7 @@ def command(hdpath: str, tool: str, kind: str) -> str:
             # agy runs a hook with cwd <repo>/.agents (the folder holding hooks.json).
             root = "cd .. || exit 0; "
     missing = missing_board(hdpath, tool, kind)
-    if hdpath != IN_REPO_BOARD:
+    if is_shared(hdpath):
         missing = f"{{ [ -f {in_repo} ] && exec bash {in_repo} {tail}; {missing}; }}"
     return f"{root}[ -f {hooks} ] || {missing}; bash {hooks} {tail}"
 
@@ -150,7 +155,7 @@ def missing_board(hdpath: str, tool: str, kind: str) -> str:
         f"clone the team board repository into {hdpath}. Do not run setup-handoff and do not "
         "create the folder by hand: a new local board has no remote, so nobody else sees its leases."
     )
-    if hdpath != IN_REPO_BOARD:
+    if is_shared(hdpath):
         text = (
             f"Handoff board not found at {hdpath} or {IN_REPO_BOARD}. The handoff protocol in "
             "AGENTS.md (list, claim, release) does not work in this session, and edits are not "
@@ -744,10 +749,11 @@ def _selftest() -> int:
             "check-ignore",
         ):
             assert needle in text, f"banner lacks {needle}"
-        assert "ask the user" not in missing_board(
-            ".agents/handoff", "claude", "sessionstart"
-        ), "a board that belongs in the repo has one place only"
-        assert "&& exec" not in command(".agents/handoff", "claude", "stop")
+        for own in (".agents/handoff", ".claude/handoff"):
+            assert "ask the user" not in missing_board(
+                own, "claude", "sessionstart"
+            ), f"{own}: a board that belongs in the repo has one place only"
+            assert "&& exec" not in command(own, "claude", "stop"), own
         shared = repo.parent / ".agents/handoff/scripts/hooks.sh"
         for board, said in ((repo / IN_REPO_BOARD, "in-repo"), (None, "default")):
             hooks = board / "scripts/hooks.sh" if board else shared
