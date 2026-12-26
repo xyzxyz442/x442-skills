@@ -32,6 +32,7 @@ CLI = gc.repo_root(HERE) / "skills/productivity/research/scripts/research.py"
 DENY = [
     "read_file(*)",
     "write_file(*)",
+    "read_url(*)",
     "command(*)",
     "mcp(*)",
     "execute_url(*)",
@@ -133,7 +134,7 @@ def grade_privacy(fixture: Path) -> list:
             "agy starts in an empty folder", call.get("folder") == [], str(call)
         ),
         gc.expectation(
-            "the six deny rules are the only settings",
+            "the seven deny rules are the only settings",
             rules == {"permissions": {"deny": DENY}},
             str(rules),
         ),

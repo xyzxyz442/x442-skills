@@ -79,7 +79,7 @@ python3 -I SKILL_DIR/scripts/research.py [--minutes N] [--model NAME]
 - The question holds 1 to 2000 characters. The upper limit stops a paste of code (my call).
 
 It starts `agy` in a new empty folder, with these deny rules for that call only: `read_file(*)`,
-`write_file(*)`, `command(*)`, `mcp(*)`, `execute_url(*)` and `download_url(*)`. It never passes
+`write_file(*)`, `read_url(*)`, `command(*)`, `mcp(*)`, `execute_url(*)` and `download_url(*)`. It never passes
 `--dangerously-skip-permissions`. When the time is over, it stops `agy` and every process that `agy`
 started. It then removes the empty folder with `rmdir`. A folder that is not empty stays, and stderr
 names it.
@@ -139,7 +139,8 @@ When `agy` failed, the first line is `agy failed: REASON`, and the answer uses C
 In headless mode, `agy` lists `read_url_content` at startup, but the model never receives it. This is
 an open upstream bug, [antigravity-cli #1353](https://github.com/google-antigravity/antigravity-cli/issues/1353).
 Users report it from 1.4.8 to 1.6.2. The design does not wait for a fix. Claude opens the pages, which
-it must do for the check in any case.
+it must do for the check in any case. The rule `read_url(*)` keeps it so after a fix: a hostile page
+cannot make `agy` send data out in a URL.
 
 ## Sources
 

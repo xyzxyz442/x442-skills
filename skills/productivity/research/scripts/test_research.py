@@ -211,6 +211,7 @@ class Command(unittest.TestCase):
             (
                 "read_file(*)",
                 "write_file(*)",
+                "read_url(*)",
                 "command(*)",
                 "mcp(*)",
                 "execute_url(*)",

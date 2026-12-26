@@ -103,7 +103,8 @@ agy failed: timeout. I used my own search.
 - It never makes more than one extra call for one subject.
 - It never sends an employer name, private code or a credential.
 - It never marks a claim `confirmed` from the text of `agy` alone.
-- It never passes `--dangerously-skip-permissions`. The script denies files, commands and MCP.
+- It never passes `--dangerously-skip-permissions`. The script denies files, web pages, commands
+  and MCP.
 
 ## Sources
 
