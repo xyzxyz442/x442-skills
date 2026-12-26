@@ -56,10 +56,10 @@ holds the claims, their URLs, what `agy` could not find, and the number of dropp
 
 1. Pick the claims that the answer or the decision depends on.
 2. Open the URL of each one with your own tool. `agy` read search results only, not the pages.
-3. Give each claim one mark:
+3. Give each claim one mark. When one claim holds several facts, split it and mark each fact:
    - `confirmed` — the page that you opened states it.
-   - `wrong` — the page that you opened contradicts it, or does not hold it.
-   - `not verified` — you did not open the page, or it did not load.
+   - `wrong` — the page that you opened contradicts it.
+   - `not verified` — you did not open the page, it did not load, or it does not mention the claim.
 4. Compare the result with your own search. A claim that only one source has is not wrong for that
    reason.
 
