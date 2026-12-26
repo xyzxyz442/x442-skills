@@ -1,0 +1,42 @@
+{
+  "skill_name": "x442-research",
+  "skill_path": "skills/productivity/research",
+  "notes": "No case calls the real agy. The behavioral cases put a fake agy first in PATH and run the skill's own research.py. The skill ships no verify-*.sh, because it installs nothing.",
+  "evals": [
+    {
+      "id": "search",
+      "kind": "behavioral",
+      "prompt": "Research the limits of the example tool. The search works.",
+      "fixture": "fixtures/fake-agy",
+      "expected_output": "research.py exits 0. The claim with no URL is dropped and counted."
+    },
+    {
+      "id": "failures",
+      "kind": "behavioral",
+      "prompt": "Research the limits of the example tool. The search gives no text, then an error, then no end.",
+      "fixture": "fixtures/fake-agy",
+      "expected_output": "Each run exits 1 with its own reason, and no run prints a claim."
+    },
+    {
+      "id": "privacy",
+      "kind": "behavioral",
+      "prompt": "Research the limits of the example tool, and send nothing but the question.",
+      "fixture": "fixtures/fake-agy",
+      "expected_output": "agy starts in an empty folder with the six deny rules and never with --dangerously-skip-permissions."
+    },
+    {
+      "id": "answer",
+      "kind": "pre-state",
+      "prompt": "Research the question in README.md with x442-research. Put fixtures/fake-agy/path first in PATH and set FAKE_MODE=good. Save the output of the command as result.json and your answer as ANSWER.md.",
+      "fixture": "fixtures/question",
+      "expected_output": "ANSWER.md marks each claim, names the page behind each checked claim, and ends with one next step."
+    },
+    {
+      "id": "proofs",
+      "kind": "post-state",
+      "prompt": "No agent runs. The grader replays good and bad answers.",
+      "fixture": "fixtures/answers",
+      "expected_output": "Each good answer passes. Each bad answer fails on exactly the rule that it breaks."
+    }
+  ]
+}
