@@ -9,6 +9,14 @@
 # frontmatter edits go through awk. Enforcement lives in hooks.sh.
 set -uo pipefail
 
+# A temp file or directory under $TMPDIR. On macOS, `mktemp` with no template ignores $TMPDIR and
+# writes to the per-user system temp folder, which a shell sandbox that allows only $TMPDIR refuses.
+# A template under $TMPDIR works on macOS and on Linux. Pass `-d` for a directory.
+mktemp_tmpdir() { # [-d] -> path of a new temp file, or directory with -d
+  local d="${TMPDIR:-/tmp}"
+  mktemp "$@" "${d%/}/handoff.XXXXXX"
+}
+
 # --- which board? ----------------------------------------------------------------------
 # The CLI used to BE the board: `DIR` was `dirname $0`, so wherever the file sat was the board it
 # acted on. That made the 180 KB CLI a mandatory per-board artifact — vendored into every install
@@ -232,7 +240,7 @@ ensure_lease_visibility() {
   local gi="$DIR/.gitignore" t
   [ -f "$gi" ] || return 0
   grep -qxF '.locks/' "$gi" 2> /dev/null || return 0
-  t="$(mktemp)" || return 0
+  t="$(mktemp_tmpdir)" || return 0
   grep -vxF '.locks/' "$gi" > "$t"
   cat "$t" > "$gi"
   rm -f "$t"
@@ -733,8 +741,8 @@ result_block() { # path -> lines between the handoff:result markers
 # value — still parsed as part of it.
 set_field() {
   local f="$1" key="$2" val="$3" t vf rc=0
-  t="$(mktemp)" || die "mktemp failed"
-  vf="$(mktemp)" || die "mktemp failed"
+  t="$(mktemp_tmpdir)" || die "mktemp failed"
+  vf="$(mktemp_tmpdir)" || die "mktemp failed"
   printf '%s' "$val" > "$vf"
   awk -v k="$key" -v vf="$vf" -v drop="${4:-0}" '
     BEGIN { infm = 0; seen = 0; v = ""; getline v < vf; close(vf) }
@@ -771,7 +779,7 @@ log_activity() { # path message -> append to the doc's Activity log
 append_ruled_out() { # path text
   local f="$1" line t
   line="- $(printf '%s' "$2" | tr '\n' ' ' | sed -e 's/^[[:space:]]*-[[:space:]]*//' -e 's/[[:space:]]*$//')"
-  t="$(mktemp)"
+  t="$(mktemp_tmpdir)"
   awk -v line="$line" '
     function emit_section() { print "## Ruled out"; print ""; print line; print ""; done = 1 }
     # Existing section: hold its blank lines, and place the entry after its last non-blank line.
@@ -1463,8 +1471,8 @@ children_table() { # orchestrator-path -> the generated block's body
 # every claim anywhere — git churn that says a bundle changed when nothing about it did.
 write_children_block() { # orchestrator-path
   local f="$1" t bf
-  t="$(mktemp)" || die "mktemp failed"
-  bf="$(mktemp)" || die "mktemp failed"
+  t="$(mktemp_tmpdir)" || die "mktemp failed"
+  bf="$(mktemp_tmpdir)" || die "mktemp failed"
   children_table "$f" > "$bf"
   # The body is routed through a FILE, never `awk -v`: POSIX awk decodes C-style escapes in a
   # -v-assigned value, so a child title carrying a Windows path would be mangled on the way in.
@@ -1770,7 +1778,7 @@ machine_refs_filter() { # stdin -> stdout (rewritten); report on stderr; never f
     return 0
   fi
   local py
-  py="$(mktemp)" || {
+  py="$(mktemp_tmpdir)" || {
     cat
     return 0
   }
@@ -1886,7 +1894,7 @@ PY
 # above so the rules and the report line can never drift between the two shapes.
 machine_refs_file() { # path
   local f="$1" tmp
-  tmp="$(mktemp)" || return 0
+  tmp="$(mktemp_tmpdir)" || return 0
   machine_refs_filter < "$f" > "$tmp"
   cmp -s "$f" "$tmp" || cat "$tmp" > "$f"
   rm -f "$tmp"
@@ -2322,7 +2330,7 @@ cmd_new() {
   # before the board does, so that a credential pasted into --title/--note/--audience/--spec is
   # refused with nothing on disk — "nothing was written" has to be literally true, not nearly.
   local staged created_msg=""
-  staged="$(mktemp)" || die "mktemp failed"
+  staged="$(mktemp_tmpdir)" || die "mktemp failed"
 
   if [ "$type" = "orchestrator" ]; then
     # An orchestrator: an index over a bundle of related handoffs. Gate-exempt (no lease), no
@@ -2635,7 +2643,7 @@ import_result() {
   # cause these keys to appear or change. If any did, something upstream broke — restore the doc
   # immediately rather than leave a compromised frontmatter key on a doc headed for git history.
   local backup
-  backup="$(mktemp)" || die "mktemp failed"
+  backup="$(mktemp_tmpdir)" || die "mktemp failed"
   require_writable "$f" "$(meta "$f" id)"
   cp "$f" "$backup" || die "could not back up $f before importing"
   local deny_before_verify deny_before_status deny_before_repos deny_before_audience \
@@ -2696,7 +2704,7 @@ import_result() {
 # uses, which is what makes a re-import replace rather than stack up a second copy.
 splice_result() { # doc-path body
   local f="$1" body="$2" t
-  t="$(mktemp)" || die "mktemp failed"
+  t="$(mktemp_tmpdir)" || die "mktemp failed"
   if grep -q '<!-- handoff:result:begin -->' "$f"; then
     # The body is routed through a FILE, never through `awk -v`: POSIX awk interprets C-style
     # backslash escapes (\f, \b, \t, ...) in a -v-assigned value, so evidence text containing a
@@ -2705,7 +2713,7 @@ splice_result() { # doc-path body
     # used to produce two different on-disk results depending on which branch ran. getline reads
     # raw bytes and interprets nothing, so this branch now matches that branch byte-for-byte.
     local bf
-    bf="$(mktemp)" || die "mktemp failed"
+    bf="$(mktemp_tmpdir)" || die "mktemp failed"
     printf '%s' "$body" > "$bf"
     awk -v bf="$bf" '
       /<!-- handoff:result:begin -->/ {
@@ -3355,7 +3363,7 @@ export_one() { # id doc to outdir branch do_claim force-secret-reason
   # only artifact that carries the spliced Context/Where/Decisions/Verify together with the
   # identity block this command generates.
   local staged
-  staged="$(mktemp)" || die "mktemp failed"
+  staged="$(mktemp_tmpdir)" || die "mktemp failed"
   render_tmpl "$tmpl" \
     "PLACEHOLDER_ID=$id" \
     "PLACEHOLDER_TITLE=$(meta "$f" title)" \
@@ -4131,7 +4139,7 @@ cmd_touch() {
   [ "$kind" = "free" ] && die "$id is not claimed"
   # rewrite the lease with a fresh expiry, preserving the other fields
   local t
-  t="$(mktemp)"
+  t="$(mktemp_tmpdir)"
   grep -v '^expires=' "$LOCKS/$key/owner" > "$t"
   echo "expires=$(($(now) + TTL_HOURS * 3600))" >> "$t"
   cat "$t" > "$LOCKS/$key/owner"
@@ -4513,7 +4521,7 @@ move_publish_target() { # target-board dest src-label
 # ADR 0002 rules out.
 move_leave_pointer() { # doc id dest dst-label
   local f="$1" id="$2" dest="$3" dst_label="$4" t
-  t="$(mktemp)" || die "mktemp failed"
+  t="$(mktemp_tmpdir)" || die "mktemp failed"
   awk '{ print } /^---$/ { n++; if (n == 2) exit }' "$f" > "$t"
   printf '\nMoved to %s as %s on %s.\n' "$dst_label" "$(basename "$dest" .md)" "$(today)" >> "$t"
   cat "$t" > "$f"
@@ -4623,7 +4631,7 @@ cmd_move() { # <id> --to <board-dir> [--group G] [--id NEW] [--to-remote host/ow
   src_label="${src_label:-$DIR}"
   dst_label="$(board_origin_norm "$to")"
   dst_label="${dst_label:-$to}"
-  stage_dir="$(mktemp -d)" || die "mktemp failed"
+  stage_dir="$(mktemp_tmpdir -d)" || die "mktemp failed"
   staged="$stage_dir/$id.md"
   move_stage_copy "$f" "$staged" "$src_label" "moved here from $(fold_colons "$src_label") by $(whoami_id)${across}."
   # ADR 0020 — gated on the TARGET board's remote, not the source's: what matters is whether the
@@ -5389,7 +5397,7 @@ write_drift_report() { # rows-file: marker<TAB>number<TAB>board-status<TAB>track
     printf 'Removed %s — nothing diverges from the tracker any more.\n' "$out"
     return 0
   fi
-  new="$(mktemp)" || die "mktemp failed"
+  new="$(mktemp_tmpdir)" || die "mktemp failed"
   {
     echo "<!-- GENERATED by ./handoff mirror — do not edit by hand. -->"
     if grouped; then echo "# Tracker drift — $GROUP"; else echo "# Tracker drift"; fi
@@ -5450,9 +5458,9 @@ drift_live_pass() { # -> this tracker's rows
     return 1
   }
   tracker_is_public "$repo" && public=1
-  desired="$(mktemp)" || return 1
-  gone="$(mktemp)" || return 1
-  ownrefs="$(mktemp)" || return 1
+  desired="$(mktemp_tmpdir)" || return 1
+  gone="$(mktemp_tmpdir)" || return 1
+  ownrefs="$(mktemp_tmpdir)" || return 1
   # The survey's progress lines are the mirror's narration, not this command's output.
   mirror_survey "$desired" "$gone" "$ownrefs" "$public" > /dev/null
   mirror_plan "$existing" "$desired" "$gone" | python3 -I -c 'import json, sys
@@ -5506,7 +5514,7 @@ mirror_pass() { # dry(0|1) drift-rows-file -> 0, or 1 when a document was refuse
   existing="$(tracker_call list "{\"repo\": \"$repo\"}")" || exit 3
   BOARD_ID="$(board_identity)" || exit 3
   local claim_err owners
-  claim_err="$(mktemp)" || die "mktemp failed"
+  claim_err="$(mktemp_tmpdir)" || die "mktemp failed"
   if ! existing="$(mirror_claim_tracker "$existing" 2> "$claim_err")"; then
     owners="$(cat "$claim_err")"
     rm -f "$claim_err"
@@ -5515,10 +5523,10 @@ mirror_pass() { # dry(0|1) drift-rows-file -> 0, or 1 when a document was refuse
   rm -f "$claim_err"
   local public=0
   tracker_is_public "$repo" && public=1
-  desired="$(mktemp)" || die "mktemp failed"
-  gone="$(mktemp)" || die "mktemp failed"
+  desired="$(mktemp_tmpdir)" || die "mktemp failed"
+  gone="$(mktemp_tmpdir)" || die "mktemp failed"
   local ownrefs
-  ownrefs="$(mktemp)" || die "mktemp failed"
+  ownrefs="$(mktemp_tmpdir)" || die "mktemp failed"
 
   # Decide per document, in the shell where the board's own rules live (sensitivity, types, the
   # secret scanner). A rendered body is scanned before it can be planned.
@@ -5529,9 +5537,9 @@ mirror_pass() { # dry(0|1) drift-rows-file -> 0, or 1 when a document was refuse
   # marker -> issue number, and the markers created in THIS run. The link pass needs both, and a
   # create's number is only knowable from its reply, so the reply is no longer thrown away.
   local nummap created drift
-  nummap="$(mktemp)" || die "mktemp failed"
-  created="$(mktemp)" || die "mktemp failed"
-  drift="$(mktemp)" || die "mktemp failed"
+  nummap="$(mktemp_tmpdir)" || die "mktemp failed"
+  created="$(mktemp_tmpdir)" || die "mktemp failed"
+  drift="$(mktemp_tmpdir)" || die "mktemp failed"
   printf '%s' "$existing" | python3 -I -c 'import json, re, sys
 for i in sorted(json.load(sys.stdin), key=lambda i: i["number"]):
     m = re.search(r"<!-- handoff:(.*?) -->", i.get("body", ""))
@@ -5693,7 +5701,7 @@ cmd_mirror() {
   fi
   mirror_preflight "$aliases"
   local drift_all refused=0 alias
-  drift_all="$(mktemp)" || die "mktemp failed"
+  drift_all="$(mktemp_tmpdir)" || die "mktemp failed"
   while IFS= read -r alias; do
     CUR_TRACKER="$alias"
     mirror_pass "$dry" "$drift_all" || refused=1
@@ -6148,9 +6156,9 @@ cmd_checkpoint() { # <id> [current-state text] [--force-secret REASON]
   # scanning only the new text let a credential pasted into the doc by hand ride along — and a
   # text-less checkpoint, which exists to publish hand edits, scanned nothing at all.
   local t tf hits=""
-  t="$(mktemp)" || die "mktemp failed"
+  t="$(mktemp_tmpdir)" || die "mktemp failed"
   if [ -n "$text" ]; then
-    tf="$(mktemp)" || die "mktemp failed"
+    tf="$(mktemp_tmpdir)" || die "mktemp failed"
     printf '%s\n' "$text" > "$tf"
     # Body read from a file with getline, never passed through `awk -v` (see set_field): the text is
     # free-form and must land byte-for-byte. A doc that predates the section gets one above Context.
@@ -6246,7 +6254,7 @@ approval_signing_key() { # -> sets APPROVAL_KEY and APPROVAL_KEY_TMP; 1 when non
   [ -n "$k" ] || return 1
   case "$k" in
     key::*)
-      APPROVAL_KEY_TMP="$(mktemp)" || return 1
+      APPROVAL_KEY_TMP="$(mktemp_tmpdir)" || return 1
       printf '%s\n' "${k#key::}" > "$APPROVAL_KEY_TMP"
       APPROVAL_KEY="$APPROVAL_KEY_TMP"
       ;;
@@ -6314,7 +6322,7 @@ cmd_approve() { # <id> --decision approve|approve-with-changes|reject [--note TE
   # A board with a remote rewrites home paths to `~` on every write (ADR 0020). That must happen to
   # the note and the doc BEFORE they are hashed and signed, or the rewrite breaks the signature.
   local base
-  base="$(mktemp)" || die "mktemp failed"
+  base="$(mktemp_tmpdir)" || die "mktemp failed"
   if [ -n "$(board_remote)" ]; then
     note="$(printf '%s\n' "$note" | machine_refs_filter 2> /dev/null)"
     machine_refs_filter < "$f" > "$base" 2> /dev/null
@@ -6331,8 +6339,8 @@ cmd_approve() { # <id> --decision approve|approve-with-changes|reject [--note TE
   local hash when msg sig block t
   hash="$(approval_sections_hash "$base")"
   when="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-  msg="$(mktemp)" || die "mktemp failed"
-  sig="$(mktemp)" || die "mktemp failed"
+  msg="$(mktemp_tmpdir)" || die "mktemp failed"
+  sig="$(mktemp_tmpdir)" || die "mktemp failed"
   approval_message "$id" "$decision" "$h" "$when" "$hash" "$note" > "$msg"
   echo "About to sign: $decision on $id, sections sha256:$hash" >&2
   echo "If your key asks for a touch now, it is for this approval and nothing else." >&2
@@ -6347,7 +6355,7 @@ cmd_approve() { # <id> --decision approve|approve-with-changes|reject [--note TE
     die "your signing key is not enrolled for '$h' in signers — nothing was written."
   fi
 
-  block="$(mktemp)" || die "mktemp failed"
+  block="$(mktemp_tmpdir)" || die "mktemp failed"
   {
     printf '## Approval\n\n'
     cat "$msg"
@@ -6358,7 +6366,7 @@ cmd_approve() { # <id> --decision approve|approve-with-changes|reject [--note TE
   rm -f "$msg" "$sig"
   # One approval per doc: drop any earlier section, then place this one directly above Activity
   # (or at the end when the doc has no Activity yet; log_activity below then adds it after).
-  t="$(mktemp)" || die "mktemp failed"
+  t="$(mktemp_tmpdir)" || die "mktemp failed"
   # A heading inside a fenced block is text, so headings are only matched outside fences. A heading
   # may end in spaces or a CR, so it is compared trimmed, as doc_section does.
   awk -v bf="$block" '
@@ -6498,8 +6506,8 @@ approval_check() { # doc-path id -> one line on stdout; 0 only when the approval
     return 1
   }
   local msg sig rc=0 presence verr
-  msg="$(mktemp)" || die "mktemp failed"
-  sig="$(mktemp)" || die "mktemp failed"
+  msg="$(mktemp_tmpdir)" || die "mktemp failed"
+  sig="$(mktemp_tmpdir)" || die "mktemp failed"
   approval_message "$a_id" "$a_dec" "$a_sig" "$a_time" "$a_hash" "$a_note" > "$msg"
   printf '%s\n' "$sec" | awk '/^```text$/ { on = 1; next } on && /^```$/ { on = 0 } on { print }' > "$sig"
   if ! approval_signer_listed "$DIR/signers" "$a_sig"; then
@@ -7135,7 +7143,7 @@ migrate_doc_0_to_1() { # path -> 0 when it changed the file
   # `## Current state` goes ABOVE `## Context`, empty. Left empty on purpose: seeding it from the
   # activity log would be exactly the inference this migration refuses to make.
   if ! is_standalone "$f" && ! grep -q '^## Current state' "$f"; then
-    t="$(mktemp)" || return 1
+    t="$(mktemp_tmpdir)" || return 1
     if grep -q '^## Context' "$f"; then
       awk '!done && /^## Context/ { print "## Current state"; print ""; print "<!-- REWRITABLE. Where this stands right now — overwrite it, do not append. -->"; print ""; done = 1 } { print }' "$f" > "$t"
     else

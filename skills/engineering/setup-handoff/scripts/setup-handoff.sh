@@ -135,6 +135,13 @@ setup_own_remote() { # board-dir -> its own origin url, or nothing
   git -C "$d" remote get-url origin 2> /dev/null || true
 }
 
+# The same remote as it is written in the board's config. `remote get-url` applies this developer's
+# url.*.insteadOf rules, and a teammate cannot clone from a private SSH alias.
+setup_written_remote() { # board-dir -> its own origin url, not rewritten, or nothing
+  [ -n "$(setup_own_remote "$1")" ] || return 0
+  git -C "$1" config --get remote.origin.url 2> /dev/null || true
+}
+
 # Mirrors repo_origin_norm in payload/handoff (bare host/owner/repo, userinfo never survives).
 setup_origin_norm() { # url -> host/owner/repo
   printf '%s' "$1" | sed \
@@ -1119,12 +1126,13 @@ if [ "$TOPOLOGY" != "cross-repo" ]; then
   if ! grep -qxF "$LOCK_IGNORE" "$GI" 2> /dev/null; then
     append_line "$GI" "$LOCK_IGNORE"
   fi
-elif [ "$LOCAL_WIRING" != 1 ] && [ "$HDPATH" != .agents/handoff ] \
+elif [ "$LOCAL_WIRING" != 1 ] && [[ "$HDPATH" == ../* || "$HDPATH" == /* ]] \
   && [ -z "$(git -C "$REPO" ls-files -- .agents/handoff 2> /dev/null | head -1)" ]; then
   # ADR 0044: a teammate may clone the shared board inside this repo. The rule is the team's, not one
   # person's preference: the board is its own repository, so no member repo may ever commit it.
+  # Read .gitignore itself: `git check-ignore` also accepts a rule that only this machine has.
   for _rule in .agents/handoff/ .agents/handoff.local.json; do
-    git -C "$REPO" check-ignore -q -- "$_rule" 2> /dev/null || append_line "$REPO/.gitignore" "$_rule"
+    grep -qxF "$_rule" "$REPO/.gitignore" 2> /dev/null || append_line "$REPO/.gitignore" "$_rule"
   done
 fi
 
@@ -1202,7 +1210,7 @@ for p in sys.argv[1:]:
     [ -n "$repo_id" ] || repo_id="$(basename "$REPO")"
   fi
   HANDOFF_TOOL="$tool" HANDOFF_PRIMARY="$primary" HANDOFF_REPO="$repo_id" HANDOFF_GROUP="$GROUP" \
-    _HANDOFF_BOARD_REMOTE="$(setup_clone_url "${BOARD_REMOTE:-$(setup_own_remote "$HDEST")}")" \
+    _HANDOFF_BOARD_REMOTE="$(setup_clone_url "${BOARD_REMOTE:-$(setup_written_remote "$HDEST")}")" \
     python3 "$SKILL_DIR/scripts/merge-hooks.py" "$cfg" --board "$HDPATH" --repo-root "$REPO" \
     && echo "  wired $tool ($([ "$primary" = 1 ] && echo 'hard enforcement' || echo advisory)): $cfg" \
     || echo "  WARN: could not wire $tool config: $cfg" >&2

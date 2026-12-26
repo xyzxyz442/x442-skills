@@ -23,7 +23,8 @@ the wired path, `.agents/handoff/` inside the repo, or not now. This extends ADR
 - **The banner asks, the agent clones.** It lists three choices, and forbids a clone before an answer.
   When nobody can answer, the session continues without the board.
 - **Hooks try two fixed paths:** the wired path, then `.agents/handoff/`. This is not the runtime
-  search that ADR 0010 rejected. There is no walk, and the wired path wins when both exist.
+  search that ADR 0010 rejected. There is no walk, and the wired path wins when both exist. A board
+  wired from inside the repo has one place only, also at a custom path such as `.claude/handoff/`.
 - **An in-repo clone is recorded in `.agents/handoff.local.json`.** The hints then name the right path.
 - **Setup writes the ignore rules for a shared board.** It adds `.agents/handoff/` and
   `.agents/handoff.local.json` to the member repo's `.gitignore`. ADR 0010 suggests such rules, because

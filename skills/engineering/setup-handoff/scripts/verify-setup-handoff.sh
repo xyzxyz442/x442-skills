@@ -479,13 +479,19 @@ fi
 # Markers carry their `<!-- ` opener: bare `handoff:begin` is a substring of `cross-repo-handoff:begin`,
 # so the old check passed on a repo that had only the sibling skill's block.
 HDREL="$(python3 -I -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$HD" "$ROOT" 2> /dev/null || echo ".agents/handoff")"
+# The committed wiring names the board the repo declares, and that is not always the one found above:
+# a developer may have cloned the shared board inside the repo (ADR 0044). Payload checks read the
+# clone; the wiring is compared against its own path.
+WIRED_REL="$(bash -c '. "$1" && shift && handoff_config_board "$@"' _ "$SCRIPT_DIR/payload/config.sh" \
+  "$ROOT/.agents/handoff.json" "$ROOT/.agents/handoff.config.json" 2> /dev/null)"
+WIRED_REL="${WIRED_REL:-$HDREL}"
 if [ ! -f "$SCRIPT_DIR/splice-agents-block.py" ]; then
   warn agents.block.checkable "cannot check the AGENTS.md block: splice-agents-block.py not found beside this verifier"
 else
   python3 "$SCRIPT_DIR/splice-agents-block.py" --check \
     --file "$ROOT/AGENTS.md" \
     --template "$SCRIPT_DIR/../assets/agents-handoff.md" \
-    --handoff-dir "$HDREL" 2> /dev/null
+    --handoff-dir "$WIRED_REL" 2> /dev/null
   rc=$?
   # A repo installed with --local-wiring has no routing block ON PURPOSE, and reporting that as a
   # hard failure is worse than not checking: a FAIL nobody can clear is a FAIL everybody learns to
@@ -624,7 +630,7 @@ check_tool() { # name file marker_event
         rc=99
       else
         HANDOFF_TOOL="$name" HANDOFF_PRIMARY="$is_primary" \
-          python3 "$SCRIPT_DIR/merge-hooks.py" "$file" --board "$HDREL" --check 2> /dev/null
+          python3 "$SCRIPT_DIR/merge-hooks.py" "$file" --board "$WIRED_REL" --check 2> /dev/null
         rc=$?
       fi
       case $rc in
