@@ -827,6 +827,10 @@ def render_md(report: dict) -> str:
     ]
     if report.get("clones"):
         lines += _sources_md(report)
+    if report.get("dependencies"):
+        import dependencies  # here, because that module imports this one
+
+        lines += ["## Dependencies", ""] + dependencies.render(report["dependencies"])
     lines += ["## Adapted", ""]
     for e in adapted:
         lines += _entry_md(
@@ -870,6 +874,10 @@ def summary(report: dict, path: Path) -> str:
         )
     if len(changed) > 20:
         lines.append("  ... %d more" % (len(changed) - 20))
+    if report.get("dependencies"):
+        import dependencies  # here, because that module imports this one
+
+        lines += dependencies.summary(report["dependencies"])
     clones = report.get("clones") or []
     if clones:
         read = sum(1 for c in clones if c.get("release"))
