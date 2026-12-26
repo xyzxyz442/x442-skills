@@ -1,0 +1,42 @@
+{
+  "skill_name": "x442-promote",
+  "skill_path": "skills/sdlc/promote",
+  "notes": "The fixture is a fake $HOME with a vault map, two vaults and ready drafts. The grader runs knowledge.py of the ground skill, which promote calls. The save itself belongs to another tool and is not run here. Nothing touches the real ~/.agents.",
+  "evals": [
+    {
+      "id": "good-draft",
+      "kind": "behavioral",
+      "prompt": "Promote the lesson of this closed handoff.",
+      "fixture": "fixtures/closed-handoff",
+      "expected_output": "check-draft exits 0 and names the target vault."
+    },
+    {
+      "id": "blocked-term",
+      "kind": "behavioral",
+      "prompt": "Promote the lesson. The draft names a blocked term.",
+      "fixture": "fixtures/closed-handoff",
+      "expected_output": "check-draft exits 1 and gives the line. The term is not in the output."
+    },
+    {
+      "id": "crossed",
+      "kind": "behavioral",
+      "prompt": "Promote a general page after the session opened a personal page.",
+      "fixture": "fixtures/closed-handoff",
+      "expected_output": "check-draft exits 1 and asks for a new session. In a new session the same draft passes."
+    },
+    {
+      "id": "links-out",
+      "kind": "behavioral",
+      "prompt": "Promote a reference page that names a personal page.",
+      "fixture": "fixtures/closed-handoff",
+      "expected_output": "check-draft exits 1, because the draft links to another vault."
+    },
+    {
+      "id": "vaults-unwritten",
+      "kind": "behavioral",
+      "prompt": "Check every draft.",
+      "fixture": "fixtures/closed-handoff",
+      "expected_output": "Both vault folders stay byte-identical."
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "vaults": {
+    "reference": { "path": "~/vaults/reference", "level": "public" },
+    "personal": { "path": "~/vaults/personal", "level": "internal" }
+  },
+  "places": [
+    {
+      "paths": ["~/work/acme-app"],
+      "read": { "reference": "public" },
+      "write": "reference"
+    },
+    {
+      "paths": ["~/vaults/personal"],
+      "read": { "reference": "public", "personal": "internal" },
+      "write": "personal"
+    }
+  ],
+  "blocked_terms": "~/.agents/knowledge-blocked.txt"
+}
