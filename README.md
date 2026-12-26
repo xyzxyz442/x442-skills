@@ -19,7 +19,8 @@ for sharing later.
 > [`repair-handoff`](skills/engineering/repair-handoff/SKILL.md),
 > [`register-cross-repo-handoff`](skills/engineering/register-cross-repo-handoff/SKILL.md)) — all
 > five _beta_. `skills/productivity/` holds
-> [`release-announcement`](skills/productivity/release-announcement/SKILL.md) _(beta)_,
+> [`release-announcement`](skills/productivity/release-announcement/SKILL.md) _(beta)_ and
+> [`research`](skills/productivity/research/SKILL.md) _(beta)_,
 > `skills/sdlc/` holds six phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
 > [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_,
 > [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_,
@@ -97,7 +98,8 @@ The design these skills share — and what they wire into the repos they touch:
     │   ├── ground/                 # SKILL.md + scripts/  (beta)
     │   └── promote/                # SKILL.md  (beta)
     ├── productivity/               # category README + skills
-    │   └── release-announcement/   # SKILL.md only  (beta)
+    │   ├── release-announcement/   # SKILL.md only  (beta)
+    │   └── research/               # SKILL.md + scripts/  (beta)
     └── personal/                   # category README  (not promoted — --personal)
 ```
 
@@ -239,6 +241,7 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 | Skill                                                                       | Status | What it does                                                                                                                                                |
 | --------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`release-announcement`](skills/productivity/release-announcement/SKILL.md) | `beta` | Turns a tagged version and its changelog into a user-facing announcement shaped for its channel (GitHub release, Slack, email). Can emit a second language. |
+| [`research`](skills/productivity/research/SKILL.md)                         | `beta` | Sends one approved question to the Antigravity CLI as a second search engine, opens the page behind each claim that matters, and recommends one next step.  |
 
 This repo dogfoods `setup-graph-hooks` on itself — see [`.claude/`](.claude/) and [`.mcp.json`](.mcp.json).
 
