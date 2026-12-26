@@ -15,9 +15,11 @@ cp "$HERE/handoff" "$HERE/config.sh" "$HERE/dispatcher" "$HERE/tracker-github.sh
 cp "$HERE/../../../../../harness/lib/fake-tracker.sh" "$SRC/"
 cp "$ASSETS"/handoff-*-template.md "$TPL/"
 chmod +x "$SRC/handoff"
+# No setting of the developer's shell may reach a fixture. With HANDOFF_BOARD_PATH inherited, the CLI
+# under test writes to that real board and pushes. It happened on 2026-12-26.
+for name in $(compgen -v HANDOFF_); do unset "$name"; done
 # Pinned so ownership never depends on whether the terminal exposes a session id.
 export HANDOFF_SESSION_ID="trackers-selftest-$$"
-unset HANDOFF_REPO HANDOFF_GROUP
 
 P=0
 F=0

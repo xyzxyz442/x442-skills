@@ -41,6 +41,7 @@ harness/
 ├── review-handoff-workspace/
 ├── retro-workspace/
 ├── swarm-handoff-workspace/
+├── run-afk-workspace/
 ├── ground-workspace/
 ├── promote-workspace/
 ├── research-workspace/

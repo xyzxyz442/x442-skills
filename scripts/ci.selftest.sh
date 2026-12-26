@@ -117,5 +117,14 @@ else
   chk "the takeover is reported" yes "$(has "$(cat "$T/C.out")" "took over")"
 fi
 
+# A shell that names a real handoff board: the suites would write their test documents to it. The
+# fake `bash`, first on PATH, stands for a suite and prints the settings that it inherits.
+mkdir -p "$T/envbin"
+printf '#!/bin/sh\nenv | sed -n "s/^\\(HANDOFF_[A-Z_]*\\)=.*/leaked \\1/p"\necho suite ran\n' > "$T/envbin/bash"
+chmod +x "$T/envbin/bash"
+OUT="$(HANDOFF_BOARD_PATH="$T/board" HANDOFF_GROUP=g PATH="$T/envbin:$PATH" /bin/bash "$HERE/ci.sh" no-rm 2>&1)"
+chk "the fake suite ran" yes "$(has "$OUT" "suite ran")"
+chk "a job inherits no handoff setting" no "$(has "$OUT" "leaked HANDOFF_")"
+
 echo "ci.selftest: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
