@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import math
 import re
 import shlex
 import shutil
@@ -42,6 +43,8 @@ import grade_common as gc  # noqa: E402
 ARMS = ("with_skill", "without_skill")
 MAX_RUNS = 3
 REQUIRED = ("model", "session_estimate_usd", "bars", "decisions", "stop")
+BARS = ("with_skill_all", "shared_delta")
+OUTCOMES = ("met", "with_low", "delta_low")
 # A session that knows it is under test behaves differently.
 TELLING = re.compile(r"\b(evals?|judges?|graders?|rubrics?)\b", re.I)
 SKILL_LINK = re.compile(r"\]\((\.\./[^)#]*SKILL\.md)")
@@ -297,8 +300,10 @@ def execute(root, ws, cases, arms, args, data, skills) -> int:
                 print(f"    {label}: {s['passed']}/{s['passed'] + s['failed']}")
                 all_rates[arm].append(s["pass_rate"])
                 rate = shared_rate(grading, ab.get("skill_only", []))
-                if rate is not None:
-                    shared[arm].append(rate)
+                if rate is None:
+                    problems.append(f"{label}: no shared check, see ab.skill_only")
+                    continue
+                shared[arm].append(rate)
         if doc.get("partial"):
             partial = doc.get("partialReason") or "unknown"
         if arm == "with_skill" and sessions > before and not opened[arm]:
@@ -341,15 +346,42 @@ def execute(root, ws, cases, arms, args, data, skills) -> int:
     for p in problems:
         print(f"PROBLEM {p}")
     if decided:
-        print(f"verdict: {decided} — {ab['decisions'].get(decided, 'no decision')}")
+        print(f"verdict: {decided} — {ab['decisions'][decided]}")
     print(f"results: {iteration}\nstaged:  {dest}")
     return 1 if partial or problems else 0
 
 
+def check_ab(evals_file: Path, ab) -> None:
+    """Raise a Refusal when a field that `ab` holds has a shape that fails after the sessions."""
+
+    def need(ok: bool, text: str) -> None:
+        if not ok:
+            raise Refusal(f"{evals_file}: {text}")
+
+    def number(value) -> bool:
+        return type(value) in (int, float) and math.isfinite(value)
+
+    need(isinstance(ab, dict), "ab must be an object")
+    if "session_estimate_usd" in ab:
+        need(
+            number(ab["session_estimate_usd"]),
+            "ab.session_estimate_usd is not a number",
+        )
+    need(isinstance(ab.get("skill_only", []), list), "ab.skill_only must be a list")
+    for field, keys in (("bars", BARS), ("decisions", OUTCOMES)):
+        if field in ab:
+            need(isinstance(ab[field], dict), f"ab.{field} must be an object")
+            for key in keys:
+                value = ab[field].get(key)
+                ok = number(value) if field == "bars" else isinstance(value, str)
+                kind = "number" if field == "bars" else "text"
+                need(ok, f"ab.{field}.{key} is missing or is not a {kind}")
+
+
 def check_run(root: Path, evals_file: Path, args, data: dict, cases: list) -> None:
     """Raise a Refusal unless this run is bounded, preregistered, blind and possible."""
-    if not args.max_cost or args.max_cost <= 0:
-        raise Refusal("--run needs --max-cost USD, a ceiling above 0")
+    if not (args.max_cost and 0.01 <= args.max_cost < math.inf):
+        raise Refusal("--run needs --max-cost USD, a ceiling of at least 0.01")
     if "ab" not in data:
         raise Refusal(f"{evals_file} has no `ab` key: write the preregistration first")
     for field in REQUIRED:
@@ -408,6 +440,8 @@ def main() -> int:
             raise Refusal(f"{args.workspace} has no pre-state case")
         arms = ARMS[:1] if args.one_arm else ARMS
         skills = skill_dirs(root, Path(data["skill_path"]))
+        if "ab" in data:
+            check_ab(evals_file, data["ab"])
         if args.run:
             check_run(root, evals_file, args, data, cases)
 
