@@ -86,7 +86,10 @@ A pattern must match the whole path. `*` also crosses `/`, and the match is case
 | `limits.handoffs`              | 3                                        | Handoffs that one run may start                                                                                                                                                                                                                                            |
 | `limits.minutesPerSession`     | 180                                      | A longer session, `setup` or `verify` is ended                                                                                                                                                                                                                             |
 | `limits.hours`                 | 10                                       | No session starts after this                                                                                                                                                                                                                                               |
-| `models.build`                 | `claude-sonnet-5-5` high                 | The model and the effort of a build session                                                                                                                                                                                                                                |
+| `limits.fixRounds`             | 1                                        | Rounds of a fix session and a new review for each handoff, 0 or more. A handoff uses at most `2 + 2 × fixRounds` sessions                                                                                                                                                  |
+| `models.build`                 | `claude-sonnet-5-5` high                 | The model and the effort of a build and of a fix session                                                                                                                                                                                                                   |
+| `models.review`                | `claude-opus-5-6` high                   | The model and the effort of a review session                                                                                                                                                                                                                               |
+| `branches.run`                 | `wip/afk-{run}`                          | The name of the run branch. It must hold `{run}` and match no protected pattern                                                                                                                                                                                            |
 | `branches.protected`           | `main`, `master`, `develop`, `release/*` | Branches that a run never moves. The default branch of the remote is added when the clone records `origin/HEAD`. Run `git remote set-head origin --auto` to record it. Without it, that branch is protected only when a pattern matches it. The plan prints the final list |
 | `setup`, `verify`              | none                                     | See above                                                                                                                                                                                                                                                                  |
 
@@ -98,5 +101,7 @@ and nothing else changes.
 A percent is a whole number from 1 to 95. A session does not start when the current use plus the
 median of past sessions passes a ceiling. The plan shows that median, or `unknown`.
 
-This slice reads `limits.fixRounds`, `branches.run` and the `review` and `retro` models, and uses
-none of them. `branches.run` must hold the text `{run}` and must not match a protected pattern.
+`models.retro` is read and not used yet.
+
+A weekly limit can belong to one model. The build and the review can use two models, so the runner checks
+each session against the rows of its own model.

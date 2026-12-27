@@ -9,7 +9,7 @@
       "kind": "post-state",
       "prompt": "Prove the grader and the commands of the skill. Run the fixture once as the owner does, then break one rule at a time in a copy of the result.",
       "fixture": "fixtures/bundle",
-      "expected_output": "One passing expectation for the good run, one for each bad run ('<run> fails exactly on [...]'), one for the word of each handoff, two for the plan, one for the commands that SKILL.md prints, one for the refusals that the table names, and one for the world before a run. Each bad run breaks one rule, so a check that stops working turns its proof red."
+      "expected_output": "One passing expectation for the good run, one for each bad run ('<run> fails exactly on [...]'), one for the word of each handoff, three for the plan, one for the commands that SKILL.md prints, one for its return commands with all work accepted and with some rejected, one for the refusals that the table names, and one for the world before a run. Each bad run breaks one rule, so a check that stops working turns its proof red."
     }
   ]
 }

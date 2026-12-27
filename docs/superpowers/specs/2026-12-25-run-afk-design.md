@@ -97,9 +97,11 @@ looser than `handoff ready`, which refuses a handoff with no plan, so the runner
    4. The runner itself runs `verify` in the worktree. The exit code decides, not the session's words.
    5. A **review session** starts cold, follows `x442-review-handoff`, and returns its verdict as JSON.
    6. A `fix` verdict or a red `verify` gets one fix session, one more `verify` and one more review.
-   7. The runner merges a PASS into the run branch and gives the handoff one word.
-   8. The runner imports the result and copies the open calls. It writes the verdict line and the
-      findings into `## Current state`. Then it releases the handoff with `--for-review`.
+      A red `verify` goes to the fix session without a review first (amended 2026-12-27).
+   7. The runner imports the result and copies the open calls. It writes the findings and the line
+      `AFK review verdict — WORD — DATE` into `## Current state` (amended 2026-12-27).
+   8. The runner merges a PASS into the run branch and gives the handoff one word. Then it releases the
+      handoff with `--for-review`. The merge comes after the board took the text (amended 2026-12-27).
 4. **Retro**, with `--retro`, when the queue is empty and a handoff slot is left. See "The retro".
 5. **Report.** The runner writes the report from the board and its ledger, with no LLM call.
 
@@ -113,6 +115,8 @@ The words are those of `x442-swarm-handoff`:
 | Open call, verdict still `fix`, `verify` is red, judge changed, or conflict  | ISSUES  |
 | Verdict `rework` or `reject`, a result `blocked`, or a dependency not merged | BLOCKED |
 | No commit, no verdict, or a session that ended on an error or a time limit   | GAP     |
+
+A review that did not finish, or that changed the worktree, gives no verdict (amended 2026-12-27).
 
 A handoff that is not PASS does not stop the run. Its dependents become BLOCKED and do not start.
 Two GAP results in a row stop the run. The report lists each denied call. A denied call alone does not make
@@ -224,9 +228,12 @@ main --------------------------------------------- (never moved by a run)
 
 - Each work branch starts from the tip of the run branch. The run branch starts from the current
   branch of the checkout.
-- Only the runner merges, with `--no-ff`. It makes the merge on a detached `HEAD` in its own worktree and
-  runs `verify` there. It moves the run branch forward only when `verify` is green. So a conflict or a red
-  `verify` needs no undo. The handoff becomes ISSUES. No session merges.
+- Only the runner merges. No session merges. The merge is one commit with two parents, and no checkout
+  takes part in it (amended 2026-12-27, [ADR 0049](../../adr/0049-an-unattended-run-merges-only-into-its-own-run-branch.md)).
+  - A work branch starts from the tip of the run branch, and one handoff runs at a time. So the tree that
+    `verify` checked is the merged tree. A second `verify` and a conflict are not possible.
+  - The runner checks that before each merge. When it does not hold, the handoff becomes ISSUES.
+  - The run branch is made at the first merge. When something else moved it, the run stops.
 - Worktrees and branches stay after a run, because the review reads them.
 - `branches.run` sets the name pattern of the run branch. The default is `wip/afk-{run}`.
 - `branches.protected` lists patterns. The default is `main`, `master`, `develop` and `release/*`. The
@@ -310,8 +317,9 @@ The return part of the skill runs with the owner present:
 
 1. Show the report. Take the open calls and the blocked work first.
 2. Review each handoff that waits. The AFK verdict is input, and the owner's decision is the gate.
-3. Merge. When the owner accepts all, merge the run branch. When the owner rejects one, merge the
-   accepted work branches in order. A dependent of a rejected handoff is not merged.
+3. Merge. When the owner accepts all, merge the run branch. When the owner rejects one, make a new branch
+   from the start commit. Copy each accepted range `BASE..BRANCH` onto it with `git cherry-pick`, in order.
+   A work branch also holds the work below it, so do not merge it here (amended 2026-12-27). A dependent of a rejected handoff stays out.
 4. Close each handoff with evidence. Run the repository's merge gate first.
 
 ## Configuration
