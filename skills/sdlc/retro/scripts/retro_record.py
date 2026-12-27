@@ -98,6 +98,11 @@ SCHEMA = _object(
 )
 
 
+def is_unicode(text: str) -> bool:
+    """Tell if the text can be written. JSON and the shell can both give half of a pair."""
+    return not any("\ud800" <= ch <= "\udfff" for ch in text)
+
+
 def shape(value: object, schema: dict, path: str = "") -> List[str]:
     """Compare a value with the part of JSON Schema that SCHEMA uses."""
     where = path or "answer"
@@ -109,7 +114,11 @@ def shape(value: object, schema: dict, path: str = "") -> List[str]:
             return ["%s is not an object" % where]
         fields = schema["properties"]
         out = ["%s: %s is missing" % (where, f) for f in fields if f not in value]
-        out += ["%s: extra field %s" % (where, f) for f in value if f not in fields]
+        out += [
+            "%s: extra field %s" % (where, f if is_unicode(f) else ascii(f))
+            for f in value
+            if f not in fields
+        ]
         for f in fields:
             if f in value:
                 out += shape(value[f], fields[f], "%s.%s" % (path, f) if path else f)
@@ -131,7 +140,7 @@ def shape(value: object, schema: dict, path: str = "") -> List[str]:
         return []
     if not isinstance(value, str):
         return ["%s is not a string" % where]
-    if any("\ud800" <= ch <= "\udfff" for ch in value):
+    if not is_unicode(value):
         return ["%s holds text that is not Unicode" % where]
     if "enum" in schema and value not in schema["enum"]:
         return ["%s is not one of %s" % (where, ", ".join(schema["enum"]))]
@@ -436,6 +445,9 @@ def main(argv: List[str]) -> int:
         m = evidence.MARKER_RE.fullmatch(args.record)
         if not m or not evidence.is_date(m.group(1)):
             sys.stderr.write("retro-record: %s is not a record id\n" % args.record)
+            return 2
+        if not is_unicode(args.run):
+            sys.stderr.write("retro-record: the run id is not Unicode text\n")
             return 2
         if shape(answer, SCHEMA):
             sys.stderr.write(
