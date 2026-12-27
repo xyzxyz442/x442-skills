@@ -302,14 +302,14 @@ def plain(text: str) -> str:
     """Make one line of free text that cannot act as a part of the record.
 
     The next retro reads the record back. Free text must not give it a key, a heading, a separator,
-    a comment or the token that ends a carry.
+    a comment or the token that ends a carry. One replacement can uncover the next case, such as
+    `re-review:verdict:a:1` or `[[expired]]`, so the steps run until the text is stable.
     """
-    text = " ".join(text.split()).replace(" — ", ", ").replace("—", ", ")
-    while "<!--" in text:
-        text = text.replace("<!--", "<!")
-    text = evidence.EXPIRED_RE.sub("expired", text)
-    # A key that loses its colons can uncover the next one, such as `re-review:verdict:a:1`.
-    while evidence.KEY_RE.search(text):
+    before = None
+    while text != before:
+        before = text
+        text = " ".join(text.split()).replace(" — ", ", ").replace("—", ", ")
+        text = evidence.EXPIRED_RE.sub("expired", text.replace("<!--", "<!"))
         text = evidence.KEY_RE.sub(lambda m: m.group(0).replace(":", " "), text)
     return text
 
