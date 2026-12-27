@@ -1739,6 +1739,32 @@ die_on_secret() { # where hits
        If this is a false positive, re-run with: --force-secret \"<why this is safe>\""
 }
 
+# Ask the write-path scanner about files that are not on the board. A tool that files a doc can check
+# it first, with these rules and not with a copy of them. Prints rule names only. Not `die`, because
+# its exit code 1 means a match here.
+cmd_scan() { # <file>...
+  local f hits rc=0
+  case "${1:-}" in
+    '' | --*)
+      echo "usage: handoff scan <file>..." >&2
+      exit 2
+      ;;
+  esac
+  for f in "$@"; do
+    [ -f "$f" ] && [ -r "$f" ] || {
+      echo "handoff: cannot read the file: $f" >&2
+      exit 2
+    }
+  done
+  for f in "$@"; do
+    if hits="$(scan_secrets < "$f")"; then
+      printf '%s: %s\n' "$f" "$(printf '%s' "$hits" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')"
+      rc=1
+    fi
+  done
+  exit $rc
+}
+
 # A path-shaped value (--plan, --spec) lands in an INDEX.md table cell and in a markdown link. A
 # pipe ends the cell. `<`, `>` and `)` end or reshape the link target. A carriage return, a tab or
 # a line break splits the row or the frontmatter line. A colon is NOT in this set: --plan refuses
@@ -2788,7 +2814,8 @@ cmd_import() {
     return
   fi
   local src="" id="" title="" type="standalone" severity="" note="" group="${HANDOFF_GROUP:-}"
-  src="${1:?usage: handoff import <file> [--id ID] ... | handoff import --result <file> [--force-repo]}"
+  local force_secret="" hits=""
+  src="${1:?usage: handoff import <file> [--id ID] [--force-secret REASON] ... | handoff import --result <file> [--force-repo]}"
   shift
   # Same blind spot as `new`, same gate: plain import CREATES a board document, stamped with this
   # CLI's schema. `--result` returned above and writes an existing doc, so require_writable covers it.
@@ -2823,6 +2850,11 @@ cmd_import() {
         type="standalone"
         shift
         ;;
+      --force-secret)
+        require_value --force-secret "$#" "${2:-}"
+        force_secret="$2"
+        shift 2
+        ;;
       *)
         reject_unknown_flag "$1"
         shift
@@ -2830,6 +2862,13 @@ cmd_import() {
     esac
   done
   [ -f "$src" ] || die "no such file: $src"
+  # Before any message can print a value, and on the values as given: a fold changes their shape.
+  if hits="$({
+    cat "$src"
+    printf '\n%s\n%s\n%s\n%s\n' "${id:-$(basename "$src")}" "$title" "$severity" "$note"
+  } | scan_secrets)"; then
+    [ -n "$force_secret" ] || die_on_secret "the file to import, or one of its fields," "$hits"
+  fi
   case "$type" in coordination | standalone) ;; *) die "bad --type: $type (use coordination|standalone)" ;; esac
   [ -n "$id" ] || id="$(basename "$src" .md)"
   # norm_id is the only sanitizer: it slugifies to lowercase kebab-case and appends the suffix, so
@@ -2891,6 +2930,9 @@ cmd_import() {
   grouped && set_field "$dest" group "$GROUP" # record the section for search; no-op on a flat board
   # ADR 0020 — same gate as `new`: only a board whose docs are pushed somewhere.
   [ -n "$(board_remote)" ] && machine_refs_file "$dest"
+  if [ -n "$force_secret" ] && [ -n "$hits" ]; then
+    log_secret_override "$dest" "secret-scan OVERRIDDEN on import" "$hits" "$force_secret"
+  fi
   echo "Imported $src → $dest (type: $type)."
   echo "🔒 Before committing: redact secrets/keys/passwords/PII — this doc goes into git history."
   cmd_index
@@ -4517,12 +4559,14 @@ move_stage_copy() { # doc staged-path src-label activity-note
 # The target's own import, run AS the target: its layout, its section, its schema gate. From the
 # target directory so no repo config around the caller can re-route the section. Prints the path
 # the doc landed at; dies (non-zero) when the target refuses, having moved nothing.
-move_import_into() { # staged-path target-board group new-id type title
+move_import_into() { # staged-path target-board group new-id type title force-secret-reason
   local staged="$1" to="$2" tgroup="$3" new_id="$4" type="$5" title="$6" self out rc dest
+  local reason="${7:-}"
   self="$_self_dir/$(basename "${BASH_SOURCE[0]}")"
   out="$(cd "$to" && env HANDOFF_BOARD_PATH="$to" HANDOFF_BOARD_SOURCE="handoff move" \
     HANDOFF_GROUP="$tgroup" HANDOFF_NONINTERACTIVE=1 \
-    bash "$self" import "$staged" --id "$new_id" --type "$type" --title "$title" 2>&1)"
+    bash "$self" import "$staged" --id "$new_id" --type "$type" --title "$title" \
+    ${reason:+--force-secret "$reason"} 2>&1)"
   rc=$?
   if [ $rc -ne 0 ]; then
     case "$out" in
@@ -4670,11 +4714,10 @@ cmd_move() { # <id> --to <board-dir> [--group G] [--id NEW] [--to-remote host/ow
   # re-imports this staged copy through the target's own `import`, which applies the same rule
   # again against the same board -- idempotent once this has already rewritten it.
   [ -n "$(handoff_board_remote "$to")" ] && machine_refs_file "$staged"
-  [ -n "$force_secret" ] && [ -n "$hits" ] \
-    && log_secret_override "$staged" "move secret-scan OVERRIDDEN" "$hits" "$force_secret"
+  # The target's import runs the same scan, so it takes the reason along and records the override.
   # move_import_into runs in a command substitution, so its `die` exits only that subshell. The rc
   # check below is what stops the move — keep it when touching this block.
-  dest="$(move_import_into "$staged" "$to" "$tgroup" "${new_id:-$id}" "$(doc_type "$f")" "$(meta "$f" title)")"
+  dest="$(move_import_into "$staged" "$to" "$tgroup" "${new_id:-$id}" "$(doc_type "$f")" "$(meta "$f" title)" "$force_secret")"
   local rc=$?
   rm -f "$staged"
   rmdir "$stage_dir" 2> /dev/null
@@ -8239,6 +8282,10 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_children "$@"
       ;;
+    scan)
+      shift
+      cmd_scan "$@"
+      ;;
     show)
       shift
       cmd_show "$@"
@@ -8253,6 +8300,6 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_locations "$@"
       ;;
-    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | ready <bundle> [--json] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id>... | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
+    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] [--force-secret REASON] | scan <file>... | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | ready <bundle> [--json] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id>... | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
   esac
 fi

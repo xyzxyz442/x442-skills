@@ -643,7 +643,7 @@ the tooling **does** with the document:
   useless for exactly the work that most needs coordination, and the id discloses as much as the
   title does.
 
-**The secret scanner runs on the CLI write path** — `new`, `release`, `import --result`, and
+**The secret scanner runs on the CLI write path** — `new`, `release`, `import`, `import --result`, and
 `export` — not as a pre-commit hook: a pre-commit hook has nothing to attach to on a board that is
 not a repository, which is precisely the board most likely to need it. `export` scans the
 **rendered brief**, before the claim and before anything is written — the outbound half that used
@@ -651,11 +651,15 @@ to be missing, when only a returned brief was ever checked for a pasted credenti
 command dies naming the RULE that fired, never the value, and nothing is written — no doc, no
 brief, no lease, no stamp.
 
-**`--force-secret "<reason>"`** overrides the scanner on `new`, `release`, `import --result`, and
-`export`. The reason is required and is recorded on the doc's Activity log next to the rules that
+**`--force-secret "<reason>"`** overrides the scanner on `new`, `release`, `import`, `import --result`,
+and `export`. The reason is required and is recorded on the doc's Activity log next to the rules that
 fired — the honest answer to a scanner that will occasionally misfire on legitimate prose is a
 recorded decision, not a silent bypass. It overrides the scanner only: nothing overrides
 `sensitivity: restricted` on export.
+
+**`scan <file>...`** asks the same scanner about files that are not on the board. It prints one line
+`FILE: RULE, RULE` for each file with a match, and never the value. It exits 0 when every file is clean,
+1 on a match, and 2 when a file cannot be read or none is given. It writes nothing and needs no lease.
 
 ## `verify:` is safe by default
 
