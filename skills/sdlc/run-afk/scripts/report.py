@@ -13,9 +13,12 @@ which is a private file of the owner.
 Events (`kind`):
   start    run, repo, at, handoffs [{id, title}], refused [[id, reason]]
   begin    id, title, branch, worktree
-  session  id, role, end, usd, turns, agents, minutes, before, after, denials
+  session  id, role (build, review or fix), model, end, usd, turns, agents, minutes, before, after,
+           denials
+  verify   id, exit, minutes
   outcome  id, title, word, reason, note, branch, worktree, commits, verify_rc, end, denials,
-           touched, missing_boxes, open_calls, withheld, lease (released, kept or none)
+           touched, missing_boxes, open_calls, verdict, findings (a count), withheld,
+           lease (released, kept or none)
   note     text
   end      at, stopped (the reason of an early end, or null)
   report   doc
@@ -52,6 +55,7 @@ _END = {
     "export-failed": "the board refused the export",
     "worktree-gone": "the worktree is gone",
     "runner-error": "the runner stopped on an error",
+    "limit": "the run ended before the next session of this handoff",
     "branch-moved": "a protected branch moved, so nothing was checked",
 }
 
@@ -70,6 +74,9 @@ class Outcome:
     touched: tuple[str, ...]
     blocked_by: str | None
     denials: tuple[str, ...]
+    # The word of the last review: ship, fix, rework or reject. None when there is no usable one.
+    verdict: str | None = None
+    review_gap: str | None = None
 
 
 def _list(items: tuple[str, ...]) -> str:
@@ -97,6 +104,12 @@ def word(o: Outcome) -> tuple[str, str]:
             else f"verify exited {o.verify_rc}"
         )
         return ISSUES, why
+    if o.verdict in ("rework", "reject"):
+        return BLOCKED, f"the AFK review says {o.verdict}"
+    if o.verdict == "fix":
+        return ISSUES, "the AFK review still says fix"
+    if o.verdict != "ship":
+        return GAP, o.review_gap or "the review gave no usable verdict"
     if r.open_calls:
         n = len(r.open_calls)
         return ISSUES, f"{n} open call{'s' if n > 1 else ''}"
@@ -106,7 +119,7 @@ def word(o: Outcome) -> tuple[str, str]:
         return ISSUES, f"the evidence does not name: {_list(o.missing_boxes)}"
     if o.touched:
         return ISSUES, f"judge, frozen path or unsaved file: {_list(o.touched)}"
-    return PASS, "verify is green and the evidence names every box"
+    return PASS, "verify is green and the AFK review says ship"
 
 
 # --- the ledger ---------------------------------------------------------------------------------
@@ -222,14 +235,25 @@ def _percent(value) -> str:
 
 
 def _limits(sessions: list[dict]) -> str:
+    """The use at the start and at the end of the run.
+
+    The week counts the rows of the model of a session, and two models can have rows of their own.
+    So each model gets its own numbers, from its first session to its last.
+    """
     if not sessions:
         return "Limits: no session ran, so no use was measured"
-    first, last = sessions[0].get("before") or {}, sessions[-1].get("after") or {}
-    parts = [
-        f"{name} {_percent(first.get(key))} -> {_percent(last.get(key))} %"
-        for name, key in (("session", "session"), ("week", "weekly"))
+
+    def span(events: list[dict], key: str) -> str:
+        first, last = events[0].get("before") or {}, events[-1].get("after") or {}
+        return f"{_percent(first.get(key))} -> {_percent(last.get(key))} %"
+
+    models = list(dict.fromkeys(s.get("model") for s in sessions))
+    weeks = [
+        f"week {span([s for s in sessions if s.get('model') == m], 'weekly')}"
+        + (f" ({line(m)})" if len(models) > 1 else "")
+        for m in models
     ]
-    return "Limits: " + ", ".join(parts)
+    return "Limits: " + ", ".join([f"session {span(sessions, 'session')}", *weeks])
 
 
 def render(events: list[dict]) -> str:

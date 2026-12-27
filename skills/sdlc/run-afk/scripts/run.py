@@ -1,9 +1,10 @@
 """run — one run: the loop over the handoffs, and the end of each handoff.
 
 `Run.execute` handles each handoff in turn: it waits for the limits, exports the handoff, makes a
-worktree, runs `setup`, starts one build session, runs `verify`, gives the word, imports the
-result, writes the state and hands the handoff back. The report is written at the end, whatever
-happened. `prompt_for` builds the prompt of a build session.
+worktree, runs `setup`, starts one build session and runs `verify`. A review session then judges the
+change, and a red `verify` or a `fix` verdict gets a fix session. After that the runner gives the
+word, imports the result, writes the state and hands the handoff back. The report is written at the
+end, whatever happened. `prompt_for` builds the prompt of a build session.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import afkconfig
 import board
 import guard
 import report
+import review
 import session
 import sessionsettings
 import usage
@@ -47,6 +49,10 @@ WAIT_STEP = 30
 # After this many waits with no lower session reading, the run stops.
 MAX_WAITS = 3
 GAPS_IN_A_ROW = 2
+# A review of a big diff starts one sub-agent for each of its two axes.
+REVIEW_AGENTS = 2
+# The most bytes from the end of verify.log that a fix session gets.
+LOG_TAIL = 20_000
 
 
 # --- the prompt ---------------------------------------------------------------------------------
@@ -109,6 +115,7 @@ class Rec:
     doc: board.Doc
     branch: str = ""
     worktree: Path | None = None
+    # The folder of the last session that could commit: its settings, hooks and logs.
     dir: Path | None = None
     base: str = ""
     brief: Path | None = None
@@ -121,7 +128,14 @@ class Rec:
     verify_rc: int | None = None
     result: board.BriefResult | None = None
     touched: list[str] = field(default_factory=list)
+    # The guard hooks that a session changed. It stays after a later session.
+    altered: list[str] = field(default_factory=list)
     denials: tuple[str, ...] = ()
+    # Each usable verdict, the oldest first. `verdict` is the one that counts for the word: a new
+    # commit or a void review clears it.
+    verdicts: list[review.Verdict] = field(default_factory=list)
+    verdict: review.Verdict | None = None
+    review_gap: str | None = None
     blocked_by: str | None = None
     # The board said that this run no longer holds the lease, so it took no state text.
     lease_lost: bool = False
@@ -134,9 +148,9 @@ class Run:
         self.bd = board.Board(plan.repo, run_id)
         self.ledger = report.Ledger(run_dir / "ledger.jsonl")
         self.sig = Interrupts()
-        self.model = self.cfg.models["build"]
         self.deadline = env.now() + timedelta(hours=self.cfg.hours)
-        self.week_start: float | None = None
+        # by model: two models can have weekly rows of their own
+        self.week_start: dict[str, float | None] = {}
         self.spent = 0.0
         self.gaps = 0
         self.halted: str | None = None
@@ -266,37 +280,45 @@ class Run:
 
     # --- limits ---
 
+    def model_of(self, role: str) -> afkconfig.Model:
+        """A fix is a build of what the review found, so it has the model of a build."""
+        return self.cfg.models["build" if role == "fix" else role]
+
     def reading(self) -> usage.Usage:
         try:
             return usage.read(self.plan.claude)
         except usage.UsageError as err:
             raise RunStop(f"the usage cannot be read, so no session starts: {err}")
 
-    def summary(self, u: usage.Usage | None) -> dict[str, float | None]:
+    def summary(self, u: usage.Usage | None, model: str) -> dict[str, float | None]:
         if u is None:
             return {"session": None, "weekly": None}
-        return {
-            "session": usage.session(u, self.model.name),
-            "weekly": usage.week(u, self.model.name),
-        }
+        return {"session": usage.session(u, model), "weekly": usage.week(u, model)}
 
-    def await_go(self) -> None:
-        """Read the usage and decide. Wait for a reset in short steps. Raise RunStop to end."""
+    def await_go(self, role: str, id_: str | None = None) -> None:
+        """Read the usage and decide. Wait for a reset in short steps. Raise RunStop to end.
+
+        `id_` is the handoff that the run holds already: its lease stays alive in a wait.
+        """
+        if id_ and self.lock.stop_requested(self.id):
+            raise RunStop("stop requested: the run ends after the last session")
+        model = self.model_of(role).name
         waits, seen = 0, None
         while True:
             if self.env.now() >= self.deadline:
                 raise RunStop(f"the time limit of {self.cfg.hours:g} hours is reached")
             u = self.reading()
-            self.last_reading = self.summary(u)
-            if self.week_start is None:
-                self.week_start = usage.week(u, self.model.name)
+            self.last_reading = self.summary(u, model)
+            if not self.week_start:
+                names_used = {self.model_of(r).name for r in ("build", "review")}
+                self.week_start = {name: usage.week(u, name) for name in names_used}
             try:
                 decision = usage.decide(
                     u,
                     self.cfg,
-                    model=self.model.name,
-                    week_start=self.week_start,
-                    expected=report.medians(self.dir.parent, "build"),
+                    model=model,
+                    week_start=self.week_start[model],
+                    expected=report.medians(self.dir.parent, role),
                     spent_usd=self.spent,
                     now=self.env.now(),
                     deadline=self.deadline,
@@ -318,10 +340,14 @@ class Run:
                 )
             waits += 1
             self.note(f"waiting for the reset at {decision.until}: {decision.reason}")
-            self.wait_until(decision.until)
+            self.wait_until(decision.until, id_)
 
-    def wait_until(self, until: datetime) -> None:
+    def wait_until(self, until: datetime, id_: str | None = None) -> None:
+        next_touch = self.env.clock()
         while self.env.now() < until:
+            if id_ and self.env.clock() >= next_touch:
+                next_touch = self.env.clock() + self.env.tick_seconds
+                self.keep_lease(id_)
             if self.lock.stop_requested(self.id):
                 raise RunStop("stop requested during a wait")
             if self.sig.pending:
@@ -331,7 +357,7 @@ class Run:
             left = (until - self.env.now()).total_seconds()
             self.env.sleep(max(min(left, WAIT_STEP), 0.01))
 
-    def tick(self, id_: str) -> Callable[[], str | None]:
+    def tick(self, id_: str, model: str) -> Callable[[], str | None]:
         def tick() -> str | None:
             self.keep_lease(id_)
             try:
@@ -339,8 +365,8 @@ class Run:
             except usage.UsageError as err:
                 self.note("the usage could not be read during a session", str(err))
                 return None
-            self.log("usage", **self.summary(u))
-            if usage.over_hard_stop(u, self.cfg, self.model.name):
+            self.log("usage", **self.summary(u, model))
+            if usage.over_hard_stop(u, self.cfg, model):
                 self.note(
                     f"a limit is at or over the hard stop of {self.cfg.hard_stop} %"
                 )
@@ -364,7 +390,7 @@ class Run:
         if rec.blocked_by:
             self.conclude(rec)
             return
-        self.await_go()
+        self.await_go("build")
         rec.branch, rec.worktree = names(self.repo, doc.id)
         rec.dir = self.dir / f"{doc.id}-build"
         rec.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -397,6 +423,9 @@ class Run:
             rec.end = "stopped"
         elif isinstance(err, Moved):
             rec.end = "branch-moved"
+        elif isinstance(err, RunStop):
+            self.halt(str(err))
+            rec.end = "limit"
         elif isinstance(err, guard.GuardError):
             self.halt("the git guard failed, so no session may run")
             self.note("the git guard failed", str(err))
@@ -437,6 +466,7 @@ class Run:
         res = self.start(
             rec,
             "build",
+            rec.dir,
             added,
             prompt_for(
                 self.id,
@@ -448,16 +478,118 @@ class Run:
                 cfg.agents_per_session,
             ),
         )
-        if res.end != "ok":
-            with contextlib.suppress(GitFailed, ValueError):
-                self.count_commits(rec)
+        self.settle(rec, res, env)
+        self.improve(rec)
+
+    def settle(self, rec: Rec, res: session.Result, env: dict[str, str]) -> None:
+        """Look at what a session that may commit left behind."""
+        if res.end == "ok":
+            self.inspect(rec, env)
             return
-        self.inspect(rec, env)
+        rec.verify_rc = None
+        with contextlib.suppress(GitFailed, ValueError):
+            self.count_commits(rec)
+
+    def improve(self, rec: Rec) -> None:
+        """Review the change. A red `verify` or a `fix` verdict gets a fix session and a new look."""
+        for n in range(1, self.cfg.fix_rounds + 2):
+            if rec.end != "ok" or rec.commits == 0 or rec.result is None:
+                return
+            if rec.result.status == "blocked":
+                return
+            if rec.verify_rc == 0:
+                self.review(rec, n)
+                if rec.verdict is None or rec.verdict.word != review.FIX:
+                    return
+            if n <= self.cfg.fix_rounds:
+                self.fix(rec, n)
+
+    def paths(self, rec: Rec) -> dict:
+        """What the prompts of a review and of a fix session share."""
+        assert rec.worktree is not None and rec.brief is not None
+        return dict(
+            run=self.id,
+            repo=self.repo,
+            id_=rec.doc.id,
+            brief=rec.brief,
+            result=rec.worktree / ".agents" / "afk" / f"{rec.doc.id}.brief.md",
+            branch=rec.branch,
+            base=rec.base,
+        )
+
+    def folder_for(self, rec: Rec, name: str) -> Path:
+        folder = self.dir / f"{rec.doc.id}-{name}"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return folder
+
+    def review(self, rec: Rec, n: int) -> None:
+        """One cold session that may change nothing. A change makes its verdict void."""
+        self.await_go("review", rec.doc.id)
+        folder = self.folder_for(rec, f"review-{n}")
+        added = guard.install(folder / "hooks", self.repo, None)
+        before = self.state_of(rec)
+        res = self.start(
+            rec,
+            "review",
+            folder,
+            added,
+            review.review_prompt(**self.paths(rec)),
+            schema=review.SCHEMA,
+            agents=min(REVIEW_AGENTS, self.cfg.agents_per_session),
+            read_only=True,
+        )
+        rec.verdict = rec.review_gap = None
+        if res.end != "ok":
+            return
+        if self.state_of(rec) != before:
+            rec.review_gap = "the review changed the worktree"
+            return
+        rec.verdict = review.read(res.data)
+        if rec.verdict is not None:
+            rec.verdicts.append(rec.verdict)
+
+    def state_of(self, rec: Rec) -> tuple:
+        """What a review must leave as it was: the commit, the branch, the files and the result."""
+        tree = rec.worktree
+        assert tree is not None
+        copy = brief_copy(tree, rec.doc.id)
+        return (
+            git(tree, "rev-parse", "HEAD"),
+            current_branch(tree),
+            git(tree, "status", "--porcelain=v1", "--untracked-files=all"),
+            git(tree, "diff", "HEAD"),
+            copy.read_bytes() if copy else None,
+        )
+
+    def fix(self, rec: Rec, n: int) -> None:
+        """One session that repairs what the review or `verify` found, on the same branch."""
+        self.await_go("fix", rec.doc.id)
+        assert rec.dir is not None
+        if rec.verdict is not None:
+            found = review.findings_text(rec.verdict)
+        else:
+            tail = (rec.dir / "verify.log").read_bytes()[-LOG_TAIL:]
+            found = (
+                f"verify exited {rec.verify_rc}. The command is: {self.cfg.verify}\n"
+                f"The end of its output:\n\n{tail.decode('utf-8', 'replace')}\n"
+            )
+        rec.dir = self.folder_for(rec, f"fix-{n}")
+        findings = rec.dir / "findings.md"
+        with private_file(findings) as fh:
+            fh.write(found.encode("utf-8"))
+        added = guard.install(rec.dir / "hooks", self.repo, rec.branch)
+        prompt = review.fix_prompt(
+            **self.paths(rec), findings=findings, agents=self.cfg.agents_per_session
+        )
+        rec.verdict = None
+        res = self.start(rec, "fix", rec.dir, added, prompt)
+        self.settle(rec, res, child_env(added))
 
     def start(
         self,
         rec: Rec,
         role: str,
+        folder: Path,
         added: dict[str, str],
         prompt: str,
         *,
@@ -465,22 +597,23 @@ class Run:
         agents: int | None = None,
         read_only: bool = False,
     ) -> session.Result:
-        """Run one session in `rec.dir`, log it, and check the protected branches after it.
+        """Run one session, log it, and check the protected branches after it.
 
+        `folder` holds its settings, its log and its sub-agent count, so each session has its own.
         `added` is the environment that `guard.install` returned for this session.
         """
-        cfg = self.cfg
-        assert rec.dir is not None and rec.worktree is not None
+        cfg, model = self.cfg, self.model_of(role)
+        assert rec.worktree is not None
         spec = session.Spec(
             role=role,
             prompt=prompt,
             cwd=rec.worktree,
-            model=self.model,
+            model=model,
             env=added,
-            settings=rec.dir / "settings.json",
+            settings=folder / "settings.json",
             usd=cfg.usd_per_session,
             minutes=cfg.minutes_per_session,
-            log=rec.dir / "session.jsonl",
+            log=folder / "session.jsonl",
             schema=schema,
         )
         sessionsettings.write_settings(
@@ -491,7 +624,7 @@ class Run:
             res = session.run(
                 spec,
                 self.plan.claude,
-                self.tick(rec.doc.id),
+                self.tick(rec.doc.id, model.name),
                 self.env.tick_seconds,
                 poll=self.env.poll,
                 grace=self.env.grace,
@@ -501,14 +634,15 @@ class Run:
             self.halt("interrupted")
         self.spent += res.usd if res.usd is not None else cfg.usd_per_session
         try:
-            after = self.summary(usage.read(self.plan.claude))
+            after = self.summary(usage.read(self.plan.claude), model.name)
         except usage.UsageError as err:
-            after = self.summary(None)
+            after = self.summary(None, model.name)
             self.note("the usage could not be read after a session", str(err))
         self.log(
             "session",
             id=rec.doc.id,
             role=role,
+            model=model.name,
             end=res.end,
             usd=res.usd,
             turns=res.turns,
@@ -535,17 +669,22 @@ class Run:
             rec.commits = int(out)
 
     def inspect(self, rec: Rec, env: dict[str, str]) -> None:
-        """Read what the session left, run `verify`, and note each judge and frozen path."""
+        """Read what the session left, run `verify`, and note each judge and frozen path.
+
+        It starts anew each time, and the changes always count from the base of the branch.
+        """
         cfg, doc = self.cfg, rec.doc
         tree = rec.worktree
         assert tree is not None and rec.dir is not None
+        rec.verify_rc = None
         if not tree.is_dir():
             rec.end = "worktree-gone"
             return
-        rec.touched += [
+        rec.altered += [
             f"the session changed the guard hook {name}"
             for name in guard.altered(rec.dir / "hooks")
         ]
+        rec.touched = list(rec.altered)
         have = current_branch(tree)
         if have != rec.branch:
             rec.touched.append(f"the worktree is on {have}, not on the work branch")
@@ -561,7 +700,10 @@ class Run:
         if rec.commits == 0 or rec.result is None or rec.result.status == "blocked":
             return
         rec.touched += [f"uncommitted: {p}" for p in unsaved(tree, doc.id)]
+        began = self.env.clock()
         rec.verify_rc = self.run_shell("verify", cfg.verify or "false", rec, env)
+        minutes = round((self.env.clock() - began) / 60, 2)
+        self.log("verify", id=doc.id, exit=rec.verify_rc, minutes=minutes)
         self.guard_check()
 
     def keep_lease(self, id_: str) -> None:
@@ -614,6 +756,8 @@ class Run:
                 touched=tuple(rec.touched),
                 blocked_by=rec.blocked_by,
                 denials=rec.denials,
+                verdict=rec.verdict.word if rec.verdict else None,
+                review_gap=rec.review_gap,
             )
             word, why = report.word(outcome)
             if rec.exported:
@@ -643,15 +787,14 @@ class Run:
                 f"{type(err).__name__}: {err}",
             )
             word, why, withheld, shown_calls = report.GAP, failed, True, []
-        note = why if word != report.PASS else f"{why}; no AFK review yet"
-        lease = self.hand_back(rec, word, note) if rec.claimed else "none"
+        lease = self.hand_back(rec, word, why) if rec.claimed else "none"
         self.log(
             "outcome",
             id=doc.id,
             title=doc.title,
             word=word,
             reason=why,
-            note=note,
+            note=why,
             branch=rec.branch or None,
             worktree=str(rec.worktree) if rec.worktree else None,
             commits=rec.commits,
@@ -661,6 +804,8 @@ class Run:
             touched=[] if withheld else list(rec.touched),
             missing_boxes=[] if withheld else list(boxes),
             open_calls=shown_calls,
+            verdict=rec.verdict.word if rec.verdict else None,
+            findings=len(rec.verdict.findings) if rec.verdict else 0,
             withheld=withheld,
             lease=lease,
         )
@@ -718,8 +863,9 @@ class Run:
             )
         if o.denials:
             rows.append("Denied calls: " + ", ".join(o.denials) + ".")
-        if word == report.PASS:
-            rows.append("No AFK review yet.")
+        # the newest verdict first, as an attended review writes them
+        day = self.env.now().astimezone().strftime("%Y-%m-%d")
+        rows += [review.state_text(v, day) for v in reversed(rec.verdicts)]
         return "\n".join(rows)
 
     def write_state(
@@ -728,6 +874,7 @@ class Run:
         calls = [] if neutral or rec.result is None else list(rec.result.open_calls)
         text = (
             f"AFK run {self.id} — {word} — {why}. The branch is {rec.branch}."
+            + (f" The AFK review says {rec.verdict.word}." if rec.verdict else "")
             if neutral
             else self.state_text(rec, o, word, why)
         )
