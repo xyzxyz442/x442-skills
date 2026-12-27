@@ -10,11 +10,13 @@ import dataclasses
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import review  # noqa: E402
+import run  # noqa: E402
 
 
 def finding(**over) -> dict:
@@ -150,6 +152,25 @@ class Prompts(unittest.TestCase):
             "Never edit a grader",
         ):
             self.assertIn(needle, text)
+
+    def test_the_worker_prompts_say_what_is_not_an_open_call(self):
+        # an open call stops the chain, and a real worker sent a rule of the handoff back as one
+        for name, text in {
+            "build": run.prompt_for(
+                run="20261227-000000",
+                repo=Path("/r"),
+                doc=SimpleNamespace(id="job-handoff", plan=None),
+                brief=Path("/runs/brief.md"),
+                branch="feature/job-handoff",
+                base="abc123",
+                agents=7,
+            ),
+            "fix": self.prompts()["fix"],
+        }.items():
+            with self.subTest(name):
+                self.assertIn(review.OPEN_CALLS, text)
+        for needle in ("does not settle", "is decided", '"What changed"'):
+            self.assertIn(needle, review.OPEN_CALLS)
 
 
 class Schema(unittest.TestCase):

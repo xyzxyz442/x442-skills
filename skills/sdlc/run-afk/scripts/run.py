@@ -100,6 +100,9 @@ time, test first.
 
 Do not run a skill that waits for a person: superpowers:brainstorming, grilling, and
 superpowers:finishing-a-development-branch. Write an open call in place of a question.
+
+{review.OPEN_CALLS}
+
 The yes to the plan of this run covers sub-agents. You may start up to {agents}. A hook denies each
 call above that number.
 

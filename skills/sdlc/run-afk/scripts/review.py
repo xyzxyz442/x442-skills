@@ -136,6 +136,16 @@ def findings_text(v: Verdict) -> str:
 # --- the prompts --------------------------------------------------------------------------------
 
 
+# An open call makes the handoff ISSUES and stops the chain, so a worker keeps the word for a choice.
+OPEN_CALLS = """An open call is a choice that the handoff does not settle and only the owner can make. It keeps your
+work out of the run branch, and it stops each handoff that waits for this one. So these are not
+open calls:
+- A rule that the handoff states is decided. Build it, also when you would choose differently.
+- A step that the owner always does: the review, the push, the pull request, the merge, the CI.
+- A note about work outside the scope.
+Write a doubt or a note of that kind under "What changed" in the result file."""
+
+
 def review_prompt(
     run: str, repo: Path, id_: str, brief: Path, result: Path, branch: str, base: str
 ) -> str:
@@ -197,6 +207,8 @@ Do not push and do not open a pull request.
 - Never edit a grader, an eval case or a verify-*.sh file to make a check pass.
 - Bring {result} up to date: the status, the evidence for each box, and the open calls. Do not
   commit it.
+
+{OPEN_CALLS}
 
 The yes to the plan of this run covers sub-agents. You may start up to {agents}. A hook denies each
 call above that number.

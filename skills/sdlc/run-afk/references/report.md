@@ -17,7 +17,8 @@ The runner gives each handoff one word. The first row of this table that matches
 The causes of ISSUES, in the order that the runner checks them. The note of the handoff names the
 first one that holds:
 
-1. The worker left an open call.
+1. The worker left an open call. That is a choice the handoff does not settle. The prompt sends any
+   other doubt to `What changed`, which the board shows and which stops nothing.
 2. The worker reports `partial`.
 3. The evidence does not name a box of `## Verify`.
 4. A judge or a frozen path changed, or the session changed a guard hook. Also an uncommitted file
