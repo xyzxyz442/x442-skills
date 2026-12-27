@@ -3,8 +3,9 @@
 `Run.execute` handles each handoff in turn: it waits for the limits, exports the handoff, makes a
 worktree, runs `setup`, starts one build session and runs `verify`. A review session then judges the
 change, and a red `verify` or a `fix` verdict gets a fix session. After that the runner gives the
-word, imports the result, writes the state and hands the handoff back. The report is written at the
-end, whatever happened. `prompt_for` builds the prompt of a build session.
+word, imports the result, writes the state, merges a PASS into the run branch and hands the handoff
+back. The report is written at the end, whatever happened. `prompt_for` builds the prompt of a build
+session.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from typing import Callable
 
 import afkconfig
 import board
+import chain
 import guard
 import report
 import review
@@ -30,7 +32,7 @@ import sessionsettings
 import usage
 from common import Env, GitFailed, Moved, RunStop, child_env, say
 from lock import Lock
-from plan import CONTRACT, WORKER_RULES, Plan, dependency_block
+from plan import CONTRACT, WORKER_RULES, Plan, dependency_block, run_branch
 from procs import (
     SHELL_TIMEOUT,
     Interrupts,
@@ -118,6 +120,9 @@ class Rec:
     # The folder of the last session that could commit: its settings, hooks and logs.
     dir: Path | None = None
     base: str = ""
+    # The commit that the last `verify` ran on. Only this commit can be merged.
+    checked: str | None = None
+    merged: bool = False
     brief: Path | None = None
     # The export claims the lease first and writes the brief after. A handoff is "claimed" from the
     # moment that the export starts, and "exported" only when it returned.
@@ -158,6 +163,9 @@ class Run:
         self.last_reading: dict[str, float | None] = {}
         self.keep_awake: subprocess.Popen | None = None
         self.unlanded: set[str] = set()
+        # The start is read once: the owner can commit in the checkout while the run goes on.
+        start = git(self.repo, "rev-parse", "HEAD").strip()
+        self.chain = chain.Chain(self.repo, run_branch(self.cfg, run_id), start)
 
     # --- records ---
 
@@ -199,6 +207,8 @@ class Run:
                 repo_path=str(self.repo),
                 handoffs=[{"id": d.id, "title": d.title} for d in self.plan.work],
                 refused=[list(r) for r in self.plan.refused],
+                run_branch=self.chain.branch,
+                start_commit=self.chain.start,
             )
             self.snapshot = guard.snapshot(self.repo, self.plan.patterns)
             for doc in self.plan.work:
@@ -386,7 +396,7 @@ class Run:
 
     def handle(self, doc: board.Doc) -> None:
         rec = Rec(doc)
-        rec.blocked_by = dependency_block(self.bd, doc)
+        rec.blocked_by = dependency_block(self.bd, doc, self.chain.merged)
         if rec.blocked_by:
             self.conclude(rec)
             return
@@ -394,7 +404,7 @@ class Run:
         rec.branch, rec.worktree = names(self.repo, doc.id)
         rec.dir = self.dir / f"{doc.id}-build"
         rec.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        rec.base = git(self.repo, "rev-parse", "HEAD").strip()
+        rec.base = self.chain.tip
         self.log(
             "begin",
             id=doc.id,
@@ -676,7 +686,7 @@ class Run:
         cfg, doc = self.cfg, rec.doc
         tree = rec.worktree
         assert tree is not None and rec.dir is not None
-        rec.verify_rc = None
+        rec.verify_rc = rec.checked = None
         if not tree.is_dir():
             rec.end = "worktree-gone"
             return
@@ -700,6 +710,7 @@ class Run:
         if rec.commits == 0 or rec.result is None or rec.result.status == "blocked":
             return
         rec.touched += [f"uncommitted: {p}" for p in unsaved(tree, doc.id)]
+        rec.checked = git(tree, "rev-parse", "HEAD").strip()
         began = self.env.clock()
         rec.verify_rc = self.run_shell("verify", cfg.verify or "false", rec, env)
         minutes = round((self.env.clock() - began) / 60, 2)
@@ -732,6 +743,30 @@ class Run:
 
     # --- the end of one handoff ---
 
+    def unmergeable(self, rec: Rec) -> str | None:
+        """Why the run branch cannot take the work of a handoff that ended well, or None."""
+        if rec.verdict is None or rec.verdict.word != review.SHIP or not rec.checked:
+            return None  # another reason decides the word
+        ref = f"refs/heads/{rec.branch}"
+        if git(self.repo, "rev-parse", ref).strip() != rec.checked:
+            return "the work branch changed after verify"
+        why = self.chain.why_not(rec.checked)
+        if why == chain.MOVED:
+            self.halt(why)  # no later work could be merged either
+        return why
+
+    def merge(self, rec: Rec) -> str | None:
+        """Merge the commit that `verify` checked. Return why it failed, and stop the run then."""
+        assert rec.checked is not None
+        try:
+            self.chain.merge(rec.checked, rec.doc.id)
+        except chain.ChainMoved as err:
+            self.note(f"the merge of {rec.doc.id} failed", str(err))
+            self.halt("the run branch could not take work that passed")
+            return "the merge into the run branch failed"
+        rec.merged = True
+        return None
+
     def conclude(self, rec: Rec) -> None:
         """Give the word, write the board, hand the lease back and log the outcome.
 
@@ -758,6 +793,7 @@ class Run:
                 denials=rec.denials,
                 verdict=rec.verdict.word if rec.verdict else None,
                 review_gap=rec.review_gap,
+                unmergeable=self.unmergeable(rec),
             )
             word, why = report.word(outcome)
             if rec.exported:
@@ -781,6 +817,14 @@ class Run:
                     else:
                         why += f"; {cause}"
                     self.write_state(rec, outcome, word, why, neutral=True)
+            # The merge comes last, when the board has taken every text, so a PASS cannot be lost.
+            if word == report.PASS:
+                failed_merge = self.merge(rec)
+                if failed_merge:
+                    word, why = report.ISSUES, failed_merge
+                    self.write_state(rec, outcome, word, why)
+                else:
+                    why += "; merged into the run branch"
         except Exception as err:  # noqa: BLE001
             self.note(
                 f"the runner failed while it closed {doc.id}",
@@ -798,6 +842,8 @@ class Run:
             branch=rec.branch or None,
             worktree=str(rec.worktree) if rec.worktree else None,
             commits=rec.commits,
+            base=rec.base or None,
+            merged=rec.merged,
             verify_rc=rec.verify_rc,
             end=rec.end,
             denials=[] if withheld else list(rec.denials),

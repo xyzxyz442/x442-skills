@@ -81,6 +81,10 @@ class Words(unittest.TestCase):
             "the review says rework": (changed(verdict="rework"), report.BLOCKED),
             "the review says reject": (changed(verdict="reject"), report.BLOCKED),
             "the review still says fix": (changed(verdict="fix"), report.ISSUES),
+            "the work cannot be merged": (
+                changed(unmergeable="the run branch moved"),
+                report.ISSUES,
+            ),
             "a word that no review gives": (changed(verdict="maybe"), report.GAP),
             "an open call": (
                 changed(result=BriefResult("done", "x", ("A or B? — A — low",))),

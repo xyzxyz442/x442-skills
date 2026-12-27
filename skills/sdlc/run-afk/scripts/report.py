@@ -11,14 +11,15 @@ name that the runner made, or a line that the board accepted. A longer detail st
 which is a private file of the owner.
 
 Events (`kind`):
-  start    run, repo, at, handoffs [{id, title}], refused [[id, reason]]
+  start    run, repo, repo_path, at, handoffs [{id, title}], refused [[id, reason]], run_branch,
+           start_commit
   begin    id, title, branch, worktree
   session  id, role (build, review or fix), model, end, usd, turns, agents, minutes, before, after,
            denials
   verify   id, exit, minutes
   outcome  id, title, word, reason, note, branch, worktree, commits, verify_rc, end, denials,
            touched, missing_boxes, open_calls, verdict, findings (a count), withheld,
-           lease (released, kept or none)
+           base, merged, lease (released, kept or none)
   note     text
   end      at, stopped (the reason of an early end, or null)
   report   doc
@@ -77,6 +78,8 @@ class Outcome:
     # The word of the last review: ship, fix, rework or reject. None when there is no usable one.
     verdict: str | None = None
     review_gap: str | None = None
+    # Why the run branch cannot take the work.
+    unmergeable: str | None = None
 
 
 def _list(items: tuple[str, ...]) -> str:
@@ -119,6 +122,8 @@ def word(o: Outcome) -> tuple[str, str]:
         return ISSUES, f"the evidence does not name: {_list(o.missing_boxes)}"
     if o.touched:
         return ISSUES, f"judge, frozen path or unsaved file: {_list(o.touched)}"
+    if o.unmergeable:
+        return ISSUES, o.unmergeable
     return PASS, "verify is green and the AFK review says ship"
 
 
@@ -204,6 +209,24 @@ def medians(runs: Path, role: str) -> dict[str, float]:
     return {key: statistics.median(values) for key, values in samples.items()}
 
 
+def verify_minutes(runs: Path, repo: str) -> float | None:
+    """The median time of the last 10 `verify` runs of this repository, or None when unknown."""
+    found: list[float] = []
+    try:
+        folders = sorted(p for p in Path(runs).iterdir() if p.is_dir())
+    except OSError:
+        return None
+    for folder in folders:
+        events = Ledger(folder / "ledger.jsonl").events()
+        if any(e.get("kind") == "start" and e.get("repo_path") == repo for e in events):
+            found += [
+                float(e["minutes"])
+                for e in events
+                if e.get("kind") == "verify" and type(e.get("minutes")) in (int, float)
+            ]
+    return statistics.median(found[-HISTORY:]) if found else None
+
+
 # --- the text -----------------------------------------------------------------------------------
 
 
@@ -256,6 +279,14 @@ def _limits(sessions: list[dict]) -> str:
     return "Limits: " + ", ".join([f"session {span(sessions, 'session')}", *weeks])
 
 
+def _run_branch(start: dict, outcomes: list[dict]) -> str:
+    merged = sum(1 for o in outcomes if o.get("merged"))
+    origin = line(start.get("start_commit") or "unknown")[:12]
+    if not merged:
+        return f"Run branch: none, no handoff passed. The start commit is {origin}"
+    return f"Run branch: {line(start['run_branch'])} ({merged} merged), started from {origin}"
+
+
 def render(events: list[dict]) -> str:
     """The report of a run, as Markdown for the board. It uses the events and nothing else."""
     starts = [e for e in events if e.get("kind") == "start"]
@@ -292,6 +323,8 @@ def render(events: list[dict]) -> str:
         f"Started {line(start.get('at', 'unknown'))}, ended {line(end.get('at', 'unknown')) if end else 'unknown'}"
     )
     out.append(_limits(sessions))
+    if start.get("run_branch"):
+        out.append(_run_branch(start, list(outcomes.values())))
     out.append("")
 
     rows = []
@@ -339,6 +372,16 @@ def render(events: list[dict]) -> str:
     ]
     out += [f"- {line(i)} — {d}" for i, d in denied] or ["No call was denied."]
     out.append("")
+
+    built = [(i, o) for i, o in outcomes.items() if o.get("commits") and o.get("base")]
+    if built:
+        out += ["### Branches", ""]
+        out += [
+            f"- {line(i)} — {line(o.get('branch'))} — {line(o['base'])[:12]} — "
+            + ("merged" if o.get("merged") else "not merged")
+            for i, o in built
+        ]
+        out.append("")
 
     touched = [(i, p) for i, o in outcomes.items() for p in (o.get("touched") or [])]
     if touched:
