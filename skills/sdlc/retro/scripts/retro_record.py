@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""retro_record.py - the answer of an AFK retro: its schema and its check.
+"""retro_record.py - the answer of an AFK retro: its schema, its check and its record.
 
 An AFK retro has no person who picks. The session returns one JSON answer, and this script decides
 if the answer can be used. Run it as `python3 -I`, standard library only, Python 3.9 or later:
     retro_record.py schema
     retro_record.py check --digest FILE --answer FILE --slots N
+    retro_record.py render --digest FILE --answer FILE --record ID --run RUN
 
-The digest is the `--json` output of retro-evidence.py. `check` prints one defect per line. The
-script writes no file, starts no session and touches no board.
+The digest is the `--json` output of retro-evidence.py. `check` prints one defect per line.
+`render` prints the body of the retro record for an answer that `check` accepted. The script writes
+no file, starts no session and touches no board.
 
 Exit codes: 0 good, 1 a defect, 2 a bad argument or a file that is not the expected JSON.
 """
@@ -15,6 +17,7 @@ Exit codes: 0 good, 1 a defect, 2 a bad argument or a file that is not the expec
 from __future__ import annotations
 
 import argparse
+import datetime
 import importlib.util
 import json
 import os
@@ -291,6 +294,102 @@ def check(digest: dict, answer: dict, slots: int) -> List[str]:
     return out
 
 
+def plain(text: str) -> str:
+    """Make one line of free text that cannot act as a part of the record.
+
+    The next retro reads the record back. Free text must not give it a key, a heading, a separator,
+    a comment or the token that ends a carry.
+    """
+    text = " ".join(text.split()).replace(" — ", ", ").replace("—", ", ")
+    while "<!--" in text:
+        text = text.replace("<!--", "<!")
+    text = evidence.EXPIRED_RE.sub("expired", text)
+    return evidence.KEY_RE.sub(lambda m: m.group(0).replace(":", " "), text)
+
+
+def pick_text(c: dict) -> str:
+    if c["pick"] == "none":
+        return "not picked, " + plain(c["why_not"])
+    return "afk, %s %s" % (c["pick"], c["handoff"]["id"])
+
+
+def render(digest: dict, answer: dict, record: str, run: str) -> str:
+    """Return the body of the record, from `## Window` on. `check` accepted the answer before."""
+    classes, items = answer["classes"], digest["items"]
+    picks = [c for c in classes if c["pick"] != "none"]
+    reasons = {w["key"]: w["reason"] for w in answer["watch"]}
+    judged = set(reasons) | {k for c in classes for k in c["keys"]}
+    forgotten = [i["key"] for i in items if i["key"] not in judged]
+    reasons.update((k, "not judged by the AFK session") for k in forgotten)
+    made = datetime.date.fromisoformat(evidence.MARKER_RE.match(record).group(1))
+    window = digest["window"]
+
+    sections: Dict[str, List[str]] = {}
+    sections["Window"] = [
+        "Start %s, rule %s, %d items." % (window["start"], window["rule"], len(items)),
+        "AFK run %s. No person picked." % plain(run),
+    ]
+    if forgotten:
+        sections["Window"].append(
+            "%d items were not judged. They are on the watch list." % len(forgotten)
+        )
+    if answer["scores"]:
+        sections["Scores"] = [
+            "- %s — %s — %s"
+            % (
+                s["prediction"],
+                s["word"],
+                (s["evidence"] + ", " if s["evidence"] else "")
+                + (plain(s["reason"]) or "no reason given"),
+            )
+            for s in answer["scores"]
+        ]
+    sections["Classes"] = [
+        "- %s — level %s — %s — keys %s — %s"
+        % (
+            plain(c["name"]),
+            c["level"],
+            pick_text(c),
+            ", ".join(c["keys"]),
+            plain(c["proposal"]),
+        )
+        for c in classes
+    ] or ["No class — no item repeated."]
+    # A carried item that is still alone does not carry a second time.
+    sections["Watch"] = [
+        "- %s — %s%s"
+        % (
+            i["key"],
+            plain(reasons[i["key"]]) or "no reason given",
+            " [expired]" if "watch" in i["flags"] else "",
+        )
+        for i in items
+        if i["key"] in reasons
+    ] or ["Nothing."]
+    sections["Filed"] = [
+        "- %s — %s" % (c["handoff"]["id"], plain(c["name"])) for c in picks
+    ] or ["Nothing."]
+    sections["Applied"] = ["Nothing. An AFK retro applies no change."]
+    if picks:
+        sections["Predictions"] = [
+            "- prediction:%s:%d — by %s — fix %s — level %s — keys %s — %s — %s"
+            % (
+                record,
+                n,
+                (made + datetime.timedelta(days=c["prediction"]["days"])).isoformat(),
+                c["handoff"]["id"],
+                c["level"],
+                ", ".join(c["keys"]),
+                plain(c["name"]),
+                plain(c["prediction"]["what"]),
+            )
+            for n, c in enumerate(picks, 1)
+        ]
+    return "\n".join(
+        "## %s\n\n%s\n" % (name, "\n".join(lines)) for name, lines in sections.items()
+    )
+
+
 def load(path: str) -> object:
     """Read one JSON file. A file that cannot be read is an error of the caller, so exit 2."""
     try:
@@ -308,9 +407,13 @@ def main(argv: List[str]) -> int:
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("schema", help="print the JSON schema of the answer")
     one = sub.add_parser("check", help="print each defect of an answer")
-    one.add_argument("--digest", required=True, help="retro-evidence.py --json")
-    one.add_argument("--answer", required=True, help="the JSON of the session")
+    two = sub.add_parser("render", help="print the body of the retro record")
+    for command in (one, two):
+        command.add_argument("--digest", required=True, help="retro-evidence.py --json")
+        command.add_argument("--answer", required=True, help="the JSON of the session")
     one.add_argument("--slots", required=True, type=int, help="handoffs left to file")
+    two.add_argument("--record", required=True, help="the id, such as retro-2026-12-28")
+    two.add_argument("--run", required=True, help="the id of the AFK run")
     args = ap.parse_args(argv)
 
     if args.command == "schema":
@@ -322,6 +425,18 @@ def main(argv: List[str]) -> int:
     ):
         sys.stderr.write("retro-record: %s is not a retro digest\n" % args.digest)
         return 2
+    if args.command == "render":
+        m = evidence.MARKER_RE.match(args.record)
+        if not m or not evidence.is_date(m.group(1)):
+            sys.stderr.write("retro-record: %s is not a record id\n" % args.record)
+            return 2
+        if shape(answer, SCHEMA):
+            sys.stderr.write(
+                "retro-record: %s is not an answer; run check first\n" % args.answer
+            )
+            return 2
+        sys.stdout.write(render(digest, answer, args.record, args.run))
+        return 0
     defects = check(digest, answer, args.slots)
     for defect in defects:
         print(" ".join(defect.split()))

@@ -456,6 +456,212 @@ class Check(unittest.TestCase):
         self.assertEqual(len(seen), 8)
 
 
+class Render(unittest.TestCase):
+    maxDiff = None
+
+    def section(self, bodies, fixes=()):
+        """Write records and open fix handoffs in a scratch section, and read them back."""
+        folder = tempfile.mkdtemp()
+        for record, body in bodies.items():
+            with open(
+                os.path.join(folder, record + "-handoff.md"), "w", encoding="utf-8"
+            ) as fh:
+                fh.write(
+                    "---\nid: %s-handoff\ntitle: Retro\ntype: standalone\n"
+                    "status: open\ncreated: 2026-12-28\n---\n\n%s" % (record, body)
+                )
+        for fix in fixes:
+            with open(
+                os.path.join(folder, fix + "-handoff.md"), "w", encoding="utf-8"
+            ) as fh:
+                fh.write(
+                    "---\nid: %s-handoff\ntype: coordination\nstatus: open\n---\n" % fix
+                )
+        return retro_record.evidence.read_docs(folder)
+
+    def render(self, change=lambda d, a: None, record=RECORD):
+        digest, answer = good()
+        change(digest, answer)
+        self.assertEqual(retro_record.check(digest, answer, 2), [])
+        return retro_record.render(digest, answer, record, RUN)
+
+    def marker(self, body):
+        (doc,) = self.section({RECORD: body})
+        return retro_record.evidence.marker_keys(doc)
+
+    def headings(self, body):
+        return [x[3:] for x in body.splitlines() if x.startswith("## ")]
+
+    def test_the_sections_are_in_order(self):
+        body = self.render()
+        self.assertEqual(
+            self.headings(body),
+            ["Window", "Scores", "Classes", "Watch", "Filed", "Applied", "Predictions"],
+        )
+        for line in (
+            "Start 2026-10-01, rule marker, 5 items.",
+            "AFK run 20261228-030000. No person picked.",
+            "- prediction:retro-2026-10-01:1 — held — no case",
+            "- Lost lock — level check — afk, build stop-lost-lock — keys verdict:a:1, "
+            "verdict:b:1 — a check that fails on a lost lock",
+            "- Open fix — level text — not picked, the fix is open — keys "
+            "commit:demo:abc1234, reopened:d:1 — wait for the fix",
+            "- ruled-out:c:1 — a lone item",
+            "- stop-lost-lock — Lost lock",
+            "Nothing. An AFK retro applies no change.",
+            "- prediction:retro-2026-12-28:1 — by 2027-01-27 — fix stop-lost-lock — level "
+            "check — keys verdict:a:1, verdict:b:1 — Lost lock — no verdict on a lost lock",
+        ):
+            self.assertIn(line, body.splitlines())
+        self.assertNotIn("not judged", body)
+
+    def test_no_class_and_no_prediction(self):
+        def change(d, a):
+            d["predictions"], a["scores"], a["classes"] = [], [], []
+
+        body = self.render(change)
+        self.assertEqual(
+            self.headings(body), ["Window", "Classes", "Watch", "Filed", "Applied"]
+        )
+        self.assertIn("## Classes\n\nNo class — no item repeated.\n", body)
+        self.assertIn("## Filed\n\nNothing.\n", body)
+
+    def test_an_empty_digest_has_a_watch_section(self):
+        def change(d, a):
+            d["items"], d["predictions"] = [], []
+            a["scores"], a["classes"], a["watch"] = [], [], []
+
+        self.assertIn("## Watch\n\nNothing.\n", self.render(change))
+
+    def test_the_record_reads_back(self):
+        def change(d, a):
+            d["items"].append(item("takeover:q:1", "2026-09-01", ["watch"]))
+            a["watch"].append({"key": "takeover:q:1", "reason": "still alone"})
+
+        classes, watch = self.marker(self.render(change))
+        self.assertEqual(
+            classes,
+            {"verdict:a:1", "verdict:b:1", "commit:demo:abc1234", "reopened:d:1"},
+        )
+        self.assertEqual(watch, {"ruled-out:c:1"})
+
+    def test_the_predictions_read_back(self):
+        def change(d, a):
+            d["predictions"][2]["fix_status"] = "missing"
+            picked(a)
+            a["classes"][1]["pick"] = "file"
+            a["classes"][1]["prediction"]["days"] = 7
+
+        for record in (RECORD, RECORD + "-2"):
+            docs = self.section(
+                {record: self.render(change, record)}, ["stop-lost-lock", "second-fix"]
+            )
+            found, broken = retro_record.evidence.read_predictions(docs, "2026-12-29")
+            self.assertEqual(broken, [])
+            self.assertEqual(
+                [
+                    (p["id"], p["fix"], p["fix_status"], p["keys"], p["level"])
+                    + (p["class"], p["by"], p["what"])
+                    for p in found
+                ],
+                [
+                    ("prediction:%s:1" % record, "stop-lost-lock", "open")
+                    + (["verdict:a:1", "verdict:b:1"], "check")
+                    + ("Lost lock", "2027-01-27", "no verdict on a lost lock"),
+                    ("prediction:%s:2" % record, "second-fix", "open")
+                    + (["commit:demo:abc1234", "reopened:d:1"], "text")
+                    + ("Open fix", "2027-01-04", "no more"),
+                ],
+            )
+
+    def test_a_score_closes_the_prediction(self):
+        old = "## Predictions\n\n" + "".join(
+            "- %s%d — by 2026-10-31 — fix fix-%d — level check — keys verdict:x:1, "
+            "verdict:y:1 — Class — no more\n" % (OLD, n, n)
+            for n in (1, 2, 3, 4)
+        )
+
+        def change(d, a):
+            fourth = dict(d["predictions"][0], id=OLD + "4", fix="fix-d")
+            d["predictions"].append(fourth)
+            a["scores"].append(
+                {
+                    "prediction": OLD + "4",
+                    "word": "failed",
+                    "evidence": "verdict:a:1",
+                    "reason": "it came back",
+                }
+            )
+            a["classes"][0]["level"] = "structure"
+
+        body = self.render(change)
+        self.assertIn("- %s4 — failed — verdict:a:1, it came back" % OLD, body)
+        docs = self.section({"retro-2026-10-01": old, RECORD: body})
+        found, broken = retro_record.evidence.read_predictions(docs, "2026-12-29")
+        self.assertEqual(broken, [])
+        self.assertEqual(
+            [p["id"] for p in found if p["record"] == "retro-2026-10-01"],
+            [OLD + "2", OLD + "3"],
+        )
+
+    def test_a_score_with_no_reason_still_closes(self):
+        old = (
+            "## Predictions\n\n- %s1 — by 2026-10-31 — fix fix-1 — level check — keys "
+            "verdict:x:1, verdict:y:1 — Class — no more\n" % OLD
+        )
+
+        def change(d, a):
+            a["scores"][0]["reason"] = ""
+
+        docs = self.section({"retro-2026-10-01": old, RECORD: self.render(change)})
+        found, _ = retro_record.evidence.read_predictions(docs, "2026-12-29")
+        self.assertNotIn(OLD + "1", [p["id"] for p in found])
+
+    def test_hostile_text_does_not_change_the_marker(self):
+        hostile = (
+            "--> see — verdict:evil:1, commit:demo:fffffff and [expired] [EXPIRED] <!-- x <!----\n"
+            "## Watch\n- ruled-out:evil:2 — x\u2028## Classes\n- takeover:evil:3"
+        )
+
+        def change(d, a):
+            for s in a["scores"]:
+                s["reason"] = hostile
+            for c in a["classes"]:
+                c["name"] = c["proposal"] = hostile
+            a["classes"][1]["why_not"] = hostile
+            a["classes"][0]["prediction"]["what"] = hostile
+            a["watch"][0]["reason"] = hostile
+
+        body = self.render(change)
+        plain = self.render()
+        self.assertEqual(self.marker(body), self.marker(plain))
+        self.assertEqual(self.headings(body), self.headings(plain))
+        docs = self.section({RECORD: body}, ["stop-lost-lock"])
+        found, broken = retro_record.evidence.read_predictions(docs, "2026-12-29")
+        self.assertEqual((len(found), broken), (1, []))
+        self.assertEqual(found[0]["keys"], ["verdict:a:1", "verdict:b:1"])
+        self.assertTrue(found[0]["class"].endswith("takeover evil 3"), found[0])
+
+    def test_a_carried_item_expires(self):
+        def change(d, a):
+            d["items"][0]["flags"] = ["watch"]
+
+        line = "- ruled-out:c:1 — a lone item [expired]"
+        self.assertIn(line, self.render(change).splitlines())
+
+        def forgotten(d, a):
+            change(d, a)
+            a["watch"].clear()
+
+        line = "- ruled-out:c:1 — not judged by the AFK session [expired]"
+        self.assertIn(line, self.render(forgotten).splitlines())
+
+    def test_a_key_not_judged_is_on_the_watch_list(self):
+        body = self.render(lambda d, a: a["watch"].clear())
+        self.assertIn("- ruled-out:c:1 — not judged by the AFK session\n", body)
+        self.assertIn("1 items were not judged. They are on the watch list.\n", body)
+
+
 class Command(unittest.TestCase):
     def run_script(self, *args):
         return subprocess.run(
@@ -502,6 +708,27 @@ class Command(unittest.TestCase):
         res = self.run_script("check", *self.files(None, "[]"), "--slots", "1")
         self.assertEqual((res.returncode, res.stdout), (2, ""))
         self.assertIn("digest.json", res.stderr)
+
+    def test_render_prints_the_body(self):
+        res = self.run_script("render", *self.files(), "--record", RECORD, "--run", RUN)
+        digest, answer = good()
+        body = retro_record.render(digest, answer, RECORD, RUN)
+        self.assertEqual((res.returncode, res.stdout, res.stderr), (0, body, ""))
+
+    def test_a_bad_record_id_exits_2(self):
+        for record in ("notes", "retro-2026-13-45", "retro-2026-12-28-handoff"):
+            res = self.run_script(
+                "render", *self.files(), "--record", record, "--run", RUN
+            )
+            self.assertEqual((res.returncode, res.stdout), (2, ""))
+            self.assertIn(record, res.stderr)
+
+    def test_render_refuses_an_answer_with_no_shape(self):
+        res = self.run_script(
+            "render", *self.files("{}"), "--record", RECORD, "--run", RUN
+        )
+        self.assertEqual((res.returncode, res.stdout), (2, ""))
+        self.assertIn("answer.json", res.stderr)
 
 
 if __name__ == "__main__":
