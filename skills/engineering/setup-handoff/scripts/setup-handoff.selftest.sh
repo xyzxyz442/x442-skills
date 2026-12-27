@@ -840,14 +840,8 @@ WT="$WR/.claude/worktrees/topic"
 git -C "$WR" worktree add -q -b topic "$WT" > /dev/null 2>&1
 (cd "$WR" && "$WB/handoff" new nested-demo --title "Nested demo" --audience "$(basename "$WR")") > /dev/null 2>&1
 nhook() { # kind root -> what the wired, committed command prints there
-  python3 -I - "$2/.claude/settings.json" "$1" << 'PY' > "$FAKE_TRACKER_STATE.cmd"
-import json, sys
-for groups in json.load(open(sys.argv[1]))["hooks"].values():
-    for g in groups:
-        for h in g["hooks"]:
-            if "--kind %s " % sys.argv[2] in h["command"]:
-                print(h["command"])
-PY
+  jq -r --arg kind "--kind $1 " '.hooks[][].hooks[].command | select(contains($kind))' \
+    "$2/.claude/settings.json" > "$FAKE_TRACKER_STATE.cmd"
   printf '{"session_id":"nested-s","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$WB/nested-demo-handoff.md" \
     | (cd "$2" && CLAUDE_PROJECT_DIR="$2" bash "$FAKE_TRACKER_STATE.cmd" 2>&1)
 }
