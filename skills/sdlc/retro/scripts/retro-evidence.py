@@ -360,7 +360,9 @@ def top_folders(repo: str, sha: str) -> str:
 def commit_items(
     repo: str, start: str, watch: Set[str]
 ) -> Optional[List[Dict[str, object]]]:
+    # The name goes into the key, so it keeps only what KEY_RE can read back from a record.
     name = os.path.basename(os.path.abspath(repo))
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("._-") or "repo"
     if git(repo, ["rev-parse", "--git-dir"]) is None:
         return None
     if git(repo, ["rev-parse", "--verify", "-q", "HEAD"]) is None:

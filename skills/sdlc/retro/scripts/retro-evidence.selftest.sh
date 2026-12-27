@@ -461,6 +461,18 @@ case "$(pj "$T/out.json" "$KEYS")" in
   *) ok commit-window-edge ;;
 esac
 
+# ---------------------------------------------------------------- repo-name
+# A record must be able to cite the key of each commit, whatever the name of the repo folder is.
+T="$SCRATCH/reponame"
+plain "$T/sec/p-handoff.md" p
+for name in "my repo" .dotrepo; do
+  mkdir -p "$T/$name"
+  git -C "$T/$name" init -q
+  gc "$T/$name" 2026-11-05 "fix(bug): a" a.py
+done
+ev "$T/sec" --repo "$T/my repo" --repo "$T/.dotrepo" --since 2026-11-01 --json > "$T/out.json" 2> /dev/null
+expect repo-name "commit:dotrepo,commit:my-repo" "$(pj "$T/out.json" '",".join(sorted(i["key"].rsplit(":", 1)[0] for i in d["items"]))')"
+
 # ---------------------------------------------------------------- no-date
 # A doc with no updated or created date cannot be placed in the window. Say so, do not drop it silently.
 T="$SCRATCH/nodate"
