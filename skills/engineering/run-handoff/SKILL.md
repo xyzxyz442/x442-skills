@@ -87,7 +87,7 @@ handoff never reaches that judgment — it is a gate above it. A `sensitivity` v
 not know, such as a typo, is handled as `restricted`.
 
 Keep credential VALUES out of every doc regardless of sensitivity. The write path scans `new`,
-`release`, and `import --result` for anything shaped like a credential and refuses to write it,
+`release`, `import`, and `import --result` for anything shaped like a credential and refuses to write it,
 naming the rule that matched, never the value. Record a credential's NAME — an env var or
 secret-manager reference — never its value.
 
@@ -579,7 +579,8 @@ handoff release <id> --status done --verified-by "<how you verified LIVE code>"
 - **A release refused for looking like a secret is not a bug to route around.** Redact the
   `--verified-by`/`--blocked-on`/note text and re-run. Reach for `--force-secret "<reason>"` only
   when it is a genuine false positive, and say concretely why the match is safe — the override is
-  recorded on the doc's Activity log, not silently applied.
+  recorded on the doc's Activity log, not silently applied. `handoff scan <file>` checks a file with
+  the same rules before you import it.
 
 ## Approval
 
