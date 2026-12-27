@@ -33,11 +33,12 @@ END = "<!-- handoff:end -->"
 # A shared board may also be cloned inside the repo (ADR 0044). A board wired from inside the repo has
 # one place only, so it keeps the one-place paragraph. Mirrors is_shared() in merge-hooks.py.
 MISSING_SHARED = """\
-If `PLACEHOLDER_HANDOFF_DIR/` does not exist, look for the board at `.agents/handoff/` in this repo,
-and use that path in every command here. If neither exists, the team board is not cloned on this
-machine: ask the user where to clone it, and follow the session-start message. Do not run
-setup-handoff and do not create the folder by hand. A new local board has no remote, so nobody else
-sees its leases."""
+If `PLACEHOLDER_HANDOFF_DIR/` does not exist, use the board path that the session-start message names.
+This is usual in a git worktree. With no such path, look for the board at `.agents/handoff/` in this
+repo, then at the same two places in the main checkout. Use the path you find in every command here.
+If none exists, the team board is not cloned on this machine: ask the user where to clone it, and
+follow the session-start message. Do not run setup-handoff and do not create the folder by hand. A
+new local board has no remote, so nobody else sees its leases."""
 MISSING_IN_REPO = """\
 If `PLACEHOLDER_HANDOFF_DIR/` does not exist, the team board is not cloned on this machine: clone
 the team board repository there. Do not run setup-handoff and do not create the folder by hand — a
@@ -134,6 +135,8 @@ def _selftest() -> int:
     # ADR 0044: only a shared board has a second place to look.
     para = "PLACEHOLDER_MISSING_BOARD"
     assert "look for the board at `.agents/handoff/`" in render(para, "../handoff")
+    # A worktree has neither place, and an agent there must not conclude that nobody cloned the board.
+    assert "in the main checkout" in render(para, "../handoff")
     for own in (".agents/handoff", ".claude/handoff"):
         assert "look for the board" not in render(para, own), own
     for where in ("../handoff", ".agents/handoff"):
