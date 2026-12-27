@@ -711,5 +711,14 @@ keys = "ruled-out:a:1 ruled-out:a:2 verdict:b:1 reopened:c:1 takeover:c:1 re-rev
 print(",".join(k for k in keys if k not in s))' "$SCRATCH/kinds/out.md")"
 expect markdown "" "$miss"
 
+# ---------------------------------------------------------------- test_retro_record.py
+# CI calls this file only, so the tests of the AFK answer run from here.
+if out="$(python3 -I "$HERE/test_retro_record.py" 2>&1)"; then
+  ok test_retro_record.py
+else
+  bad test_retro_record.py "the unittest failed"
+  printf '%s\n' "$out"
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
