@@ -19,7 +19,8 @@ for sharing later.
 > [`repair-handoff`](skills/engineering/repair-handoff/SKILL.md),
 > [`register-cross-repo-handoff`](skills/engineering/register-cross-repo-handoff/SKILL.md)) — all
 > five _beta_. `skills/productivity/` holds
-> [`release-announcement`](skills/productivity/release-announcement/SKILL.md) _(beta)_,
+> [`release-announcement`](skills/productivity/release-announcement/SKILL.md) _(beta)_ and
+> [`research`](skills/productivity/research/SKILL.md) _(beta)_,
 > `skills/sdlc/` holds seven phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
 > [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_,
 > [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_,
@@ -49,7 +50,7 @@ The design these skills share — and what they wire into the repos they touch:
 
 - [x] **Iteration 0** — bootstrap: AI context files ([AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), [ANTIGRAVITY.md](ANTIGRAVITY.md), [GEMINI.md](GEMINI.md), [.github/copilot-instructions.md](.github/copilot-instructions.md)), license, editor config, dev-loop scripts under `scripts/`.
 - [x] **Iteration 1** — first skills land under `skills/engineering/`: [`initial-project`](skills/engineering/initial-project/SKILL.md), [`setup-project-tooling`](skills/engineering/setup-project-tooling/SKILL.md) _(experimental at the time; now beta)_, and [`setup-graph-hooks`](skills/engineering/setup-graph-hooks/SKILL.md) (both of which `initial-project` offers to run on completion).
-- [ ] **Iteration 2** — the eval harness — fixtures, graders, and A/B benchmarks that score what a skill actually produces — lands in [`harness/`](harness/README.md), specced by [docs/harness-structure.md](docs/harness-structure.md) and built on the per-skill read-only `verify-*.sh` checkers. Shipped so far: the shared graders (in `check-skill`) plus **twenty-four** workspaces — twenty-three grading the shipped skills (including a behavioral `setup-graph-hooks` fixture that proves the wired hooks actually steer a search), plus `agents-md-blocks-workspace` for the cross-skill `AGENTS.md` managed-block invariant no single-skill workspace can catch, and the first committed benchmark iterations — deterministic `+1.00` A/B runs for [`setup-graph-hooks`](harness/setup-graph-hooks-workspace/iterations/iteration-1) and [`setup-project-tooling`](harness/setup-project-tooling-workspace/iterations/iteration-1) that exercise the grade → aggregate → benchmark pipeline end-to-end. All three tiers of [`check-skill`](skills/engineering/check-skill/SKILL.md) have shipped, and the first **agent** A/B (LLM-driven, to measure whether a skill helps a model) is committed for [`review-handoff`](harness/review-handoff-workspace/iterations/iteration-1). Still open: an agent A/B for the other skills.
+- [ ] **Iteration 2** — the eval harness — fixtures, graders, and A/B benchmarks that score what a skill actually produces — lands in [`harness/`](harness/README.md), specced by [docs/harness-structure.md](docs/harness-structure.md) and built on the per-skill read-only `verify-*.sh` checkers. Shipped so far: the shared graders (in `check-skill`) plus **twenty-five** workspaces — twenty-four grading the shipped skills (including a behavioral `setup-graph-hooks` fixture that proves the wired hooks actually steer a search), plus `agents-md-blocks-workspace` for the cross-skill `AGENTS.md` managed-block invariant no single-skill workspace can catch, and the first committed benchmark iterations — deterministic `+1.00` A/B runs for [`setup-graph-hooks`](harness/setup-graph-hooks-workspace/iterations/iteration-1) and [`setup-project-tooling`](harness/setup-project-tooling-workspace/iterations/iteration-1) that exercise the grade → aggregate → benchmark pipeline end-to-end. All three tiers of [`check-skill`](skills/engineering/check-skill/SKILL.md) have shipped, and the first **agent** A/B (LLM-driven, to measure whether a skill helps a model) is committed for [`review-handoff`](harness/review-handoff-workspace/iterations/iteration-1). Still open: an agent A/B for the other skills.
 - [ ] **Iteration 3** — TBD. <!-- TODO -->
 
 ## Layout
@@ -99,7 +100,8 @@ The design these skills share — and what they wire into the repos they touch:
     │   ├── ground/                 # SKILL.md + scripts/  (beta)
     │   └── promote/                # SKILL.md  (beta)
     ├── productivity/               # category README + skills
-    │   └── release-announcement/   # SKILL.md only  (beta)
+    │   ├── release-announcement/   # SKILL.md only  (beta)
+    │   └── research/               # SKILL.md + scripts/  (beta)
     └── personal/                   # category README  (not promoted — --personal)
 ```
 
@@ -182,8 +184,8 @@ scripts for Antigravity / Gemini / Copilot land in a later iteration.
 
 ## Skills overview
 
-Twenty-five skills: seventeen under [`engineering`](skills/engineering/), seven under
-[`sdlc`](skills/sdlc/), and one under [`productivity`](skills/productivity/). The
+Twenty-six skills: seventeen under [`engineering`](skills/engineering/), seven under
+[`sdlc`](skills/sdlc/), and two under [`productivity`](skills/productivity/). The
 [`personal`](skills/personal/) category holds none now (not
 promoted — install with `--personal`). The [skills catalog](skills/README.md) has the full detail
 (status, prerequisites, verification harness, conventions).
@@ -242,6 +244,7 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 | Skill                                                                       | Status | What it does                                                                                                                                                |
 | --------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`release-announcement`](skills/productivity/release-announcement/SKILL.md) | `beta` | Turns a tagged version and its changelog into a user-facing announcement shaped for its channel (GitHub release, Slack, email). Can emit a second language. |
+| [`research`](skills/productivity/research/SKILL.md)                         | `beta` | Sends one approved question to the Antigravity CLI as a second search engine, opens the page behind each claim that matters, and recommends one next step.  |
 
 This repo dogfoods `setup-graph-hooks` on itself — see [`.claude/`](.claude/) and [`.mcp.json`](.mcp.json).
 

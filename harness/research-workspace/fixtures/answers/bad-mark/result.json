@@ -1,0 +1,21 @@
+{
+  "status": "ok",
+  "searches": 4,
+  "seconds": 200,
+  "claims": [
+    {
+      "claim": "The tool has a turn limit.",
+      "url": "https://example.com/docs",
+      "source_date": "unknown",
+      "source_type": "official"
+    },
+    {
+      "claim": "The tool has a spend cap.",
+      "url": "https://example.com/blog",
+      "source_date": "unknown",
+      "source_type": "blog"
+    }
+  ],
+  "dropped": 0,
+  "gaps": ["No page states a spend limit."]
+}

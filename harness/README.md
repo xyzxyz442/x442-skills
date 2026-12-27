@@ -44,6 +44,7 @@ harness/
 ├── run-afk-workspace/
 ├── ground-workspace/
 ├── promote-workspace/
+├── research-workspace/
 └── agents-md-blocks-workspace/     # cross-skill: the shared AGENTS.md managed-block invariant
 ```
 

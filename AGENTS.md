@@ -100,6 +100,7 @@ One line per skill, by category. A skill is `beta` unless marked. The
   - `promote` — propose one page for a vault from finished work.
 - `productivity`
   - `release-announcement` — turn a release into an announcement for its channel.
+  - `research` — send one question to a second search engine and check each claim.
 
 **New to a suite?** The [usage guides](docs/usage/README.md) are the layer above `SKILL.md` — what
 a suite is for, what a real run looks like, and which situations it answers. The

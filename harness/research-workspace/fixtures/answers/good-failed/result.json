@@ -1,0 +1,5 @@
+{
+  "status": "failed",
+  "reason": "timeout",
+  "detail": "no answer after 480 seconds"
+}

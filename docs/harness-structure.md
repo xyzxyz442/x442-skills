@@ -8,7 +8,7 @@ read-only `verify-*.sh` checkers each skill already ships.
 This document is the **contract**; [harness/](../harness/README.md) is the implementation.
 
 - **All porting-checklist steps are done.** The shared library (in the `check-skill` skill), the
-  `.gitignore` entries, `harness/README.md`, and **twenty-four** workspaces. Twenty-three cover every
+  `.gitignore` entries, `harness/README.md`, and **twenty-five** workspaces. Twenty-four cover every
   shipped skill:
   - the project-setup and graph suites: `initial-project-workspace/`,
     `setup-project-tooling-workspace/`, `setup-graph-hooks-workspace/`,
@@ -28,9 +28,11 @@ This document is the **contract**; [harness/](../harness/README.md) is the imple
     `proofs` case replays good and bad runs to prove the grader. The last one runs the real runner of the
     skill against a fake `claude`, a scratch repository, a scratch board and a scratch home folder;
   - the knowledge skills: `ground-workspace/` and `promote-workspace/`, which grade the script of
-    `ground` over two sample vaults.
+    `ground` over two sample vaults;
+  - `research-workspace/`, which runs the script of `research` with a fake `agy` and grades the format
+    of the answer.
 
-  The twenty-fourth workspace, `agents-md-blocks-workspace/`, is the first that names an INVARIANT
+  The twenty-fifth workspace, `agents-md-blocks-workspace/`, is the first that names an INVARIANT
   rather than a skill — see [Cross-skill workspaces](#cross-skill-workspaces). Every grader has been
   exercised against its fixtures — post-state fixtures score 1.00, the unwired pre-states and
   drifted repair targets score 0.00.
