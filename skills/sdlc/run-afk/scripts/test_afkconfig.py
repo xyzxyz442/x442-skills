@@ -7,11 +7,13 @@ Run: python3 -I test_afkconfig.py
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -228,6 +230,23 @@ class Cascade(unittest.TestCase):
             self.load()
         self.assertIn(str(path), str(cm.exception))
         self.assertIn("reviewPluginsOff", str(cm.exception))
+
+    def test_a_git_that_cannot_answer_counts_as_a_work_tree(self):
+        # "I could not tell" must not let a planted file turn a guard off
+        put(self.work, {"reviewPluginsOff": ["guard@acme"]})
+        self.assertEqual(self.load().review_plugins_off, ("guard@acme",))
+        tools = self.root / "bin"
+        tools.mkdir()
+        with mock.patch.dict(os.environ, {"PATH": str(tools)}):
+            with self.assertRaises(afkconfig.ConfigError):
+                self.load()
+            fake = tools / "git"
+            fake.write_text(
+                "#!/bin/sh\necho 'fatal: detected dubious ownership' >&2\nexit 128\n"
+            )
+            fake.chmod(0o755)
+            with self.assertRaises(afkconfig.ConfigError):
+                self.load()
 
     def test_sources_lists_the_files_read(self):
         a = put(self.home, {"limits": {"handoffs": 5}})

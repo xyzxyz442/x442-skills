@@ -143,7 +143,7 @@ open calls:
 - A rule that the handoff states is decided. Build it, also when you would choose differently.
 - A step that the owner always does: the review, the push, the pull request, the merge, the CI.
 - A note about work outside the scope.
-Write a doubt or a note of that kind under "What changed" in the result file."""
+Write a doubt about a decided rule, or such a note, under "What changed" in the result file."""
 
 
 def review_prompt(
@@ -203,7 +203,7 @@ Do not push and do not open a pull request.
 - Find the cause of each finding first, as x442-debug does. Then write a test that fails, where one
   fits, and make it pass.
 - Commit the fix on the branch.
-- When a finding is wrong, change nothing for it. Write an open call that says why.
+- When a finding is wrong, change nothing for it, and say why under "What changed".
 - Never edit a grader, an eval case or a verify-*.sh file to make a check pass.
 - Bring {result} up to date: the status, the evidence for each box, and the open calls. Do not
   commit it.

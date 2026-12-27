@@ -171,6 +171,9 @@ class Prompts(unittest.TestCase):
                 self.assertIn(review.OPEN_CALLS, text)
         for needle in ("does not settle", "is decided", '"What changed"'):
             self.assertIn(needle, review.OPEN_CALLS)
+        # the fix prompt must not ask for an open call where the rule above says it is none
+        self.assertNotIn("Write an open call that says why", self.prompts()["fix"])
+        self.assertIn('say why under "What changed"', self.prompts()["fix"])
 
 
 class Schema(unittest.TestCase):

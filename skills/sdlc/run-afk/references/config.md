@@ -9,11 +9,12 @@ The layers are the home folder, then each folder from the root of the disk down 
 
 - **The home layer** is `~/.agents/afk.json`. It is the user layer, and it can set every value,
   also a higher limit.
-- **Every other layer** can only tighten. It can set a lower limit, and it can add entries to
-  `branches.protected`, `judges` and `frozen`. A higher limit in such a file is ignored.
+- **Every other layer** can only tighten a limit. It can add entries to `branches.protected`, `judges`,
+  `frozen` and `reviewPluginsOff`. A higher limit in such a file is ignored.
 - **`setup` and `verify`** belong to the repository. The file nearest to the repository wins.
 - **A file inside a git work tree** may not set `models`, `branches.run` or `reviewPluginsOff`. The file
-  is committable, so a planted file could otherwise choose the model of a run, or turn off a guard.
+  is committable, so a planted file could otherwise choose the model of a run, or turn off a guard. When
+  git cannot say if a folder is in a work tree, the file counts as inside one.
 
 A bad file, an unknown key or a value out of range refuses the command. The message names the file.
 
@@ -113,8 +114,8 @@ session thought of its own work, so it does not start cold. List such a plugin i
 | `reviewPluginsOff`             | none                                     | Plugins that a review session starts without. A list in a workspace file adds to the one it finds. See above                                                                                                                                                               |
 | `setup`, `verify`              | none                                     | See above                                                                                                                                                                                                                                                                  |
 
-**A list in the home file replaces the default.** This holds for `branches.protected`, `judges` and
-`frozen`. A list in a workspace or repository file adds to the list that it finds. So a home list must
+**A list in the home file replaces the default.** This holds for `branches.protected`, `judges`,
+`frozen` and `reviewPluginsOff`. A list in a workspace or repository file adds to the list that it finds. So a home list must
 repeat each default that you want to keep, or the default is gone. The same file may set a lower limit
 and nothing else changes.
 

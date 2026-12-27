@@ -328,16 +328,20 @@ def _ancestors(scope: str) -> list[str]:
 
 
 def _in_git_worktree(folder: str) -> bool:
+    """True when folder is in a git work tree, and also when git cannot say."""
     try:
         r = subprocess.run(
             ["git", "-C", folder, "rev-parse", "--is-inside-work-tree"],
             capture_output=True,
             text=True,
             timeout=5,
+            env={**os.environ, "LC_ALL": "C"},
         )
-        return r.returncode == 0 and r.stdout.strip() == "true"
     except Exception:  # noqa: BLE001
-        return False
+        return True
+    if r.returncode == 0:
+        return r.stdout.strip() != "false"
+    return "not a git repository (or any" not in r.stderr
 
 
 def _apply_home(cur: dict, part: dict) -> None:

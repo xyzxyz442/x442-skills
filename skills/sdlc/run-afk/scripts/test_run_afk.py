@@ -1545,6 +1545,23 @@ class Reviews(Fast):
         self.assertLess(state.index("verdict — ship"), state.index("verdict — fix"))
         self.assertNotIn("output 2", state)
 
+    def test_only_the_reviews_of_a_run_start_without_the_listed_plugins(self):
+        self.config(verify="true", reviewPluginsOff=["mem@acme"])
+        self.run_one(self.build(), verdict_line("fix", 1), self.fix(), verdict_line())
+        off = {
+            f.parent.name: json.loads(f.read_text()).get("enabledPlugins")
+            for f in self.runs()[-1].glob("*/settings.json")
+        }
+        self.assertEqual(
+            off,
+            {
+                "job-handoff-build": None,
+                "job-handoff-review-1": {"mem@acme": False},
+                "job-handoff-fix-1": None,
+                "job-handoff-review-2": {"mem@acme": False},
+            },
+        )
+
     def test_a_second_fix_verdict_is_issues(self):
         out = self.run_one(
             self.build(), verdict_line("fix", 1), self.fix(), verdict_line("fix", 3)
