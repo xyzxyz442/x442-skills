@@ -1,6 +1,6 @@
 ---
 name: x442-debug
-description: Use when a bug, failing test, crash, wrong output or performance regression needs its cause found — "debug this", "why does this fail", "this test is red", "it broke after the upgrade", or a pasted stack trace or error log. Builds a loop that goes red on the bug before any theory, disproves hypotheses before trusting them, keeps every ruled-out theory on the handoff board so it survives compaction, and closes only with a test that failed before the fix. Chains after run-handoff.
+description: Use when a bug, failing test, crash, wrong output or performance regression needs its cause found — "debug this", "fix this bug", "it gives X but should be Y", "why does this fail", "this test is red", "it broke after the upgrade", or a pasted stack trace or error log. Builds a loop that goes red on the bug before any theory, disproves hypotheses before trusting them, keeps every ruled-out theory on the handoff board so it survives compaction, and closes only with a test that failed before the fix. Chains after run-handoff.
 ---
 
 # x442-debug
