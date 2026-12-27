@@ -829,6 +829,38 @@ printf '{"board": ".agents/handoff"}\n' > "$SR/.agents/handoff.local.json"
 chk "with an in-repo clone, the verifier accepts the committed hook commands" "pass" "$(vfind "$SR" tool.hook.current)"
 chk "and the committed AGENTS.md block" "pass" "$(vfind "$SR" agents.block)"
 
+printf '\nA nested worktree uses the board of the main checkout\n'
+WB="$(mkgitboard)"
+"$INSTALLER" --board-only "$WB" > /dev/null 2>&1
+WR="$(mkparentrepo)"
+"$INSTALLER" "$WR" --tools claude --primary claude --topology cross-repo --handoff-dir "$WB" > /dev/null 2>&1
+git -C "$WR" add -A > /dev/null 2>&1
+git -C "$WR" -c user.name=t -c user.email=t@example.invalid commit -q --no-verify -m wired
+WT="$WR/.claude/worktrees/topic"
+git -C "$WR" worktree add -q -b topic "$WT" > /dev/null 2>&1
+(cd "$WR" && "$WB/handoff" new nested-demo --title "Nested demo" --audience "$(basename "$WR")") > /dev/null 2>&1
+nhook() { # kind root -> what the wired, committed command prints there
+  python3 -I - "$2/.claude/settings.json" "$1" << 'PY' > "$FAKE_TRACKER_STATE.cmd"
+import json, sys
+for groups in json.load(open(sys.argv[1]))["hooks"].values():
+    for g in groups:
+        for h in g["hooks"]:
+            if "--kind %s " % sys.argv[2] in h["command"]:
+                print(h["command"])
+PY
+  printf '{"session_id":"nested-s","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$WB/nested-demo-handoff.md" \
+    | (cd "$2" && CLAUDE_PROJECT_DIR="$2" bash "$FAKE_TRACKER_STATE.cmd" 2>&1)
+}
+chk "the demo handoff exists" "yes" "$([ -f "$WB/nested-demo-handoff.md" ] && echo yes || echo no)"
+chk_contains "main checkout: session start lists the board" "$(nhook sessionstart "$WR")" "nested-demo-handoff"
+chk_contains "main checkout: an unleased doc is denied" "$(nhook pretool-edit "$WR")" '"deny"'
+chk_contains "nested worktree: session start lists the board" "$(nhook sessionstart "$WT")" "nested-demo-handoff"
+WDENY="$(nhook pretool-edit "$WT")"
+chk_contains "nested worktree: an unleased doc is denied" "$WDENY" '"deny"'
+WCLAIM="$(printf '%s' "$WDENY" | sed -n 's|.*before editing: \([^ ]*/handoff\) claim.*|\1|p')"
+chk "nested worktree: the claim command in the message exists" "yes" \
+  "$([ -n "$WCLAIM" ] && (cd "$WT" && [ -x "$WCLAIM" ]) && echo yes || echo "no ($WCLAIM)")"
+
 SC="$(mkparentrepo)"
 "$INSTALLER" "$SC" --tools claude --primary claude --handoff-dir .claude/handoff > /dev/null 2>&1
 chk "a single-repo board at a custom path never falls back to another board" "0" \
