@@ -280,6 +280,16 @@ _Avoid_: pattern, theme
 **Retro record**:
 The standalone board doc that a retro writes, which marks where the next retro starts.
 
+**Prediction**:
+What a picked fix must stop, and by which date. An AFK retro writes one for each pick, in its **retro
+record**. The clock starts when the fix is done on the board.
+_Avoid_: forecast, goal, bet
+
+**Score**:
+The word that a later retro gives to a **prediction**: `held`, `failed`, `too early` or `not merged`.
+The first two close it.
+_Avoid_: grade, verdict, result
+
 ## Document
 
 **Type**:
