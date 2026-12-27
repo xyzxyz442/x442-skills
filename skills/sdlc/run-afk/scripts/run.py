@@ -434,9 +434,11 @@ class Run:
                 self.note(f"setup of {doc.id} exited {code}")
                 return
 
-        spec = session.Spec(
-            role="build",
-            prompt=prompt_for(
+        res = self.start(
+            rec,
+            "build",
+            added,
+            prompt_for(
                 self.id,
                 self.repo,
                 doc,
@@ -445,6 +447,33 @@ class Run:
                 rec.base,
                 cfg.agents_per_session,
             ),
+        )
+        if res.end != "ok":
+            with contextlib.suppress(GitFailed, ValueError):
+                self.count_commits(rec)
+            return
+        self.inspect(rec, env)
+
+    def start(
+        self,
+        rec: Rec,
+        role: str,
+        added: dict[str, str],
+        prompt: str,
+        *,
+        schema: dict | None = None,
+        agents: int | None = None,
+        read_only: bool = False,
+    ) -> session.Result:
+        """Run one session in `rec.dir`, log it, and check the protected branches after it.
+
+        `added` is the environment that `guard.install` returned for this session.
+        """
+        cfg = self.cfg
+        assert rec.dir is not None and rec.worktree is not None
+        spec = session.Spec(
+            role=role,
+            prompt=prompt,
             cwd=rec.worktree,
             model=self.model,
             env=added,
@@ -452,14 +481,17 @@ class Run:
             usd=cfg.usd_per_session,
             minutes=cfg.minutes_per_session,
             log=rec.dir / "session.jsonl",
+            schema=schema,
         )
-        sessionsettings.write_settings(spec.settings, cfg)
+        sessionsettings.write_settings(
+            spec.settings, cfg, agents=agents, read_only=read_only
+        )
         before, began = dict(self.last_reading), self.env.clock()
         try:
             res = session.run(
                 spec,
                 self.plan.claude,
-                self.tick(doc.id),
+                self.tick(rec.doc.id),
                 self.env.tick_seconds,
                 poll=self.env.poll,
                 grace=self.env.grace,
@@ -475,8 +507,8 @@ class Run:
             self.note("the usage could not be read after a session", str(err))
         self.log(
             "session",
-            id=doc.id,
-            role="build",
+            id=rec.doc.id,
+            role=role,
             end=res.end,
             usd=res.usd,
             turns=res.turns,
@@ -486,15 +518,12 @@ class Run:
             after=after,
             denials=list(res.denials),
         )
-        rec.end, rec.denials = res.end, res.denials
+        rec.end = res.end
+        rec.denials += res.denials
         if res.end == "hard-stop":
             self.halt("hard stop: a limit reached the hard stop during a session")
         self.guard_check()
-        if res.end != "ok":
-            with contextlib.suppress(GitFailed, ValueError):
-                self.count_commits(rec)
-            return
-        self.inspect(rec, env)
+        return res
 
     def count_commits(self, rec: Rec) -> None:
         """The commits of the work branch since the base. Read from the repository, so a worktree
