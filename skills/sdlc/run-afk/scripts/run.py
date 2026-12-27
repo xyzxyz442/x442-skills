@@ -553,6 +553,11 @@ class Run:
             return
         if self.state_of(rec) != before:
             rec.review_gap = "the review changed the worktree"
+            assert rec.worktree is not None
+            self.note(
+                f"the review of {rec.doc.id} changed the worktree",
+                git(rec.worktree, "status", "--porcelain=v1").strip() or None,
+            )
             return
         rec.verdict = review.read(res.data)
         if rec.verdict is not None:

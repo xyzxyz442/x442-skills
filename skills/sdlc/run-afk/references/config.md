@@ -50,6 +50,9 @@ uses them, to find the board. A `verify` that tests a handoff CLI would otherwis
 A file that `setup` leaves in the worktree, and that git does not ignore, makes each handoff ISSUES.
 `verify` could use such a file, so the runner counts it as unsaved. Add it to `.gitignore`.
 
+The same holds for the cache of a test tool, such as `__pycache__/`. A review that leaves such a file
+changed the worktree, so its verdict does not count. The ledger names the file.
+
 ## The judge rule
 
 `judges` lists the paths that decide if work is good: graders, eval cases with their bars, and

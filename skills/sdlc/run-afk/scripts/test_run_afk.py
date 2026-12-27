@@ -1597,6 +1597,14 @@ class Reviews(Fast):
                 self.assertEqual(out["verify_rc"], 0)
                 self.assertTrue(self.tree(f"job{n}").is_dir())
 
+    def test_the_ledger_names_the_file_that_a_review_left(self):
+        self.run_one(self.build(), verdict_line(run="echo x > note.txt"))
+        notes = [e for e in self.events() if e["kind"] == "note"]
+        self.assertEqual(
+            [(n["text"], n["detail"]) for n in notes],
+            [("the review of job-handoff changed the worktree", "?? note.txt")],
+        )
+
     def test_a_review_that_changes_the_tree_is_void(self):
         hid = "job-handoff"
         cases = {
