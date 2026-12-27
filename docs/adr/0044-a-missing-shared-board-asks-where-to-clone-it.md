@@ -33,6 +33,11 @@ the wired path, `.agents/handoff/` inside the repo, or not now. This extends ADR
 - **The clone URL is `boardRemote` in the committed `.agents/handoff.json`.** Setup copies it from the
   board, without any login or token in the URL.
 
+- **A linked worktree tries the same two paths from its main checkout** (added 2026-12-27). Claude Code
+  puts a worktree at `.claude/worktrees/TOPIC`, where the wired relative path names nothing. The banner
+  then offered to clone a board that was already there, and edits were not lease-checked. Git names the
+  main checkout, so this is still no walk. The two paths of the worktree win when they exist.
+
 ## Consequences
 
 - Every member repo reports drifted hook commands until setup runs there again.

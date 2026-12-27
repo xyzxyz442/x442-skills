@@ -304,6 +304,10 @@ banner offers the wired path, `.agents/handoff/` inside the repo, or not now. Fo
 a cross-repo install writes both ignore rules to the member repo's `.gitignore`, and records the
 clone URL as `boardRemote` in `.agents/handoff.json`.
 
+**A git worktree uses the board of its main checkout.** When neither place exists from the worktree,
+as in `.claude/worktrees/TOPIC`, the hooks try both places again from the main checkout. Each hook
+message prints a path that exists from where the session runs.
+
 **A developer's own board is a choice, not a role** (ADR 0011). Nothing in config marks a board
 personal. When the user wants a board of their own for this repo — drafts, private notes, work not
 ready for the team — offer the layouts and let them pick; never assume one:

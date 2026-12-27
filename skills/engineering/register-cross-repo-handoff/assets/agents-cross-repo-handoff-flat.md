@@ -20,6 +20,9 @@ The board is flat, so no `HANDOFF_GROUP` is needed — every command sees the wh
 {{BOARD}}/handoff claim <id> "what you're doing"
 ```
 
+In a git worktree this path can name nothing. Then use the board path that the session-start message
+names.
+
 Every peer sees every handoff, so `audience` is what says whose move it is: claim only the ones
 addressed to this repo. Do not edit a doc you do not hold the lease for. Handoff docs are committed
 to git history — never paste secrets, keys, or PII.

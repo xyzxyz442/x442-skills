@@ -212,6 +212,14 @@ TTL_HOURS="${HANDOFF_TTL_HOURS:-$HC_TTL_HOURS}"
 # in-repo default for single-repo boards. This is a hint path, not a board override — the board
 # override is HANDOFF_BOARD_PATH and it is read by the CLI, not by this gate.
 hd="${HANDOFF_HDPATH:-${HC_BOARD_PATH:-.agents/handoff}}"
+# The configured path can name another place than the board that is running: a board cloned inside the
+# repo with no handoff.local.json, or a linked worktree, where a relative path starts from the wrong
+# folder. Every message ends in a command, so print a path that exists.
+_hroot="${REPO_DIR:-${PROJECT_DIR:-$PWD}}"
+case "$hd" in /*) _hboard="$hd" ;; *) _hboard="$_hroot/$hd" ;; esac
+if ! [ "$_hboard" -ef "$DIR" ]; then
+  if [ "$_hroot/.agents/handoff" -ef "$DIR" ]; then hd=".agents/handoff"; else hd="$DIR"; fi
+fi
 
 # --- is there a CLI at all? ------------------------------------------------------------
 # Two failures used to look identical to this gate, and treating them the same way was wrong in
@@ -1028,7 +1036,7 @@ case "$KIND" in
     # workspace — the two cases where acting on the wrong one costs the most. When the resolved
     # board is not this repo's own, print where it actually is.
     board_note="${hd}/"
-    [ "$DIR" = "${PROJECT_DIR:-$PWD}/.agents/handoff" ] || board_note="${hd}/ → ${DIR}"
+    [ "$DIR" = "${PROJECT_DIR:-$PWD}/.agents/handoff" ] || [ "$hd" = "$DIR" ] || board_note="${hd}/ → ${DIR}"
     # ADR 0011: a developer may point this checkout's CLI at a board of their own. The hooks stay
     # wired to THIS board — its gate still guards its leases — so the split has to be visible, or
     # `claim` acting on one board while this banner lists another reads as a bug.
