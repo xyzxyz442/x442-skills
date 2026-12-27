@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# setup-embeddings.selftest.sh — the local provider of setup-embeddings.sh refuses a shadowed
-# code-review-graph.
+# setup-embeddings.selftest.sh — the local provider of setup-embeddings.sh accepts only uv's
+# code-review-graph, and says why when it refuses.
 #
 # Offline and LLM-free: nothing is installed and no model is downloaded. Each case runs the script
 # in a scratch git repo with a PATH of stubs: `uv` answers `uv tool dir [--bin]` with scratch
@@ -71,6 +71,14 @@ run_local() { # repo path [extra flags] -> prints the exit code; output in $repo
   echo $?
 }
 
+run_list() { # repo path -> stdout in $repo/out.txt, stderr in $repo/err.txt
+  (cd "$1" && PATH="$2" bash "$SETUP" --list < /dev/null > out.txt 2> err.txt)
+}
+
+says() { # file text -> yes|no
+  if grep -qF -- "$2" "$1"; then echo yes; else echo no; fi
+}
+
 SYS="/usr/bin:/bin"
 
 echo "a pip or pipx copy ahead of uv's on PATH"
@@ -93,6 +101,40 @@ has_st yes
 R="$(new_repo)"
 chk "proceeds with the local provider" 0 "$(run_local "$R" "$STUBS:$UVBIN:$SHADOW:$SYS")"
 chk "and writes embed.env" yes "$([ -f "$R/.code-review-graph/embed.env" ] && echo yes || echo no)"
+
+chk "and --list prints no note about a pip or pipx copy" no \
+  "$(run_list "$R" "$STUBS:$UVBIN:$SHADOW:$SYS" && says "$R/err.txt" "pipx")"
+
+echo "uv's bin folder not on PATH"
+has_st no
+: > "$INSTALL_LOG"
+R="$(new_repo)"
+chk "stops after the install" 1 "$(run_local "$R" "$STUBS:$SYS" --yes)"
+chk "and the install did run" 1 "$(wc -l < "$INSTALL_LOG" | tr -d ' ')"
+chk "and names the folder to add to PATH" yes "$(says "$R/out.txt" "export PATH=\"$UVBIN:")"
+chk "and does not say that nothing changed" no "$(says "$R/out.txt" "Nothing changed")"
+chk "and does not blame a pip or pipx copy" no "$(says "$R/out.txt" "pip")"
+chk "and writes no embed.env" no "$([ -e "$R/.code-review-graph/embed.env" ] && echo yes || echo no)"
+
+echo "an install that leaves sentence-transformers missing"
+has_st no
+R="$(new_repo)"
+chk "stops after the install" 1 "$(run_local "$R" "$STUBS:$UVBIN:$SYS" --yes)"
+chk "and does not say that nothing changed" no "$(says "$R/out.txt" "Nothing changed")"
+
+echo "a pip or pipx copy that already has sentence-transformers"
+# The Python beside the copy finds the package, as in a pipx environment. uv's does not.
+has_st no
+printf '#!/bin/sh\nexit 0\n' > "$SHADOW/python"
+chmod +x "$SHADOW/python"
+: > "$INSTALL_LOG"
+R="$(new_repo)"
+chk "is refused" 1 "$(run_local "$R" "$STUBS:$SHADOW:$SYS" --yes)"
+chk "and nothing is installed" 0 "$(wc -l < "$INSTALL_LOG" | tr -d ' ')"
+chk "and the message says that only uv is supported" yes "$(says "$R/out.txt" "Only uv's install")"
+run_list "$R" "$STUBS:$SHADOW:$SYS"
+chk "and --list reports the package as missing" yes "$(says "$R/out.txt" "sentence_transformers=no")"
+chk "and --list says on stderr that only uv is supported" yes "$(says "$R/err.txt" "Only uv's install")"
 
 echo
 echo "setup-embeddings.selftest: $PASS passed, $FAIL failed"
