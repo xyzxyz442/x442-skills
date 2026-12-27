@@ -162,8 +162,41 @@ class Argv(Case):
         cmd = session.argv(spec, "claude")
         self.assertEqual(cmd[cmd.index("--name") + 1], "afk-review-feature-x")
 
+    def test_a_schema_is_one_argument_and_is_absent_without_one(self):
+        self.assertNotIn("--json-schema", session.argv(self.spec(), "claude"))
+        schema = {"type": "object", "required": ["word"]}
+        cmd = session.argv(self.spec(schema=schema), "claude")
+        self.assertEqual(json.loads(cmd[cmd.index("--json-schema") + 1]), schema)
+
 
 class Outcome(Case):
+    def test_data_is_the_structured_output_of_the_last_result(self):
+        self.plan(
+            {
+                "lines": [
+                    result_event(structured_output={"word": "fix"}),
+                    result_event(structured_output={"word": "ship"}),
+                    result_event(result="a late sub-agent turn"),
+                ]
+            }
+        )
+        self.assertEqual(self.go().data, {"word": "ship"})
+
+    def test_data_is_none_on_an_error_result_or_when_it_is_no_object(self):
+        good = result_event(structured_output={"word": "ship"})
+        for last in (
+            result_event(is_error=True, structured_output={"word": "ship"}),
+            result_event(structured_output="ship"),
+            result_event(),
+        ):
+            with self.subTest(last=last):
+                self.plan({"lines": [last]})
+                self.calls.unlink(missing_ok=True)
+                self.assertIsNone(self.go().data)
+        self.plan({"lines": [good, result_event(is_error=True)]})
+        self.calls.unlink(missing_ok=True)
+        self.assertIsNone(self.go().data)
+
     def test_ok_session_reads_cost_turns_and_denials(self):
         event = result_event(
             permission_denials=[
@@ -583,6 +616,29 @@ class Settings(unittest.TestCase):
                 "Bash(pnpm run release*)",
             ],
         )
+
+    def test_a_read_only_session_denies_the_edit_tools(self):
+        sessionsettings.write_settings(self.dest, self.cfg)
+        self.assertNotIn("Edit", self.written()["permissions"]["deny"])
+        sessionsettings.write_settings(self.dest, self.cfg, read_only=True)
+        deny = self.written()["permissions"]["deny"]
+        for rule in ("Edit", "Write", "NotebookEdit", "Bash(git push *)"):
+            self.assertIn(rule, deny)
+
+    def test_only_a_read_only_session_turns_the_listed_plugins_off(self):
+        # a memory plugin hands the notes of the build session to the review
+        cfg = dataclasses.replace(self.cfg, review_plugins_off=("mem@acme",))
+        sessionsettings.write_settings(self.dest, cfg)
+        self.assertNotIn("enabledPlugins", self.written())
+        sessionsettings.write_settings(self.dest, cfg, read_only=True)
+        self.assertEqual(self.written()["enabledPlugins"], {"mem@acme": False})
+        sessionsettings.write_settings(self.dest, self.cfg, read_only=True)
+        self.assertNotIn("enabledPlugins", self.written())
+
+    def test_the_cap_of_a_session_can_be_lower_than_the_config(self):
+        sessionsettings.write_settings(self.dest, self.cfg, agents=2)
+        (rule,) = self.written()["hooks"]["PreToolUse"]
+        self.assertEqual(shlex.split(rule["hooks"][0]["command"])[-1], "2")
 
     def test_the_file_holds_only_permissions_and_hooks(self):
         sessionsettings.write_settings(self.dest, self.cfg)

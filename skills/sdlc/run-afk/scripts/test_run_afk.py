@@ -37,6 +37,7 @@ import test_board  # noqa: E402
 import report  # noqa: E402
 import afkconfig  # noqa: E402
 import board  # noqa: E402
+import chain  # noqa: E402
 import common  # noqa: E402
 import guard  # noqa: E402
 import lock as afk_lock  # noqa: E402
@@ -137,6 +138,31 @@ def result_line(denials=(), **more) -> dict:
     return event
 
 
+def verdict_line(word="ship", findings=0, run=None, **more) -> dict:
+    """The entry of a review session that returns this verdict."""
+    listed = [
+        {
+            "axis": "spec",
+            "where": f"work.txt:{n}",
+            "what": f"defect {n}",
+            "command": f"check {n}",
+            "output": f"output {n}",
+            "change": f"change {n}",
+        }
+        for n in range(1, findings + 1)
+    ]
+    data = {
+        "word": word,
+        "reason": f"because {word}",
+        "findings": listed,
+        "questions": [],
+        "checked": ["work.txt"],
+    }
+    fields = {"structured_output": data, "total_cost_usd": 0.1, **more}
+    entry = {"lines": [result_line(**fields)]}
+    return {**entry, "run": run} if run else entry
+
+
 class FastBoard(board.Board):
     """The real board for every read, and an in-memory stand-in for every write.
 
@@ -152,11 +178,12 @@ class FastBoard(board.Board):
     reports: list[tuple[str, str]] = []
     imported: list[str] = []
     exported: list[str] = []
+    touched: list[str] = []
 
     @classmethod
     def reset(cls) -> None:
         cls.held, cls.handed, cls.states, cls.calls = set(), [], {}, {}
-        cls.reports, cls.imported, cls.exported = [], [], []
+        cls.reports, cls.imported, cls.exported, cls.touched = [], [], [], []
 
     def export(self, id, branch, out):
         out = Path(out)
@@ -172,7 +199,7 @@ class FastBoard(board.Board):
         return id in self.held
 
     def touch(self, id):
-        pass
+        self.touched.append(id)
 
     def import_result(self, brief):
         if board.read_result(brief) is None:
@@ -282,12 +309,15 @@ class Base(test_board.Case):
         calls=(),
         commit=True,
         brief=True,
-        pre=("echo work > work.txt",),
+        pre=None,
         post=(),
         denials=(),
         sleep=None,
+        reviewed=None,
         **more,
     ) -> dict:
+        # each handoff changes something of its own, because it can stand on the one before it
+        pre = (f"echo {id_} > work.txt",) if pre is None else pre
         args = dict(
             here=str(HERE),
             id=f"{id_}-handoff",
@@ -302,6 +332,12 @@ class Base(test_board.Case):
         entry = {
             "run": f"python3 -I {shlex.quote(str(self.worker))} {shlex.quote(json.dumps(args))}",
             "lines": [result_line(denials, **more)],
+            # `turns` adds a review that says ship after a build that ends well
+            "reviewed": (
+                commit and brief and status != "blocked" and not more
+                if reviewed is None
+                else reviewed
+            ),
         }
         if sleep:
             entry["sleep"] = sleep
@@ -384,10 +420,11 @@ class Fast(Base):
 
 
 def turns(*sessions: dict, usage=usage_entry) -> list[dict]:
-    """The calls of a run after the first read: a read, a session and a read for each handoff."""
+    """The calls of a run after the first read: a read, a session and a read for each session."""
     out = []
     for s in sessions:
-        out += [usage(), s, usage(44, 15)]
+        for one in [s, verdict_line()] if s.get("reviewed") else [s]:
+            out += [usage(), one, usage(44, 15)]
     return out
 
 
@@ -505,6 +542,72 @@ class Plans(Base):
             "Protected branches: main, master, develop, release/*, trunk\n", r.out
         )
         self.assertNotIn("is unknown", r.out)
+
+    def test_plan_shows_the_sessions_the_models_and_the_run_branch(self):
+        self.ready("one", "two")
+        self.script(usage_entry())
+        r = self.go("plan", "one", "two")
+        self.assertIn("Sessions: at most 8", r.out)  # 2 x (2 + 2 x 1)
+        self.assertIn("build and fix claude-sonnet-5-5, effort high", r.out)
+        self.assertIn("review claude-opus-5-6, effort high", r.out)
+        self.assertIn(f"Run branch: wip/afk-RUN, from {self.main_commit[:12]}", r.out)
+        self.assertIn("runs at most 2 times for each handoff", r.out)
+        self.assertIn("median time unknown", r.out)
+        self.assertNotIn("Plugins off", r.out)
+        self.config(
+            verify="true", limits={"fixRounds": 0}, reviewPluginsOff=["mem@acme"]
+        )
+        self.script(usage_entry())
+        self.calls.unlink()
+        r = self.go("plan", "one", "two")
+        self.assertIn("Sessions: at most 4", r.out)
+        self.assertIn("Plugins off in a review: mem@acme", r.out)
+
+    def test_plan_prints_the_verify_time_of_this_repository_only(self):
+        for name, path, minutes in (
+            ("20261201-000000", str(self.repo), 95.0),
+            ("20261202-000000", "/another/repo", 1.0),
+        ):
+            past = self.home / ".agents" / "afk" / "runs" / name
+            past.mkdir(parents=True)
+            ledger = report.Ledger(past / "ledger.jsonl")
+            ledger.add({"kind": "start", "run": name, "repo_path": path})
+            ledger.add({"kind": "verify", "id": "x", "exit": 0, "minutes": minutes})
+        self.ready("job")
+        self.script(usage_entry())
+        self.assertIn("median time 95 minutes", self.go("plan", "job").out)
+
+    def test_plan_says_which_handoff_waits_for_another_of_the_run(self):
+        self.ready("first")
+        self.ready("second", after="first")
+        self.ready("third", after="second")
+        self.script(usage_entry())
+        r = self.go("plan", "first", "second", "third")
+        self.assertIn("starts only when first-handoff passes", r.out)
+        self.assertIn("starts only when second-handoff passes", r.out)
+        self.assertNotIn("BLOCKED", r.out)
+        self.script(usage_entry())
+        self.calls.unlink()
+        # its dependency is not in this run, so nothing can start it or what stands on it
+        r = self.go("plan", "second", "third")
+        self.assertEqual(r.out.count("BLOCKED, no session"), 2, r.out)
+
+    def test_a_run_branch_that_matches_a_protected_pattern_is_refused_at_plan_time(
+        self,
+    ):
+        self.ready("job")
+        self.config(verify="true", branches={"run": "release/afk-{run}"})
+        self.script(usage_entry())
+        r = self.go("plan", "job")
+        self.assertEqual(r.code, 2)
+        self.assertIn("protected pattern", r.err)
+        # a branch in the way would let every merge of the night fail
+        self.config(verify="true")
+        self.git(self.repo, "branch", "wip")
+        self.script(usage_entry())
+        r = self.go("plan", "job")
+        self.assertEqual(r.code, 2)
+        self.assertIn("the run branch cannot be made", r.out)
 
     def test_plan_refuses_a_plan_that_needs_too_many_agents(self):
         tasks = "\n".join(f"### Task {n}: step\n" for n in range(1, 9))
@@ -766,14 +869,16 @@ class Happy(Base):
         self.assertEqual(r.code, 0, r.err)
         out = self.outcomes()["job-handoff"]
         self.assertEqual(out["word"], "PASS", out)
-        self.assertIn("no AFK review yet", out["note"])
+        self.assertIn("the AFK review says ship", out["note"])
+        self.assertEqual((out["verdict"], out["findings"]), ("ship", 0))
         self.assertEqual(out["lease"], "released")
         # the board: handed back for review, no lease, the report filed
         doc = self.make().doc("job")
         self.assertEqual((doc.status, doc.review), ("open", "pending"))
         self.assertFalse(self.leased("job"))
         self.assertIn("AFK run", doc.sections["Current state"])
-        self.assertIn("No AFK review yet.", doc.sections["Current state"])
+        self.assertIn("AFK review verdict — ship — ", doc.sections["Current state"])
+        self.assertIn("because ship", doc.sections["Current state"])
         (filed,) = self.report_docs()
         text = filed.read_text()
         self.assertIn("| PASS | job-handoff — Job job | feature/job-handoff |", text)
@@ -781,7 +886,7 @@ class Happy(Base):
             "- job-handoff — Bash git", text
         )  # the Denied list: program name only
         self.assertNotIn("origin", text)
-        self.assertIn("Limits: session 41 -> 44 %, week 14 -> 15 %", text)
+        self.assertIn("Limits: session 41 -> 44 %, week 14 -> 15 % (claude-", text)
         # main did not move, the branch holds the commit, the worktree stays
         self.assertEqual(
             self.main_commit, self.git(self.repo, "rev-parse", "main").strip()
@@ -789,7 +894,7 @@ class Happy(Base):
         self.assertEqual(self.branches(), ["feature/job-handoff"])
         self.assertTrue((self.tree("job") / "work.txt").exists())
         # the session was asked as the contract says
-        (call,) = self.sessions_started()
+        call, reviewer = self.sessions_started()
         self.assertEqual(Path(call["cwd"]).resolve(), self.tree("job").resolve())
         prompt = call["prompt"]
         brief = self.runs()[-1] / "job-handoff-build" / "brief" / "job-handoff.brief.md"
@@ -812,6 +917,19 @@ class Happy(Base):
         self.assertEqual(call["env"]["AFK_GUARD_REF"], "refs/heads/feature/job-handoff")
         self.assertIn("--max-budget-usd", call["argv"])
         self.assertIn("--permission-prompts", call["argv"])
+        # the review: cold, read-only, on its own model, with a schema and no branch to move
+        self.assertEqual(reviewer["cwd"], call["cwd"])
+        self.assertEqual(reviewer["env"]["AFK_GUARD_REF"], "")
+        self.assertNotIn("--json-schema", call["argv"])
+        self.assertIn("--json-schema", reviewer["argv"])
+        self.assertIn("claude-opus-5-6", reviewer["argv"])
+        self.assertIn("x442-review-handoff", reviewer["prompt"])
+        self.assertIn(str(brief), reviewer["prompt"])
+        folder = self.runs()[-1] / "job-handoff-review-1"
+        rules = json.loads((folder / "settings.json").read_text())
+        self.assertIn("Edit", rules["permissions"]["deny"])
+        (cap,) = rules["hooks"]["PreToolUse"]
+        self.assertTrue(cap["hooks"][0]["command"].endswith(" 2"))
         # the files of the run
         run = self.runs()[-1]
         self.assertEqual(stat.S_IMODE(run.stat().st_mode), 0o700)
@@ -823,7 +941,7 @@ class Happy(Base):
         self.assertRegex(self.caffeinate_log.read_text(), r"^-i -w \d+$")
         self.assertEqual(
             [e["kind"] for e in self.events()],
-            ["start", "begin", "session", "outcome", "end", "report"],
+            "start begin session verify session merge outcome end report".split(),
         )
 
     def test_no_board_setting_reaches_setup_the_session_or_verify(self):
@@ -897,7 +1015,7 @@ class Wide(Fast):
                     denials=["curl x", "rm y"],
                 ),
             ),
-            ("red", dict(pre=("echo r > red.flag",))),
+            ("red", dict(pre=("echo r > red.flag",), reviewed=False)),
             ("grader", dict(pre=(edit,))),
             ("deleted", dict(pre=("git rm -q harness/demo/grade_b.py",))),
             ("neweval", dict(pre=(neweval,))),
@@ -921,7 +1039,10 @@ class Wide(Fast):
         for name, _ in cases:
             boxes = "- unit — run it\n- live — run the job\n- docs — n/a, none"
             self.file_doc(name, verify=boxes if name == "box" else "- unit — run it")
-        self.script(usage_entry(), *turns(*[self.work(n, **kw) for n, kw in cases]))
+        entries = [self.work(n, **kw) for n, kw in cases]
+        # the red one gets a fix session, which leaves it red
+        entries.insert(2, self.work("red", pre=("echo s > s.txt",), reviewed=False))
+        self.script(usage_entry(), *turns(*entries))
         r = self.go("run", *[n for n, _ in cases])
         Wide.text = (self.runs()[-1] / "report.md").read_text()
         Wide.code, Wide.err = r.code, r.err
@@ -932,7 +1053,8 @@ class Wide(Fast):
     def test_the_run_goes_through_every_handoff(self):
         out = self.wide()
         self.assertEqual(Wide.code, 0, Wide.err)
-        self.assertEqual((len(out), Wide.started), (15, 15))
+        # 15 builds, 1 fix, and a review for each of the 10 that verify calls green
+        self.assertEqual((len(out), Wide.started), (15, 26))
 
     def test_a_denied_call_alone_does_not_block(self):
         out = self.wide()["passes-handoff"]
@@ -1083,6 +1205,185 @@ class Chain(Fast):
         self.assertEqual(self.go("run", "second").code, 0)
         self.assertEqual(self.outcomes()["second-handoff"]["word"], "PASS")
 
+    def files(self, ref: str) -> list[str]:
+        return self.git(self.repo, "ls-tree", "--name-only", ref).splitlines()
+
+    def run_branch(self) -> str:
+        """The run branch, or an empty string. A run has at most one."""
+        out = self.git(
+            self.repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/wip"
+        )
+        return out.strip()
+
+    def test_a_dependent_starts_from_the_run_branch(self):
+        self.ready("first")
+        self.ready("second", after="first")
+        self.script(
+            usage_entry(),
+            *turns(
+                self.work("first", pre=("echo 1 > first.txt",)),
+                self.work("second", pre=("test -f first.txt", "echo 2 > second.txt")),
+            ),
+        )
+        r = self.go("run", "second", "first")
+        self.assertEqual(r.code, 0, r.err)
+        outs = self.outcomes()
+        self.assertEqual([o["word"] for o in outs.values()], ["PASS", "PASS"])
+        self.assertEqual([o["merged"] for o in outs.values()], [True, True])
+        branch = self.run_branch()
+        self.assertEqual(branch, f"wip/afk-{self.runs()[-1].name}")
+        self.assertLessEqual({"first.txt", "second.txt"}, set(self.files(branch)))
+        self.assertEqual(
+            self.main_commit, self.git(self.repo, "rev-parse", "main").strip()
+        )
+        self.assertNotIn("first.txt", self.files("main"))
+        # the range of the second branch holds its own commit only
+        base = outs["second-handoff"]["base"]
+        self.assertEqual(
+            self.git(
+                self.repo, "rev-list", "--count", f"{base}..feature/second-handoff"
+            ).strip(),
+            "1",
+        )
+        text = (self.runs()[-1] / "report.md").read_text()
+        self.assertIn(
+            f"Run branch: {branch} (2 merged), started from {self.main_commit[:12]}",
+            text,
+        )
+        self.assertIn(
+            f"- second-handoff — feature/second-handoff — {base[:12]} — merged", text
+        )
+        self.assertIn("merged into the run branch", outs["second-handoff"]["note"])
+
+    def test_an_independent_handoff_goes_on_after_an_issues_one(self):
+        self.ready("first", "second")
+        call = "A or B? — A — low"
+        self.script(
+            usage_entry(),
+            *turns(
+                self.work("first", pre=("echo 1 > first.txt",), calls=[call]),
+                self.work("second", pre=("test ! -e first.txt", "echo 2 > two.txt")),
+            ),
+        )
+        self.assertEqual(self.go("run", "first", "second").code, 0)
+        words = [o["word"] for o in self.outcomes().values()]
+        self.assertEqual(words, ["ISSUES", "PASS"])
+        self.assertNotIn("first.txt", self.files(self.run_branch()))
+        text = (self.runs()[-1] / "report.md").read_text()
+        self.assertIn(
+            f"- first-handoff — feature/first-handoff — {self.main_commit[:12]} — "
+            "not merged",
+            text,
+        )
+
+    def test_issues_work_is_never_merged_and_leaves_no_run_branch(self):
+        self.ready("judge", "call")
+        edit = "echo 'print(1)' > harness/demo/grade_a.py"
+        self.script(
+            usage_entry(),
+            *turns(
+                self.work("judge", pre=(edit,)),
+                self.work("call", calls=["A or B? — A — low"]),
+            ),
+        )
+        self.go("run", "judge", "call")
+        outs = self.outcomes()
+        self.assertEqual([o["word"] for o in outs.values()], ["ISSUES", "ISSUES"])
+        self.assertEqual([o["merged"] for o in outs.values()], [False, False])
+        self.assertEqual(self.run_branch(), "")
+        self.assertIn(
+            "Run branch: none, no handoff passed",
+            (self.runs()[-1] / "report.md").read_text(),
+        )
+
+    def test_the_owner_commits_in_the_checkout_and_the_chain_goes_on(self):
+        self.git(self.repo, "switch", "-q", "-c", "owner/work")
+        start = self.git(self.repo, "rev-parse", "HEAD").strip()
+        self.ready("first", "second")
+        repo = shlex.quote(str(self.repo))
+        move = f"git -C {repo} -c core.hooksPath=/dev/null commit -q --allow-empty -m o"
+        self.script(
+            usage_entry(),
+            *turns(
+                self.work("first", post=(move,)),
+                self.work("second", pre=("echo 2 > two.txt",)),
+            ),
+        )
+        r = self.go("run", "first", "second")
+        self.assertEqual(r.code, 0, r.err)
+        words = [o["word"] for o in self.outcomes().values()]
+        self.assertEqual(words, ["PASS", "PASS"])
+        self.assertEqual(self.outcomes()["first-handoff"]["base"], start)
+        # the commit of the owner is in no branch of the run
+        self.assertNotEqual(self.git(self.repo, "rev-parse", "HEAD").strip(), start)
+        subjects = self.git(self.repo, "log", "--format=%s", self.run_branch())
+        self.assertNotIn("\no\n", f"\n{subjects}")
+
+    def test_a_run_branch_that_the_owner_moved_stops_the_run(self):
+        self.ready("first", "second", "third")
+        repo = shlex.quote(str(self.repo))
+        move = (
+            f"git -C {repo} -c core.hooksPath=/dev/null branch -f "
+            f"$(git -C {repo} for-each-ref --format='%(refname:short)' refs/heads/wip) main"
+        )
+        self.script(
+            usage_entry(),
+            *turns(
+                self.work("first"),
+                self.work("second", pre=("echo 2 > two.txt",), post=(move,)),
+                self.work("third"),
+            ),
+        )
+        r = self.go("run", "first", "second", "third")
+        self.assertEqual(r.code, 1)
+        first = (self.runs()[-1] / "report.md").read_text().splitlines()[0]
+        self.assertIn("Stopped early — the run branch moved during the run", first)
+        outs = self.outcomes()
+        self.assertEqual(outs["second-handoff"]["word"], "ISSUES")
+        self.assertIn("the run branch moved", outs["second-handoff"]["reason"])
+        self.assertNotIn("third-handoff", outs)
+        self.assertEqual(
+            self.git(self.repo, "rev-parse", self.run_branch()).strip(),
+            self.main_commit,  # where the owner put it
+        )
+
+    def test_a_crash_after_the_merge_still_reports_the_merge(self):
+        self.ready("first")
+        self.script(usage_entry(), *turns(self.work("first")))
+        with mock.patch.object(afk_run.Run, "hand_back", side_effect=SystemExit):
+            self.go("run", "first")
+        self.assertEqual(self.outcomes(), {})
+        merge = next(e for e in self.events() if e["kind"] == "merge")
+        tip = self.git(self.repo, "rev-parse", self.run_branch()).strip()
+        work = self.git(self.repo, "rev-parse", "feature/first-handoff").strip()
+        self.assertEqual((merge["commit"], merge["work"]), (tip, work))
+        text = report.render(self.events())
+        self.assertIn(f"Run branch: {self.run_branch()} (1 merged)", text)
+        self.assertIn("no outcome in the ledger; its work is in the run branch", text)
+
+    def test_a_merge_that_fails_is_issues_on_the_board_too(self):
+        self.ready("first")
+        self.script(usage_entry(), *turns(self.work("first")))
+        with mock.patch.object(
+            chain.Chain, "merge", side_effect=chain.ChainMoved("the run branch moved")
+        ):
+            r = self.go("run", "first")
+        self.assertEqual(r.code, 1)
+        out = self.outcomes()["first-handoff"]
+        self.assertEqual((out["word"], out["merged"]), ("ISSUES", False))
+        self.assertIn("ISSUES", FastBoard.states["first-handoff"])
+        self.assertIn("ISSUES", FastBoard.handed[-1][1])
+
+    def test_a_commit_that_verify_did_not_see_is_never_merged(self):
+        # `verify` itself moves the work branch
+        self.config(verify="git commit -q --allow-empty -m late")
+        self.ready("first")
+        self.script(usage_entry(), *turns(self.work("first")))
+        self.go("run", "first")
+        out = self.outcomes()["first-handoff"]
+        self.assertEqual((out["word"], out["merged"]), ("ISSUES", False), out)
+        self.assertIn("changed after verify", out["reason"])
+
     def test_a_dependent_of_an_issues_handoff_is_blocked(self):
         self.ready("first")
         self.ready("second", after="first")
@@ -1093,15 +1394,13 @@ class Chain(Fast):
         self.assertEqual(
             words, {"first-handoff": "ISSUES", "second-handoff": "BLOCKED"}
         )
-        self.assertEqual(len(self.sessions_started()), 1)
+        self.assertEqual(len(self.sessions_started()), 2)
 
     def test_limit_between_sessions_stops_with_a_report(self):
         self.ready("one", "two")
         self.script(
             usage_entry(),
-            usage_entry(),
-            self.work("one"),
-            usage_entry(44, 15),
+            *turns(self.work("one")),
             usage_entry(44, 61),  # the week is at the ceiling before the second session
         )
         r = self.go("run", "one", "two")
@@ -1117,9 +1416,7 @@ class Chain(Fast):
         self.ready("one", "two")
         self.script(
             usage_entry(),
-            usage_entry(),
-            self.work("one"),
-            usage_entry(44, 15),
+            *turns(self.work("one")),
             {"exit": 1},
         )
         r = self.go("run", "one", "two")
@@ -1128,7 +1425,7 @@ class Chain(Fast):
         self.assertIn(
             "the usage cannot be read", (self.runs()[-1] / "report.md").read_text()
         )
-        self.assertEqual(len(self.sessions_started()), 1)
+        self.assertEqual(len(self.sessions_started()), 2)
 
     def test_a_full_session_window_waits_for_the_reset_and_goes_on(self):
         self.ready("job")
@@ -1139,6 +1436,7 @@ class Chain(Fast):
             usage_entry(20, 14),  # reset: go
             self.work("job"),
             usage_entry(24, 15),
+            *turns(verdict_line()),
         )
         r = self.go("run", "job")
         self.assertEqual(r.code, 0, r.err)
@@ -1167,9 +1465,11 @@ class Chain(Fast):
         r = self.go("run", "one", "two")
         self.assertEqual(r.code, 1)
         self.assertEqual(list(self.outcomes()), ["one-handoff"])
-        self.assertEqual(
-            self.outcomes()["one-handoff"]["word"], "PASS"
-        )  # the session finished
+        # the session finished, and its review did not start
+        out = self.outcomes()["one-handoff"]
+        self.assertEqual((out["word"], out["end"]), ("GAP", "limit"))
+        self.assertEqual((out["commits"], out["verify_rc"]), (1, 0))
+        self.assertEqual(len(self.sessions_started()), 1)
         self.assertFalse(self.leased("two"))
         text = (self.runs()[-1] / "report.md").read_text()
         self.assertTrue(text.startswith("**Stopped early — stop requested"), text)
@@ -1194,6 +1494,352 @@ class Chain(Fast):
             "hard stop", (self.runs()[-1] / "report.md").read_text().splitlines()[0]
         )
         self.assertFalse(self.leased("job"))
+
+
+# --- the review and the fix round ----------------------------------------------------------------
+
+
+class Reviews(Fast):
+    def roles(self) -> list[str]:
+        return [e["role"] for e in self.events() if e["kind"] == "session"]
+
+    def run_one(self, *sessions: dict, code=0, **over) -> dict:
+        self.ready("job")
+        self.script(usage_entry(), *turns(*sessions))
+        r = self.go("run", "job", **over)
+        self.assertEqual(r.code, code, r.err)
+        self.assertFalse(self.leased("job"))
+        return self.outcomes()["job-handoff"]
+
+    def build(self, **kw) -> dict:
+        return self.work("job", reviewed=False, **kw)
+
+    def fix(self, **kw) -> dict:
+        kw.setdefault("pre", ("echo fixed > fixed.txt",))
+        return self.work("job", reviewed=False, **kw)
+
+    def test_a_ship_review_is_pass(self):
+        out = self.run_one(self.build(), verdict_line())
+        self.assertEqual((out["word"], self.roles()), ("PASS", ["build", "review"]))
+
+    def test_a_fix_verdict_gets_one_fix_round(self):
+        out = self.run_one(
+            self.build(), verdict_line("fix", 2), self.fix(), verdict_line()
+        )
+        self.assertEqual(out["word"], "PASS", out)
+        self.assertEqual(self.roles(), ["build", "review", "fix", "review"])
+        self.assertEqual((out["commits"], out["verdict"]), (2, "ship"))
+        checks = [e for e in self.events() if e["kind"] == "verify"]
+        self.assertEqual([e["exit"] for e in checks], [0, 0])
+        self.assertTrue(all(e["minutes"] >= 0 for e in checks))
+        # the fix session builds, so it has the model and the branch of a build
+        call = self.sessions_started()[2]
+        self.assertIn("claude-sonnet-5-5", call["argv"])
+        self.assertEqual(call["env"]["AFK_GUARD_REF"], "refs/heads/feature/job-handoff")
+        found = self.runs()[-1] / "job-handoff-fix-1" / "findings.md"
+        self.assertIn(str(found), call["prompt"])
+        self.assertIn("output 2", found.read_text())
+        self.assertEqual(stat.S_IMODE(found.stat().st_mode), 0o600)
+        # the newest verdict is first, and the older one stays below it
+        state = FastBoard.states["job-handoff"]
+        self.assertLess(state.index("verdict — ship"), state.index("verdict — fix"))
+        self.assertNotIn("output 2", state)
+
+    def test_only_the_reviews_of_a_run_start_without_the_listed_plugins(self):
+        self.config(verify="true", reviewPluginsOff=["mem@acme"])
+        self.run_one(self.build(), verdict_line("fix", 1), self.fix(), verdict_line())
+        off = {
+            f.parent.name: json.loads(f.read_text()).get("enabledPlugins")
+            for f in self.runs()[-1].glob("*/settings.json")
+        }
+        self.assertEqual(
+            off,
+            {
+                "job-handoff-build": None,
+                "job-handoff-review-1": {"mem@acme": False},
+                "job-handoff-fix-1": None,
+                "job-handoff-review-2": {"mem@acme": False},
+            },
+        )
+
+    def test_a_second_fix_verdict_is_issues(self):
+        out = self.run_one(
+            self.build(), verdict_line("fix", 1), self.fix(), verdict_line("fix", 3)
+        )
+        self.assertEqual((out["word"], out["findings"]), ("ISSUES", 3))
+        self.assertIn("the AFK review still says fix", out["reason"])
+        self.assertIn("work.txt:3 — defect 3", FastBoard.states["job-handoff"])
+        text = (self.runs()[-1] / "report.md").read_text()
+        self.assertNotIn("defect 3", text)  # the findings are for the board doc only
+
+    def test_a_red_verify_goes_to_the_fix_session_first(self):
+        self.config(verify="echo THE-CAUSE; test -e fixed.txt")
+        out = self.run_one(self.build(), self.fix(), verdict_line())
+        self.assertEqual((out["word"], out["verify_rc"]), ("PASS", 0), out)
+        self.assertEqual(self.roles(), ["build", "fix", "review"])
+        text = (self.runs()[-1] / "job-handoff-fix-1" / "findings.md").read_text()
+        self.assertIn("verify exited 1", text)
+        self.assertIn("THE-CAUSE", text)
+
+    def test_a_verify_that_stays_red_is_issues_and_is_not_reviewed(self):
+        self.config(verify="false")
+        out = self.run_one(self.build(), self.fix())
+        self.assertEqual((out["word"], out["verify_rc"]), ("ISSUES", 1))
+        self.assertEqual(self.roles(), ["build", "fix"])
+
+    def test_a_verify_that_turns_red_after_a_fix_keeps_the_first_findings(self):
+        self.config(verify="test ! -e fixed.txt")
+        out = self.run_one(self.build(), verdict_line("fix", 1), self.fix())
+        self.assertEqual((out["word"], out["reason"]), ("ISSUES", "verify exited 1"))
+        self.assertIn("defect 1", FastBoard.states["job-handoff"])
+        self.assertIsNone(
+            out["verdict"]
+        )  # that verdict was for the code before the fix
+
+    def test_rework_and_reject_are_blocked(self):
+        for word in ("rework", "reject"):
+            with self.subTest(word):
+                FastBoard.reset()
+                self.calls.unlink(missing_ok=True)
+                id_ = f"job-{word}"
+                self.ready(id_)
+                self.script(
+                    usage_entry(),
+                    *turns(self.work(id_, reviewed=False), verdict_line(word, 1)),
+                )
+                self.assertEqual(self.go("run", id_).code, 0)
+                out = self.outcomes()[f"{id_}-handoff"]
+                self.assertEqual(out["word"], "BLOCKED")
+                self.assertIn(f"the AFK review says {word}", out["reason"])
+                self.assertEqual(self.roles(), ["build", "review"])
+
+    def test_no_usable_verdict_is_gap(self):
+        cases = {
+            "nothing": ({"lines": [result_line()]}, "ok"),
+            "an error": (verdict_line(is_error=True), "error"),
+            "fix with no finding": (verdict_line("fix", 0), "ok"),
+        }
+        for n, (name, (entry, end)) in enumerate(cases.items()):
+            with self.subTest(name):
+                FastBoard.reset()
+                self.calls.unlink(missing_ok=True)
+                self.ready(f"job{n}")
+                self.script(
+                    usage_entry(), *turns(self.work(f"job{n}", reviewed=False), entry)
+                )
+                self.assertEqual(self.go("run", f"job{n}").code, 0)
+                out = self.outcomes()[f"job{n}-handoff"]
+                self.assertEqual((out["word"], out["end"]), ("GAP", end), out)
+                self.assertEqual(out["verify_rc"], 0)
+                self.assertTrue(self.tree(f"job{n}").is_dir())
+
+    def test_the_ledger_names_the_file_that_a_review_left(self):
+        self.run_one(self.build(), verdict_line(run="echo x > note.txt"))
+        notes = [e for e in self.events() if e["kind"] == "note"]
+        self.assertEqual(
+            [(n["text"], n["detail"]) for n in notes],
+            [("the review of job-handoff changed the worktree", "?? note.txt")],
+        )
+
+    def test_a_review_that_changes_the_tree_is_void(self):
+        hid = "job-handoff"
+        cases = {
+            "a new file": "echo x > note.txt",
+            "a changed file": "echo x >> work.txt",
+            "a commit": "git switch -q --detach && git commit -q --allow-empty -m no",
+            "the result": f"echo x >> .agents/afk/{hid}.brief.md",
+        }
+        for n, (name, command) in enumerate(cases.items()):
+            with self.subTest(name):
+                FastBoard.reset()
+                self.calls.unlink(missing_ok=True)
+                self.ready(f"job{n}")
+                command = command.replace(hid, f"job{n}-handoff")
+                self.script(
+                    usage_entry(),
+                    *turns(
+                        self.work(f"job{n}", reviewed=False), verdict_line(run=command)
+                    ),
+                )
+                self.assertEqual(self.go("run", f"job{n}").code, 0)
+                out = self.outcomes()[f"job{n}-handoff"]
+                self.assertEqual(
+                    (out["word"], out["reason"], out["verdict"]),
+                    ("GAP", "the review changed the worktree", None),
+                )
+
+    def test_a_review_that_changes_a_guard_hook_is_void(self):
+        run = (
+            'echo "exit 0" > "$(git config core.hooksPath)/reference-transaction"'
+            " && git branch rogue"
+        )
+        out = self.run_one(self.build(), verdict_line(run=run))
+        self.assertEqual(
+            (out["word"], out["reason"], out["merged"]),
+            ("GAP", "the review changed a guard hook", False),
+        )
+
+    def test_a_file_that_git_ignores_does_not_void_the_review(self):
+        build = self.build(pre=("echo 'cache/' > .gitignore",))
+        out = self.run_one(build, verdict_line(run="mkdir cache && echo x > cache/a"))
+        self.assertEqual(out["word"], "PASS")
+
+    def test_a_grader_edited_in_the_fix_session_is_issues(self):
+        edit = "echo 'print(1)' > harness/demo/grade_a.py"
+        out = self.run_one(
+            self.build(), verdict_line("fix", 1), self.fix(pre=(edit,)), verdict_line()
+        )
+        self.assertEqual(
+            (out["word"], out["touched"]), ("ISSUES", ["harness/demo/grade_a.py"])
+        )
+
+    def test_a_grader_edited_before_the_fix_session_still_counts(self):
+        edit = "echo 'print(1)' > harness/demo/grade_a.py"
+        out = self.run_one(
+            self.build(pre=(edit,)), verdict_line("fix", 1), self.fix(), verdict_line()
+        )
+        self.assertEqual(
+            (out["word"], out["touched"]), ("ISSUES", ["harness/demo/grade_a.py"])
+        )
+
+    def test_a_new_grader_that_the_fix_session_loosens_is_issues(self):
+        path = "harness/demo/grade_new.py"
+        build = self.build(pre=(f"echo 'assert 1 == 2' > {path}",))
+        fix = self.fix(pre=(f"echo 'assert True' > {path}",))
+        out = self.run_one(build, verdict_line("fix", 1), fix, verdict_line())
+        self.assertEqual((out["word"], out["touched"]), ("ISSUES", [path]))
+
+    def test_a_guard_hook_changed_before_the_fix_session_still_counts(self):
+        change = 'echo : >> "$(git config core.hooksPath)/pre-push"'
+        out = self.run_one(
+            self.build(post=[change]),
+            verdict_line("fix", 1),
+            self.fix(),
+            verdict_line(),
+        )
+        self.assertEqual(out["word"], "ISSUES")
+        self.assertIn("guard hook pre-push", out["touched"][0])
+
+    def unchanged(self, fix: dict) -> dict:
+        """A fix session that leaves the same files. A second look could only disagree."""
+        out = self.run_one(self.build(), verdict_line("fix", 1), fix, verdict_line())
+        self.assertEqual(self.roles(), ["build", "review", "fix"])
+        self.assertEqual(
+            (out["word"], out["verdict"], out["merged"]), ("ISSUES", "fix", False)
+        )
+        return out
+
+    def test_a_fix_session_with_no_commit_keeps_the_verdict(self):
+        self.unchanged(self.fix(commit=False, pre=()))
+
+    def test_a_fix_session_with_an_empty_commit_keeps_the_verdict(self):
+        empty = "git commit -q --allow-empty -m nothing"
+        self.unchanged(self.fix(commit=False, pre=(empty,)))
+
+    def test_a_fix_session_can_answer_a_finding_with_an_open_call(self):
+        call = "Is the finding right? — no — low"
+        out = self.unchanged(self.fix(commit=False, pre=(), calls=[call]))
+        self.assertEqual(out["open_calls"], [call])
+
+    def test_a_verify_that_turns_green_with_no_change_is_never_pass(self):
+        self.config(verify="test -e $HOME/green")
+        fix = self.fix(commit=False, pre=("touch $HOME/green",))
+        out = self.run_one(self.build(), fix, verdict_line())
+        self.assertEqual(
+            (out["word"], out["reason"], out["verify_rc"]),
+            ("GAP", "the fix session changed nothing, so no review ran", 0),
+        )
+        self.assertEqual(self.roles(), ["build", "fix"])
+
+    def test_a_wait_before_a_fix_session_keeps_the_lease(self):
+        reset = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() + 900))
+        self.ready("job")
+        self.script(
+            usage_entry(),
+            *turns(self.build(), verdict_line("fix", 1)),
+            usage_entry(90, 14, reset=reset),
+            usage_entry(20, 14),
+            self.fix(),
+            usage_entry(21, 14),
+            *turns(verdict_line()),
+        )
+        r = self.go("run", "job", tick_seconds=300)
+        self.assertEqual(self.outcomes()["job-handoff"]["word"], "PASS", r.err)
+        self.assertGreaterEqual(FastBoard.touched.count("job-handoff"), 3)
+
+    def test_a_fix_session_that_ends_in_error_is_gap(self):
+        fix = self.fix(is_error=True)
+        out = self.run_one(self.build(), verdict_line("fix", 1), fix)
+        self.assertEqual((out["word"], out["end"]), ("GAP", "error"))
+        self.assertIsNone(out["verify_rc"])  # the check of the build says nothing now
+
+    def test_zero_fix_rounds_reviews_and_never_fixes(self):
+        self.config(verify="true", limits={"fixRounds": 0})
+        out = self.run_one(self.build(), verdict_line("fix", 1))
+        self.assertEqual((out["word"], self.roles()), ("ISSUES", ["build", "review"]))
+
+    def test_a_limit_before_the_review_is_a_gap_and_hands_back(self):
+        self.ready("job", "next")
+        self.script(usage_entry(), *turns(self.build()), usage_entry(44, 61))
+        r = self.go("run", "job", "next")
+        self.assertEqual(r.code, 1)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["end"]), ("GAP", "limit"))
+        self.assertEqual((out["lease"], out["commits"]), ("released", 1))
+        self.assertEqual(self.branches(), ["feature/job-handoff"])
+        first = (self.runs()[-1] / "report.md").read_text().splitlines()[0]
+        self.assertIn("weekly ceiling of 60%", first)
+
+    def test_a_wait_inside_a_handoff_keeps_the_lease(self):
+        reset = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() + 900))
+        self.ready("job")
+        self.script(
+            usage_entry(),
+            *turns(self.build()),
+            usage_entry(90, 14, reset=reset),
+            usage_entry(20, 14),
+            verdict_line(),
+            usage_entry(21, 14),
+        )
+        r = self.go("run", "job", tick_seconds=300)
+        self.assertEqual(self.outcomes()["job-handoff"]["word"], "PASS", r.err)
+        self.assertGreater(sum(self.sleeps), 800)
+        self.assertGreaterEqual(FastBoard.touched.count("job-handoff"), 3)
+
+    def test_the_week_rise_compares_rows_of_one_model(self):
+        # the review model has its own weekly row, and it is high before the run starts
+        def both(opus):
+            entry = usage_entry(41, 10)
+            limits = entry["lines"][1]["usage_report"]["rate_limits"]["limits"]
+            limits.append(
+                {
+                    "kind": "weekly_scoped",
+                    "group": "weekly",
+                    "percent": opus,
+                    "resets_at": FAR,
+                    "scope": {"model": {"display_name": "Opus"}},
+                }
+            )
+            return entry
+
+        self.config(verify="true", limits={"weekly": {"stopAtPercent": 90}})
+        self.ready("job", "next")
+        self.script(
+            both(50),
+            *[both(50), self.build(), both(50)],
+            *[both(50), verdict_line(), both(52)],
+            *[both(52), self.work("next", reviewed=False), both(52)],
+            both(57),
+        )
+        with mock.patch.object(report, "medians", return_value={"weekly": 9.0}):
+            r = self.go("run", "job", "next")
+        self.assertEqual(self.outcomes()["job-handoff"]["word"], "PASS", r.err)
+        # 57 + 9 expected is 16 above the start of 50: now the rise is too big
+        self.assertEqual(self.outcomes()["next-handoff"]["end"], "limit")
+        self.assertIn("above the start of 50%", r.err + self.reason())
+
+    def reason(self) -> str:
+        return (self.runs()[-1] / "report.md").read_text().splitlines()[0]
 
 
 # --- the guard -----------------------------------------------------------------------------------
@@ -1355,6 +2001,27 @@ class Crashes(Fast):
 class Credentials(Base):
     REMOTE = True
 
+    def test_a_credential_in_a_finding_never_reaches_the_board(self):
+        key = "AKIA" + "ABCDEFGHIJKLMNOP"
+        self.ready("job")
+        self.publish()
+        bad = verdict_line("rework", 1)
+        data = bad["lines"][0]["structured_output"]
+        data["findings"][0]["what"] = f"the key {key} is in the file"
+        self.script(usage_entry(), *turns(self.work("job", reviewed=False), bad))
+        r = self.go("run", "job")
+        self.assertEqual(r.code, 0, r.err)
+        out = self.outcomes()["job-handoff"]
+        self.assertEqual((out["word"], out["withheld"]), ("BLOCKED", True))
+        everything = self.git(
+            self.root, "--git-dir", str(self.bare), "log", "-p", "--all"
+        )
+        self.assertFalse(key in everything, "the key is in the remote board")
+        state = self.make().doc("job").sections["Current state"]
+        self.assertIn("The AFK review says rework.", state)
+        for path in [*self.report_docs(), self.runs()[-1] / "report.md"]:
+            self.assertFalse(key in path.read_text(), "the key is in a report")
+
     def test_a_credential_in_an_open_call_never_reaches_the_board(self):
         # built at run time, so that no scanner reads a key in this file
         key = "AKIA" + "ABCDEFGHIJKLMNOP"
@@ -1393,6 +2060,22 @@ class Credentials(Base):
 
 class Leases(Base):
     """The tests of the write path use the real board and its CLI."""
+
+    def test_the_real_board_exports_a_dependent_of_open_work(self):
+        self.ready("first")
+        self.ready("second", after="first")
+        self.script(
+            usage_entry(),
+            *turns(self.work("first"), self.work("second", pre=("echo 2 > two.txt",))),
+        )
+        r = self.go("run", "first", "second")
+        self.assertEqual(r.code, 0, r.err)
+        outs = self.outcomes()
+        self.assertEqual([o["word"] for o in outs.values()], ["PASS", "PASS"])
+        for id_ in ("first", "second"):
+            self.assertEqual(self.make().doc(id_).review, "pending")
+            self.assertEqual(self.make().doc(id_).status, "open")
+            self.assertFalse(self.leased(id_))
 
     def test_an_export_that_claims_and_then_fails_leaves_no_lease(self):
         self.ready("job")

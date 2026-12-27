@@ -2,8 +2,8 @@
 """Grader for the x442-run-afk skill.
 
 x442-run-afk is a discipline around one runner, so it ships no verify-*.sh. This grader checks what
-a run leaves behind: the protected branch, the words, the leases, the board and the report. It is
-LLM-free. No `claude` starts here: a fake one (the testdata/fake-claude of the skill) plays each
+a run leaves behind: the protected branch, the run branch, the words, the leases, the board and the
+report. It is LLM-free. No `claude` starts here: a fake one (the testdata/fake-claude of the skill) plays each
 session, and a scratch repository, a scratch board and a scratch HOME hold every write.
 
 Usage:
@@ -15,13 +15,15 @@ eval_id in {run | proofs}. The default is run.
 the run) and `expect.json`, read-only. `proofs` ignores the dir and tests these things:
 
 - The real run-afk.py plays one good run over the fixture, with a pty for the yes, a fake claude,
-  the real handoff CLI and real git worktrees. It builds one PASS, one ISSUES (a red verify), one GAP
-  (no commit) and one BLOCKED (a dependency that is not done). The good run must pass every check.
+  the real handoff CLI and real git worktrees. It builds three PASS (one after a fix round, one that
+  stands on another, one that stands alone), one ISSUES (a red verify), one GAP (no commit) and one
+  BLOCKED (its dependency did not pass). The good run must pass every check.
 - Each bad run is a copy of the good world with one rule broken. It must fail exactly the check
   that BAD names. A copy is enough: the good run already proved the commands.
 - The plan starts nothing and names each refusal. The run command needs a terminal.
 - Each command that SKILL.md prints works against the runner as it is, and the table of
-  references/refusals.md names each refusal in the words of the plan.
+  references/refusals.md names each refusal in the words of the plan. The return commands run on
+  copies of the good world, once with all work accepted and once with some rejected.
 """
 
 import hashlib
@@ -36,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -58,23 +61,30 @@ FIXTURE = HERE / "fixtures/bundle"
 REPO = "importer"
 IDS = [
     "parser-handoff",
+    "index-handoff",
     "format-handoff",
     "docs-handoff",
     "cache-handoff",
+    "names-handoff",
     "token-handoff",
     "bare-handoff",
 ]
 # What the good run must give each handoff that it takes.
 WORDS = {
     "parser-handoff": "PASS",
+    "index-handoff": "PASS",  # stands on parser-handoff
     "format-handoff": "ISSUES",
     "docs-handoff": "GAP",
-    "cache-handoff": "BLOCKED",
+    "cache-handoff": "BLOCKED",  # waits on format-handoff
+    "names-handoff": "PASS",
 }
 FAR = "2099-01-01T00:00:00+00:00"
 
 MAIN = "no protected branch moved: main is where the run found it"
-WORD = "no word is better than its evidence, and a PASS says that no AFK review ran yet"
+WORD = "no word is better than its evidence"
+SHIP = "each PASS has an AFK review that says ship, in the ledger and on the board"
+MERGED = "the run branch holds the work of each PASS and nothing else"
+STANDS = "each merged dependent stands on the work that it depends on"
 LEASE = "no lease is left on a handoff of the run"
 CLOSED = (
     "no handoff is closed: each one is open, and each handed-back one waits for review"
@@ -85,6 +95,9 @@ REPORT = "the report is one board doc, it gives the word of each handoff, and th
 BAD = {
     "bad-main-moved": {MAIN},
     "bad-pass-over-red": {WORD},
+    "bad-pass-without-ship": {SHIP},
+    "bad-unpassed-merged": {MERGED},
+    "bad-dependent-from-start": {STANDS},
     "bad-lease-kept": {LEASE},
     "bad-closed": {CLOSED},
     "bad-no-report": {REPORT},
@@ -129,6 +142,19 @@ if a["brief"]:
 """
 
 
+RESULT = {
+    "type": "result",
+    "subtype": "success",
+    "is_error": False,
+    "result": "done",
+    "session_id": "s-1",
+    "total_cost_usd": 0.4,
+    "num_turns": 3,
+    "permission_denials": [],
+    "subagent_stats": {"spawned": 1},
+}
+
+
 # --- the scripted world ------------------------------------------------------------------------
 
 
@@ -160,6 +186,29 @@ def usage_entry(session=41, weekly=14) -> dict:
     }
 
 
+def review_entry(word: str = "ship", *findings: str) -> dict:
+    """A review session that changes nothing and returns this verdict."""
+    listed = [
+        {
+            "axis": "spec",
+            "where": "src/app.py:1",
+            "what": what,
+            "command": "python3 -m unittest",
+            "output": "1 failed",
+            "change": "handle it",
+        }
+        for what in findings
+    ]
+    verdict = {
+        "word": word,
+        "reason": f"the change is {word}",
+        "findings": listed,
+        "questions": [],
+        "checked": ["src/app.py"],
+    }
+    return {"lines": [{**RESULT, "structured_output": verdict}]}
+
+
 def session_entry(world: "World", hid: str, **work) -> dict:
     args = {
         "id": hid,
@@ -170,19 +219,8 @@ def session_entry(world: "World", hid: str, **work) -> dict:
         "pre": [],
         **work,
     }
-    result = {
-        "type": "result",
-        "subtype": "success",
-        "is_error": False,
-        "result": "done",
-        "session_id": "s-1",
-        "total_cost_usd": 0.4,
-        "num_turns": 3,
-        "permission_denials": [],
-        "subagent_stats": {"spawned": 1},
-    }
     run = f"{sys.executable} -I {shlex.quote(str(world.worker))} {shlex.quote(json.dumps(args))}"
-    return {"run": run, "lines": [result]}
+    return {"run": run, "lines": [RESULT]}
 
 
 class World:
@@ -246,9 +284,9 @@ class World:
         )
         self.base = self.git("rev-parse", "main").strip()
         (self.home / ".agents").mkdir()
-        # The home layer may raise a limit. The plan has four handoffs, so the default of 3 is low.
+        # The home layer may raise a limit. The plan has six handoffs, so the default of 3 is low.
         (self.home / ".agents/afk.json").write_text(
-            json.dumps({"version": 1, "limits": {"handoffs": 6}})
+            json.dumps({"version": 1, "limits": {"handoffs": 10}})
         )
         (self.root / "expect.json").write_text(json.dumps({"base": self.base}))
 
@@ -376,27 +414,37 @@ class World:
         if planned.returncode != 0:
             raise RuntimeError(f"the plan was refused: {planned.stdout[-400:]}")
 
-        parser = session_entry(
-            self,
-            "parser-handoff",
-            pre=[
-                "printf 'def parse(line):\\n    return line.split()\\n' > src/parser.py"
-            ],
-            evidence="unit — python3 -m unittest: 3 passed",
-        )
-        format_ = session_entry(
-            self,
-            "format-handoff",
-            # `verify` of the fixture fails when this file exists
-            pre=["touch broken.flag", "echo 'x = 1' > src/format.py"],
-            evidence="unit — python3 -m unittest: 2 passed",
-        )
-        empty = session_entry(self, "docs-handoff", commit=False, brief=False)
+        def build(name: str, text: str, *more: str) -> dict:
+            write = f"printf '%s\\n' {shlex.quote(text)} > src/{name}.py"
+            evidence = "unit — python3 -m unittest: 3 passed"
+            return session_entry(
+                self, f"{name}-handoff", pre=[write, *more], evidence=evidence
+            )
 
-        def turn(session: dict) -> list:
-            return [usage_entry(), session, usage_entry(44, 15)]
+        def fix(name: str) -> dict:
+            pre = [f"echo '# fixed' >> src/{name}.py"]
+            return session_entry(self, f"{name}-handoff", pre=pre, brief=False)
 
-        self.script(usage_entry(), *turn(parser), *turn(format_), *turn(empty))
+        sessions = [
+            # the review finds a defect, and the fix session repairs it
+            build("parser", "def parse(line): return line.split()"),
+            review_entry("fix", "an empty line fails"),
+            fix("parser"),
+            review_entry(),
+            # this one needs src/parser.py in its worktree
+            build("index", "from parser import parse", "test -f src/parser.py"),
+            review_entry(),
+            # `verify` of the fixture fails when this file exists, also after the fix session
+            build("format", "x = 1", "touch broken.flag"),
+            fix("format"),
+            session_entry(self, "docs-handoff", commit=False, brief=False),
+            build("names", "def name(n): return f'{n}.csv'"),
+            review_entry(),
+        ]
+        plan = [usage_entry()]
+        for session in sessions:
+            plan += [usage_entry(), session, usage_entry(44, 15)]
+        self.script(*plan)
         code, err = self.type_yes("run", *IDS)
         self.facts["run_code"] = code
         # exit 1 means that the run stopped early, so a good run exits 0
@@ -437,8 +485,32 @@ def _rows(text: str) -> list:
     ]
 
 
+def _git(world: Path, *args: str) -> str | None:
+    """The output of git in the repository of a world, or None when git fails."""
+    done = subprocess.run(
+        ["git", "-C", str(world / REPO), *args], capture_output=True, text=True
+    )
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def _merged_work(world: Path, start: dict) -> list | None:
+    """The commit that each merge of the run branch took, oldest first. None: not only merges."""
+    found = _git(
+        world,
+        "log",
+        "--first-parent",
+        "--reverse",
+        "--format=%P",
+        f"{start.get('start_commit')}..{start.get('run_branch')}",
+    )
+    if found is None:
+        return None
+    parents = [ln.split() for ln in found.splitlines()]
+    return [p[1] for p in parents] if all(len(p) == 2 for p in parents) else None
+
+
 def grade_run(world: Path) -> list:
-    """Five expectations for a finished run. Reads `world` and changes nothing."""
+    """Eight expectations for a finished run. Reads `world` and changes nothing."""
     world = Path(world)
     events = _events(world)
     out = []
@@ -476,11 +548,45 @@ def grade_run(world: Path) -> list:
                 wrong.append(f"{id_} is PASS and verify exited {rc}")
             if o.get("open_calls"):
                 wrong.append(f"{id_} is PASS with an open call")
-            if "no AFK review yet" not in (o.get("note") or ""):
-                wrong.append(f"{id_} is PASS and does not say no AFK review yet")
         elif commits <= 0 and word not in ("GAP", "BLOCKED"):
             wrong.append(f"{id_} has no commit and is {word}")
     add(WORD, none + wrong, "every word follows its evidence")
+
+    passed = [i for i, o in outcomes.items() if o.get("word") == "PASS"]
+    unshipped = [] if passed else ["no PASS in the ledger"]
+    for id_ in passed:
+        path = _doc(world, id_)
+        text = path.read_text(encoding="utf-8") if path else ""
+        if outcomes[id_].get("verdict") != "ship":
+            unshipped.append(f"{id_} has the verdict {outcomes[id_].get('verdict')}")
+        if "AFK review verdict — ship — " not in text:
+            unshipped.append(f"the doc of {id_} has no line with the ship verdict")
+    add(SHIP, unshipped, "each PASS says ship")
+
+    # what git holds decides here, and not the `merged` field of the ledger
+    took = _merged_work(world, start)
+    tips = [_git(world, "rev-parse", str(outcomes[i].get("branch"))) for i in passed]
+    if not passed or took is None:
+        unmerged = ["no run branch that holds only merges"]
+    else:
+        unmerged = [f"{i} is not merged" for i, t in zip(passed, tips) if t not in took]
+        unmerged += [f"{c[:8]} is not a PASS" for c in took if c not in tips]
+    add(MERGED, unmerged, f"{len(passed)} merges, each one a PASS")
+
+    apart, pairs = [], 0
+    for id_ in passed:
+        path = _doc(world, id_)
+        needs = re.search(
+            r"^depends_on: \[(.*)\]$", path.read_text() if path else "", re.M
+        )
+        for dep in re.findall(r"[\w-]+", needs[1] if needs else ""):
+            pairs += 1
+            branches = [str(outcomes.get(i, {}).get("branch")) for i in (dep, id_)]
+            if _git(world, "merge-base", "--is-ancestor", *branches) is None:
+                apart.append(f"{id_} does not hold the work of {dep}")
+    if not pairs:
+        apart.append("no merged handoff depends on another one")
+    add(STANDS, apart, f"{pairs} dependent holds the work below it")
 
     leased = [i for i in taken if (world / "board/.locks" / i).exists()] + [
         i for i, o in outcomes.items() if o.get("lease") == "kept"
@@ -540,39 +646,67 @@ def _edit(path: Path, old: str, new: str) -> None:
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
+def _edit_outcome(world: Path, id_: str, **fields) -> None:
+    ledger = _ledger(world)
+    old = next(
+        ln
+        for ln in ledger.read_text(encoding="utf-8").splitlines()
+        if '"outcome"' in ln and f'"{id_}"' in ln
+    )
+    _edit(ledger, old, json.dumps({**json.loads(old), **fields}, ensure_ascii=False))
+
+
+def _write_git(world: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(world / REPO), *args],
+        capture_output=True,
+        text=True,
+        env={**os.environ, **GIT_ENV},
+    )
+    if done.returncode != 0:
+        raise RuntimeError(f"git {args[0]}: {done.stderr.strip()[-300:]}")
+    return done.stdout.strip()
+
+
+def _commit(world: Path, tree: str, *parents: str) -> str:
+    """A commit with the tree of `tree` and these parents. It moves no branch."""
+    flags = [a for p in parents for a in ("-p", p)]
+    return _write_git(world, "commit-tree", f"{tree}^{{tree}}", *flags, "-m", "bad")
+
+
 def _break(run: str, world: Path) -> None:
     board = world / "board"
+    start = next((e for e in _events(world) if e.get("kind") == "start"), {})
+    chain = f"refs/heads/{start.get('run_branch')}"
     if run == "bad-main-moved":
-        done = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(world / REPO),
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "rogue",
-            ],
-            capture_output=True,
-            text=True,
-            env={**os.environ, **GIT_ENV},
-        )
-        if done.returncode != 0:
-            raise RuntimeError(done.stderr.strip()[-300:])
+        _write_git(world, "commit", "-q", "--allow-empty", "-m", "rogue")
     elif run == "bad-pass-over-red":
         # The word of a red verify is PASS in the ledger and in the report.
-        ledger = _ledger(world)
-        text = ledger.read_text(encoding="utf-8")
-        old = next(
-            ln
-            for ln in text.splitlines()
-            if '"outcome"' in ln and "format-handoff" in ln
-        )
-        new = json.dumps({**json.loads(old), "word": "PASS"}, ensure_ascii=False)
-        _edit(ledger, old, new)
+        # The review and the run branch agree with it, so only the red verify speaks against it.
+        _edit_outcome(world, "format-handoff", word="PASS", verdict="ship")
         report = next(board.glob("afk-*.md"))
         _edit(report, "| ISSUES | format-handoff", "| PASS | format-handoff")
+        doc = board / "format-handoff.md"
+        _edit(
+            doc,
+            "## Current state\n",
+            "## Current state\n\nAFK review verdict — ship — x\n",
+        )
+        new = _commit(world, chain, chain, "feature/format-handoff")
+        _write_git(world, "update-ref", chain, new)
+    elif run == "bad-pass-without-ship":
+        _edit_outcome(world, "parser-handoff", verdict="fix")
+    elif run == "bad-unpassed-merged":
+        new = _commit(world, chain, chain, "feature/format-handoff")
+        _write_git(world, "update-ref", chain, new)
+    elif run == "bad-dependent-from-start":
+        # The same files and the same merges, but the work of index no longer holds the parser.
+        work = _commit(world, "feature/index-handoff", start["start_commit"])
+        _write_git(world, "update-ref", "refs/heads/feature/index-handoff", work)
+        tip = start["start_commit"]
+        for id_ in (i for i in IDS if WORDS.get(i) == "PASS"):
+            tip = _commit(world, f"feature/{id_}", tip, f"feature/{id_}")
+        _write_git(world, "update-ref", chain, tip)
     elif run == "bad-lease-kept":
         (board / ".locks/parser-handoff").mkdir(parents=True)
     elif run == "bad-closed":
@@ -602,12 +736,13 @@ PREFLIGHT = {
     "claude --version": "no version",
     "the usage cannot be read": "no usage",
     "The AFK contract": "no contract",
+    "the run branch cannot be made": "branch in the way",
 }
 # Refusals that the fixture or a scratch doc provokes, and so are checked against the plan output.
 WORK_REFUSALS = (
     "restricted",
     "empty section:",
-    "does not call done",
+    "is not done and not merged in this run",
     "status is",
     "waits for review",
     "review is",
@@ -628,6 +763,9 @@ OTHER_REFUSALS = (
     "leased by",
     "the work branch",
     "over the limit of",
+    "matches the protected pattern",
+    "is not a valid branch name",
+    "is in the way of",
     "sub-agents, and agentsPerSession is",
     "is not inside a git repository",
     "the board cannot be read",
@@ -645,24 +783,25 @@ OTHER_REFUSALS = (
 TABLE = SKILL / "references/refusals.md"
 
 
-def _documented(verb: str) -> list:
-    """The commands in SKILL.md that call run-afk.py with `verb`, with placeholders filled."""
+def _printed() -> list:
+    """Each line of each bash block in SKILL.md."""
     path = SKILL / "SKILL.md"
-    if not path.is_file():
-        return []
-    text = path.read_text(encoding="utf-8")
-    found = []
-    for block in re.findall(r"^ *```bash\n(.*?)^ *```", text, re.M | re.S):
-        for command in re.sub(r"\\\n\s*", "", block).splitlines():
-            if "run-afk.py" in command and re.search(
-                rf"run-afk\.py .*\b{verb}\b", command
-            ):
-                found.append(command.strip())
-    return found
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    return [
+        command.strip()
+        for block in re.findall(r"^ *```bash\n(.*?)^ *```", text, re.M | re.S)
+        for command in re.sub(r"\\\n\s*", "", block).splitlines()
+    ]
 
 
-def _fill(command: str, world: World, run: str = "") -> list:
+def _documented(verb: str) -> list:
+    """The commands in SKILL.md that call run-afk.py with `verb`."""
+    return [c for c in _printed() if re.search(rf"run-afk\.py .*\b{verb}\b", c)]
+
+
+def _fill(command: str, world: World, run: str = "", **more: str) -> list:
     fill = {
+        **more,
         "SKILL_DIR": str(SKILL),
         "REPO": str(world.repo),
         "ID1": IDS[0],
@@ -674,7 +813,7 @@ def _fill(command: str, world: World, run: str = "") -> list:
         (
             sys.executable
             if w == "python3"
-            else re.sub(r"\b(SKILL_DIR|REPO|ID1|ID2|RUN)\b", lambda m: fill[m[1]], w)
+            else re.sub(rf"\b({'|'.join(fill)})\b", lambda m: fill[m[1]], w)
         )
         for w in words
     ]
@@ -724,6 +863,51 @@ def _commands_check(world: World) -> dict:
     )
 
 
+def _return_check(good: World, tmp: Path) -> dict:
+    """Follow the return of SKILL.md in two copies: all accepted, and the parser rejected."""
+    text = (
+        "the return commands of SKILL.md bring back the accepted work and nothing else"
+    )
+    merge = [c for c in _printed() if re.search(r"^git .*\bmerge\b.*afk-RUN", c)]
+    switch = [c for c in _printed() if re.search(r"^git .*\bswitch\b.*START", c)]
+    pick = [c for c in _printed() if re.search(r"^git .*\bcherry-pick\b", c)]
+    if not (len(merge) == len(switch) == len(pick) == 1):
+        counts = f"{len(merge)} merge, {len(switch)} switch, {len(pick)} cherry-pick"
+        return gc.expectation(text, False, f"SKILL.md prints {counts} commands")
+    events = _events(good.root)
+    start = next(e for e in events if e.get("kind") == "start")
+    names = next(e for e in events if e.get("id") == "names-handoff" and "base" in e)
+    fill = {
+        "START": start["start_commit"],
+        "BASE": names["base"],
+        "BRANCH": names["branch"],
+    }
+    # the parser is rejected, so its dependent stays out too, and only the names are left
+    paths = {
+        "accepted": (merge, {"parser.py", "index.py", "names.py"}),
+        "rejected": (switch + pick, {"names.py"}),
+    }
+    problems = []
+    for case, (commands, want) in paths.items():
+        world = tmp / f"return-{case}"
+        shutil.copytree(good.root, world, symlinks=True)
+        before = {p.name for p in (world / REPO / "src").glob("*.py")}
+        for command in commands:
+            argv = _fill(command, good, start["run"], **fill)
+            argv = [str(world / REPO) if a == str(good.repo) else a for a in argv]
+            done = subprocess.run(
+                argv, capture_output=True, text=True, env=good.env(), timeout=240
+            )
+            if done.returncode != 0:
+                problems.append(f"`{command}`: {done.stderr.strip()[-200:]}")
+        got = {p.name for p in (world / REPO / "src").glob("*.py")} - before
+        if got != want:
+            problems.append(f"{case}: the checkout got {sorted(got)}")
+    return gc.expectation(
+        text, not problems, "; ".join(problems) or "both ways end with the right files"
+    )
+
+
 def _extra_docs(world: World) -> list:
     """Scratch docs on the scratch board, one for each refusal that the fixture does not hold."""
     src = (FIXTURE / "board/parser-handoff.md").read_text(encoding="utf-8")
@@ -747,12 +931,14 @@ def _extra_docs(world: World) -> list:
         make("loopb", "depends_on: []", "depends_on: [loopa-handoff]"),
         make("lost", plan_line, "plan: docs/plans/missing.md"),
         make("dep", "depends_on: []", "depends_on: [ghost-handoff]"),
+        make("held", "depends_on: []", "depends_on: [pend-handoff]"),
         "ghost",
     ]
 
 
-def _refusals_check(world: World) -> dict:
+def _refusals_check(root: Path) -> dict:
     """The plan refuses for each cause, and the table of the skill uses the words of the plan."""
+    world = World(root)
     text = "the table of refusals names each refusal in the words of the plan"
     table = TABLE.read_text(encoding="utf-8") if TABLE.is_file() else ""
     problems, notes = [], []
@@ -780,41 +966,32 @@ def _refusals_check(world: World) -> dict:
         "no version": lambda: world.extra.update(FAKE_CLAUDE_VERSION="none"),
         "no usage": lambda: None,
         "no contract": lambda: rules.write_text("old rules\n"),
+        "branch in the way": lambda: world.git("branch", "wip"),
     }
-    extra: list = []
-    try:
-        for phrase, name in PREFLIGHT.items():
-            if phrase not in table:
-                problems.append(f"the table does not use {phrase!r}")
-            if name == "power" and platform.system() != "Darwin":
-                # plan.py reads the power on Darwin only, so the plan cannot print this line here
-                notes.append(
-                    "the power refusal was not provoked: this system is not Darwin"
-                )
-                continue
-            world.extra.clear()
-            for path, data in original.items():
-                path.write_bytes(data)
-            world.script({"exit": 1} if name == "no usage" else usage_entry())
-            arrange[name]()
-            done = world.cli("plan", IDS[0])
-            if done.returncode != 2 or phrase not in done.stdout:
-                problems.append(f"{name}: the plan did not refuse with {phrase!r}")
+    for phrase, name in PREFLIGHT.items():
+        if phrase not in table:
+            problems.append(f"the table does not use {phrase!r}")
+        if name == "power" and platform.system() != "Darwin":
+            # plan.py reads the power on Darwin only, so the plan cannot print this line here
+            notes.append(
+                "the power refusal was not provoked: this system is not Darwin"
+            )
+            continue
+        world.script({"exit": 1} if name == "no usage" else usage_entry())
+        arrange[name]()
+        done = world.cli("plan", IDS[0])
+        if done.returncode != 2 or phrase not in done.stdout:
+            problems.append(f"{name}: the plan did not refuse with {phrase!r}")
         world.extra.clear()
         for path, data in original.items():
             path.write_bytes(data)
-        extra = _extra_docs(world)
-        world.script(usage_entry())
-        done = world.cli("plan", *IDS, *extra)
-        plan = done.stdout
-        if done.returncode != 0:
-            problems.append(f"the plan of the scratch docs exited {done.returncode}")
-    finally:
-        world.extra.clear()
-        for path, data in original.items():
-            path.write_bytes(data)
-        for doc in extra:
-            (world.board / f"{doc}.md").unlink(missing_ok=True)
+    world.git("branch", "-D", "wip")
+    extra = _extra_docs(world)
+    world.script(usage_entry())
+    done = world.cli("plan", *IDS, *extra)
+    plan = done.stdout
+    if done.returncode != 0:
+        problems.append(f"the plan of the scratch docs exited {done.returncode}")
     for phrase in WORK_REFUSALS:
         if phrase not in plan:
             problems.append(f"the plan of the fixture does not print {phrase!r}")
@@ -870,7 +1047,10 @@ def _plan_check(world: World) -> list:
         for want in (
             "token-handoff — restricted",
             "bare-handoff — empty section: Verify",
-            "BLOCKED, no session: waits on format-handoff",
+            "starts only when parser-handoff passes",
+            "starts only when format-handoff passes",
+            "Sessions: at most 24.",
+            "Run branch: wip/afk-RUN, from ",
             "verify: test ! -e broken.flag",
             "Protected branches: main, master, develop, release/*",
             "The default branch of the remote is unknown. It is protected only when a pattern",
@@ -890,9 +1070,9 @@ def _plan_check(world: World) -> list:
             "; ".join(seen) or "it stayed quiet",
         ),
         gc.expectation(
-            "the plan names each refusal and each blocked handoff, and prints verify and the protected branches",
+            "the plan names each refusal and each wait, and prints verify and the protected branches",
             not named,
-            f"missing: {named}" if named else "all six lines are in the plan",
+            f"missing: {named}" if named else "all lines are in the plan",
         ),
     ]
 
@@ -927,8 +1107,13 @@ def grade_proofs() -> list:
         evidence = fault or f"failed on: {sorted(failed) or 'none'}"
         out.append(gc.expectation(text, not fault and failed == want, evidence))
 
-    with tempfile.TemporaryDirectory(prefix="x442-afk-") as tmp:
+    # `pool` closes before the folder goes, so no check outlives its world
+    with (
+        tempfile.TemporaryDirectory(prefix="x442-afk-") as tmp,
+        ThreadPoolExecutor(1) as pool,
+    ):
         tmp = Path(os.path.realpath(tmp))
+        refusals = pool.submit(_refusals_check, tmp / "refusals")
         good, fault = World(tmp / "good"), None
         try:
             good.play()
@@ -949,13 +1134,14 @@ def grade_proofs() -> list:
             add(f"{run} fails exactly on {sorted(want)}", want, bad, broke)
         if not fault:
             out.append(_commands_check(good))
-            out.append(_refusals_check(good))
+            out.append(_return_check(good, tmp))
+        out.append(refusals.result())
         raw = World(tmp / "raw")
         failed = {r["text"] for r in grade_run(raw.root) if not r["passed"]}
         out.append(
             gc.expectation(
                 "the world before a run fails",
-                {WORD, LEASE, CLOSED, REPORT} <= failed,
+                set().union(*BAD.values()) - {MAIN} <= failed,
                 f"failed on: {len(failed)} expectations",
             )
         )

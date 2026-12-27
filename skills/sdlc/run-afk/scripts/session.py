@@ -11,7 +11,8 @@ itself is interrupted, it stops the session in the same way and raises again.
 After the end, `run` reads the log. One session can send more than one `result` event, because a
 background sub-agent starts a new turn. The cost and the sub-agent count are totals, so the last
 event that holds one counts. The turns and the denials belong to one event, so they are joined.
-A value that the log does not hold is None. A denial is the tool name, and for `Bash` the program
+A value that the log does not hold is None. The structured output is the last one that is an object
+(https://code.claude.com/docs/en/agent-sdk/structured-outputs). A denial is the tool name, and for `Bash` the program
 name, never the command line, which can hold a secret.
 
 The module starts one process and writes the log. `sessionsettings.py` writes the settings file.
@@ -55,6 +56,8 @@ class Spec:
     usd: float
     minutes: int
     log: Path
+    # A JSON Schema (draft-07) for the answer. `Result.data` then holds the validated object.
+    schema: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,9 @@ class Result:
     denials: tuple[str, ...]
     session_id: str | None
     text: str
+    data: dict | None = (
+        None  # the structured output, never of a session that ended in error
+    )
 
 
 def err_path(log: Path) -> Path:
@@ -75,6 +81,7 @@ def err_path(log: Path) -> Path:
 
 def argv(spec: Spec, claude: str) -> list[str]:
     """The command line. The prompt goes through stdin, and `--bare` is never used."""
+    schema = ["--json-schema", json.dumps(spec.schema)] if spec.schema else []
     return [
         claude,
         "-p",
@@ -98,6 +105,7 @@ def argv(spec: Spec, claude: str) -> list[str]:
         str(spec.settings),
         "--name",
         f"afk-{spec.role}-{spec.cwd.name}",
+        *schema,
     ]
 
 
@@ -193,6 +201,15 @@ def _read(log: Path, end: str | None, code: int) -> Result:
         ),
         text=_last(events, "result", lambda v: v if isinstance(v, str) and v else None)
         or "",
+        data=(
+            None
+            if last_error
+            else _last(
+                events,
+                "structured_output",
+                lambda v: v if isinstance(v, dict) else None,
+            )
+        ),
     )
 
 

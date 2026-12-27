@@ -11,11 +11,16 @@ name that the runner made, or a line that the board accepted. A longer detail st
 which is a private file of the owner.
 
 Events (`kind`):
-  start    run, repo, at, handoffs [{id, title}], refused [[id, reason]]
+  start    run, repo, repo_path, at, handoffs [{id, title}], refused [[id, reason]], run_branch,
+           start_commit
   begin    id, title, branch, worktree
-  session  id, role, end, usd, turns, agents, minutes, before, after, denials
+  session  id, role (build, review or fix), model, end, usd, turns, agents, minutes, before, after,
+           denials
+  verify   id, exit, minutes
+  merge    id, work (the commit that `verify` and the review saw), commit (the new tip)
   outcome  id, title, word, reason, note, branch, worktree, commits, verify_rc, end, denials,
-           touched, missing_boxes, open_calls, withheld, lease (released, kept or none)
+           touched, missing_boxes, open_calls, verdict, findings (a count), withheld,
+           base, merged, lease (released, kept or none)
   note     text
   end      at, stopped (the reason of an early end, or null)
   report   doc
@@ -52,6 +57,7 @@ _END = {
     "export-failed": "the board refused the export",
     "worktree-gone": "the worktree is gone",
     "runner-error": "the runner stopped on an error",
+    "limit": "the run ended before the next session of this handoff",
     "branch-moved": "a protected branch moved, so nothing was checked",
 }
 
@@ -70,6 +76,11 @@ class Outcome:
     touched: tuple[str, ...]
     blocked_by: str | None
     denials: tuple[str, ...]
+    # The word of the last review: ship, fix, rework or reject. None when there is no usable one.
+    verdict: str | None = None
+    review_gap: str | None = None
+    # Why the run branch cannot take the work.
+    unmergeable: str | None = None
 
 
 def _list(items: tuple[str, ...]) -> str:
@@ -97,6 +108,12 @@ def word(o: Outcome) -> tuple[str, str]:
             else f"verify exited {o.verify_rc}"
         )
         return ISSUES, why
+    if o.verdict in ("rework", "reject"):
+        return BLOCKED, f"the AFK review says {o.verdict}"
+    if o.verdict == "fix":
+        return ISSUES, "the AFK review still says fix"
+    if o.verdict != "ship":
+        return GAP, o.review_gap or "the review gave no usable verdict"
     if r.open_calls:
         n = len(r.open_calls)
         return ISSUES, f"{n} open call{'s' if n > 1 else ''}"
@@ -106,7 +123,9 @@ def word(o: Outcome) -> tuple[str, str]:
         return ISSUES, f"the evidence does not name: {_list(o.missing_boxes)}"
     if o.touched:
         return ISSUES, f"judge, frozen path or unsaved file: {_list(o.touched)}"
-    return PASS, "verify is green and the evidence names every box"
+    if o.unmergeable:
+        return ISSUES, o.unmergeable
+    return PASS, "verify is green and the AFK review says ship"
 
 
 # --- the ledger ---------------------------------------------------------------------------------
@@ -191,6 +210,24 @@ def medians(runs: Path, role: str) -> dict[str, float]:
     return {key: statistics.median(values) for key, values in samples.items()}
 
 
+def verify_minutes(runs: Path, repo: str) -> float | None:
+    """The median time of the last 10 `verify` runs of this repository, or None when unknown."""
+    found: list[float] = []
+    try:
+        folders = sorted(p for p in Path(runs).iterdir() if p.is_dir())
+    except OSError:
+        return None
+    for folder in folders:
+        events = Ledger(folder / "ledger.jsonl").events()
+        if any(e.get("kind") == "start" and e.get("repo_path") == repo for e in events):
+            found += [
+                float(e["minutes"])
+                for e in events
+                if e.get("kind") == "verify" and type(e.get("minutes")) in (int, float)
+            ]
+    return statistics.median(found[-HISTORY:]) if found else None
+
+
 # --- the text -----------------------------------------------------------------------------------
 
 
@@ -222,14 +259,32 @@ def _percent(value) -> str:
 
 
 def _limits(sessions: list[dict]) -> str:
+    """The use at the start and at the end of the run.
+
+    The week counts the rows of the model of a session, and two models can have rows of their own.
+    So each model gets its own numbers, from its first session to its last.
+    """
     if not sessions:
         return "Limits: no session ran, so no use was measured"
-    first, last = sessions[0].get("before") or {}, sessions[-1].get("after") or {}
-    parts = [
-        f"{name} {_percent(first.get(key))} -> {_percent(last.get(key))} %"
-        for name, key in (("session", "session"), ("week", "weekly"))
+
+    def span(events: list[dict], key: str) -> str:
+        first, last = events[0].get("before") or {}, events[-1].get("after") or {}
+        return f"{_percent(first.get(key))} -> {_percent(last.get(key))} %"
+
+    models = list(dict.fromkeys(s.get("model") for s in sessions))
+    weeks = [
+        f"week {span([s for s in sessions if s.get('model') == m], 'weekly')}"
+        + (f" ({line(m)})" if len(models) > 1 else "")
+        for m in models
     ]
-    return "Limits: " + ", ".join(parts)
+    return "Limits: " + ", ".join([f"session {span(sessions, 'session')}", *weeks])
+
+
+def _run_branch(start: dict, merged: int) -> str:
+    origin = line(start.get("start_commit") or "unknown")[:12]
+    if not merged:
+        return f"Run branch: none, no handoff passed. The start commit is {origin}"
+    return f"Run branch: {line(start['run_branch'])} ({merged} merged), started from {origin}"
 
 
 def render(events: list[dict]) -> str:
@@ -246,6 +301,7 @@ def render(events: list[dict]) -> str:
 
     begun = {e.get("id"): e for e in of("begin")}
     outcomes = {e.get("id"): e for e in of("outcome")}
+    merged = {e.get("id") for e in of("merge")}
     sessions = of("session")
     end = next(iter(of("end")), None)
     stopped = (
@@ -268,6 +324,8 @@ def render(events: list[dict]) -> str:
         f"Started {line(start.get('at', 'unknown'))}, ended {line(end.get('at', 'unknown')) if end else 'unknown'}"
     )
     out.append(_limits(sessions))
+    if start.get("run_branch"):
+        out.append(_run_branch(start, len(merged)))
     out.append("")
 
     rows = []
@@ -287,7 +345,9 @@ def render(events: list[dict]) -> str:
                     GAP,
                     label,
                     b.get("branch") or "-",
-                    "no outcome in the ledger; the lease may still be held",
+                    "no outcome in the ledger; "
+                    + ("its work is in the run branch; " if id_ in merged else "")
+                    + "the lease may still be held",
                 )
             )
         else:
@@ -315,6 +375,16 @@ def render(events: list[dict]) -> str:
     ]
     out += [f"- {line(i)} — {d}" for i, d in denied] or ["No call was denied."]
     out.append("")
+
+    built = [(i, o) for i, o in outcomes.items() if o.get("commits") and o.get("base")]
+    if built:
+        out += ["### Branches", ""]
+        out += [
+            f"- {line(i)} — {line(o.get('branch'))} — {line(o['base'])[:12]} — "
+            + ("merged" if i in merged else "not merged")
+            for i, o in built
+        ]
+        out.append("")
 
     touched = [(i, p) for i, o in outcomes.items() for p in (o.get("touched") or [])]
     if touched:

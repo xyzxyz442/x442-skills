@@ -4,7 +4,7 @@ Layers are the ancestors of the scope, root to leaf, with the home folder always
 the delegate manifest resolver. The home layer is the user layer: it replaces a default, even if
 the home folder is itself a git work tree. Every other layer only tightens a limit, so a planted
 file in a repo can lower a limit and never raise one. A layer inside a git work tree is committable,
-so it may not set the models or the run branch.
+so it may not set the models, the run branch or the plugins that a review turns off.
 
 The cascade reads files and runs `git rev-parse`. It never writes.
 """
@@ -15,6 +15,7 @@ import fnmatch
 import json
 import math
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,6 +56,7 @@ class Config:
     protected: tuple[str, ...]
     judges: tuple[str, ...]
     frozen: tuple[str, ...]
+    review_plugins_off: tuple[str, ...]
     setup: str | None
     verify: str | None
     sources: tuple[str, ...]
@@ -83,6 +85,7 @@ def _defaults() -> dict:
         "protected": ("main", "master", "develop", "release/*"),
         "judges": ("harness/**/grade*.py", "harness/**/evals/**", "**/verify-*.sh"),
         "frozen": ("skills/sdlc/run-afk/**", "**/afk.json", ".claude/**", ".husky/**"),
+        "review_plugins_off": (),
         "setup": None,
         "verify": None,
     }
@@ -162,6 +165,7 @@ def _parse(path: str) -> dict:
             "models",
             "judges",
             "frozen",
+            "reviewPluginsOff",
             "setup",
             "verify",
         ),
@@ -271,6 +275,14 @@ def _parse(path: str) -> dict:
         if key in top:
             part[key] = _patterns(top[key], f"{path} {key}")
 
+    if "reviewPluginsOff" in top:
+        where = f"{path} reviewPluginsOff"
+        part["review_plugins_off"] = _patterns(top["reviewPluginsOff"], where)
+        for plugin in part["review_plugins_off"]:
+            # Claude Code ignores an unknown name, so a short name would turn nothing off
+            if not re.fullmatch(r"[^@\s]+@[^@\s]+", plugin):
+                raise ConfigError(f"{where}: expected NAME@MARKETPLACE, got {plugin!r}")
+
     for key in ("setup", "verify"):
         if key in top:
             part[key] = None if top[key] is None else _text(top[key], f"{path} {key}")
@@ -293,7 +305,13 @@ _LOWER = (
     "minutes_per_session",
     "hours",
 )
-_UNION = ("protected", "judges", "frozen")
+_UNION = ("protected", "judges", "frozen", "review_plugins_off")
+# A committable file may not set these: Config field -> the name in the file.
+_OWNER_ONLY = {
+    "models": "models",
+    "run_branch": "branches.run",
+    "review_plugins_off": "reviewPluginsOff",
+}
 
 
 def _ancestors(scope: str) -> list[str]:
@@ -310,16 +328,20 @@ def _ancestors(scope: str) -> list[str]:
 
 
 def _in_git_worktree(folder: str) -> bool:
+    """True when folder is in a git work tree, and also when git cannot say."""
     try:
         r = subprocess.run(
             ["git", "-C", folder, "rev-parse", "--is-inside-work-tree"],
             capture_output=True,
             text=True,
             timeout=5,
+            env={**os.environ, "LC_ALL": "C"},
         )
-        return r.returncode == 0 and r.stdout.strip() == "true"
     except Exception:  # noqa: BLE001
-        return False
+        return True
+    if r.returncode == 0:
+        return r.stdout.strip() != "false"
+    return "not a git repository (or any" not in r.stderr
 
 
 def _apply_home(cur: dict, part: dict) -> None:
@@ -364,9 +386,11 @@ def load(scope: Path, home: Path) -> Config:
         if folder == home_dir:
             _apply_home(cur, part)
             continue
-        if ("models" in part or "run_branch" in part) and _in_git_worktree(folder):
+        if _OWNER_ONLY.keys() & part.keys() and _in_git_worktree(folder):
+            names = list(_OWNER_ONLY.values())
             raise ConfigError(
-                f"{path}: a file inside a git work tree may not set models or branches.run"
+                f"{path}: a file inside a git work tree may not set "
+                f"{', '.join(names[:-1])} or {names[-1]}"
             )
         _apply_nearer(cur, part)
 

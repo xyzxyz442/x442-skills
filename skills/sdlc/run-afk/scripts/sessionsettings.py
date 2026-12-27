@@ -35,8 +35,19 @@ DENY = (
 )
 
 
-def write_settings(dest: Path, cfg: Config) -> Path:
+# A review session reads and runs, and it never changes the work.
+DENY_EDITS = ("Edit", "Write", "NotebookEdit")
+
+
+def write_settings(
+    dest: Path, cfg: Config, *, agents: int | None = None, read_only: bool = False
+) -> Path:
     """Write the settings file of one session at dest, mode 600, and reset its sub-agent count.
+
+    `agents` is the sub-agent cap when it is not the one of the config. `read_only` also denies the
+    edit tools. `Bash` stays, because a review runs checks, so the caller compares the tree after.
+    It also turns off the plugins of `reviewPluginsOff`: a memory plugin would hand the notes of the
+    build session to the review.
 
     The count file sits next to dest, so each session needs its own folder. The hook command holds
     absolute paths only, because it runs in the worktree of the session, with a PATH that may lack
@@ -56,11 +67,11 @@ def write_settings(dest: Path, cfg: Config) -> Path:
             "-I",
             str(CAP_HOOK),
             str(count),
-            str(cfg.agents_per_session),
+            str(cfg.agents_per_session if agents is None else agents),
         )
     )
     settings = {
-        "permissions": {"deny": list(DENY)},
+        "permissions": {"deny": [*DENY, *(DENY_EDITS if read_only else ())]},
         "hooks": {
             "PreToolUse": [
                 {
@@ -70,6 +81,8 @@ def write_settings(dest: Path, cfg: Config) -> Path:
             ]
         },
     }
+    if read_only and cfg.review_plugins_off:
+        settings["enabledPlugins"] = dict.fromkeys(cfg.review_plugins_off, False)
     _private(count, "")
     _private(dest, json.dumps(settings, indent=2) + "\n")
     return dest

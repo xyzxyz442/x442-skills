@@ -966,6 +966,18 @@ class Report(Case):
         self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
         self.assertIn("not committed", err.getvalue())
 
+    def test_a_board_without_git_is_not_said_to_be_inside_the_repository(self):
+        loose = self.make_board("loose")
+        (loose / ".git").rename(self.root / "loose-git")
+        self.point(loose)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rid = self.make().file_report("run-1", "t", "body")
+        self.assertTrue((loose / f"{rid}.md").is_file())
+        self.assertIn("not committed", err.getvalue())
+        self.assertIn("not a git repository of its own", err.getvalue())
+        self.assertNotIn("inside", err.getvalue())
+
     def test_a_report_body_cannot_forge_a_section_but_keeps_its_own_headings(self):
         rid = self.make().file_report(
             "run-1",

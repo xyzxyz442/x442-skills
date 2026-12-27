@@ -701,7 +701,7 @@ class Board:
             # not a repository of its own: the target repository is never committed here
             print(
                 f"run-afk: warning: the report {id} is written in {path} and not committed, "
-                "because the board is inside the target repository",
+                "because the board is not a git repository of its own",
                 file=sys.stderr,
             )
             return

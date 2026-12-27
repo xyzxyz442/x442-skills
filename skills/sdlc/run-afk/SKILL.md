@@ -1,13 +1,15 @@
 ---
 name: x442-run-afk
-description: Use when the owner will be away and wants approved handoffs built alone — "work on this while I sleep", "run this AFK", "run the handoffs unattended", "what happened in the run". Checks the handoffs, shows the plan with each refusal explained, prints the command for the owner to type, and after the run reads the report on the board and sends each handoff to review. Never starts a run, merges or closes work. Chains after run-handoff.
+description: Use when the owner will be away and wants approved handoffs built alone — "work on this while I sleep", "run this AFK", "run the handoffs unattended", "what happened in the run". Checks the handoffs, shows the plan with each refusal explained, prints the command for the owner to type, and after the run reads the report on the board and sends each handoff to review. Never starts a run, merges into your branches or closes work. Chains after run-handoff.
 ---
 
 # x442-run-afk
 
 An **AFK run** builds approved handoffs while the owner is away from the keyboard. The runner
-`scripts/run-afk.py` starts one fresh `claude -p` session for each handoff, one at a time. It runs
-`verify` itself, gives each handoff one word, and files a **run report** on the board.
+`scripts/run-afk.py` takes one handoff at a time. It starts a fresh `claude -p` session to build it,
+runs `verify` itself, and starts a cold session to review it. A red `verify` or a `fix` verdict gets one
+fix round. Work that passes is merged into the **run branch**, `wip/afk-RUN`, so the next handoff can
+stand on it. The runner gives each handoff one word and files a **run report** on the board.
 
 The skill has three parts: prepare the run, start it, and return from it. The owner keeps two
 gates: the yes before the run, and the review and the merge after it.
@@ -24,10 +26,11 @@ Do not use it to build a bundle in parallel from this session: use
 ## Rules that never bend
 
 - **The agent never starts a run.** It prints the command. The owner types it and then types `yes`.
-- **A run never merges, never pushes the repository and never closes a handoff.** It hands each
-  handoff back with `--for-review`.
+- **A run merges only into its own run branch, never into a protected one.** It never pushes the
+  repository and never closes a handoff. It hands each handoff back with `--for-review`.
 - **The runner is the only writer to the board.** A session gets a brief and returns a result.
-- **A gap is never a pass.** A PASS in this slice still says `no AFK review yet`.
+- **A gap is never a pass.** A review that did not finish is a gap.
+- **The AFK verdict is input.** The owner still reviews each handoff, a PASS too.
 - **Never fix a refusal for the owner by editing the config of the run.** Name the cause and the
   file. The owner decides.
 
@@ -79,7 +82,9 @@ The repository decides how a change is proved, so the owner approves this file. 
   `package.json` or a `Makefile`. A session that edits that file could make `verify` pass.
 - `frozen` lists paths that a run never builds on. A change to one makes the handoff ISSUES.
 - A lower layer can only tighten the limits. `branches.run` must hold `{run}`. A file inside a git
-  work tree may not set it, and may not set `models`.
+  work tree may not set it, and may not set `models` or `reviewPluginsOff`.
+- `reviewPluginsOff` turns plugins off in a review session. When the owner uses a memory plugin, offer to
+  list it in `~/.agents/afk.json`. Otherwise the review reads the notes of the build session.
 
 [references/config.md](references/config.md) lists every key, its default and the layers.
 
@@ -100,6 +105,10 @@ The preflight REFUSES the whole run when a check fails. These are the checks:
 - The Mac is on AC power, and the power source can be read.
 - `verify` is set, and `.agents/delegate/worker.md` holds `The AFK contract`.
 - No other run holds the lock, the guard can read the branches, and the repository has a commit.
+- The run branch can be made: its name matches no protected pattern, and no branch is in its way.
+
+The plan also shows the highest number of sessions, the models, and how often `verify` runs. A handoff
+gets a build and a review, and each fix round adds a fix and a review.
 
 The plan also prints the protected branches. When the clone records no default branch for the remote,
 it says so. That branch is then protected only when a pattern in the list matches it. Run
@@ -108,7 +117,8 @@ it says so. That branch is then protected only when a pattern in the list matche
 [references/refusals.md](references/refusals.md) lists every cause that the plan or the run can print,
 in the words of the plan. Each cause has what the owner can do. The list covers a refusal of the
 whole run, a refusal of one handoff, and a handoff that the run cannot start. Explain each line of the plan
-from that file. A dependency counts only when the board says `done`.
+from that file. A dependency is met when the board says `done`, or when this run merged it. The plan
+then prints `starts only when ID passes`.
 
 Done when the plan prints no `REFUSES` block, and each handoff that the owner wants is in the list.
 
@@ -128,6 +138,8 @@ Tell the owner:
 
 - Leave the lid open and keep the Mac on power. `caffeinate` keeps it awake, but a closed lid can
   still put it to sleep.
+- Do not commit on a protected branch while the run goes on, and do not check out or move the run branch.
+  Each of these stops the run.
 - To stop after the current session, run `stop` in another terminal:
 
   ```bash
@@ -154,13 +166,50 @@ Do this with the owner present.
    `~/.agents/afk/runs/RUN/report.md`. Read the doc with `handoff show` on the board.
 2. Read the first line. A report that starts with `Stopped early` says why the run ended.
 3. Take the open calls and each BLOCKED handoff first. These need the owner's decision.
-4. Run [`x442-review-handoff`](../review-handoff/SKILL.md) for each handoff, a PASS too.
-5. Merge only the branches that the owner accepts and asks you to merge, in `depends_on` order. Run
-   the repository's own merge gate first.
+4. Run [`x442-review-handoff`](../review-handoff/SKILL.md) for each handoff, a PASS too. The line
+   `AFK review verdict` in `## Current state` is input. The owner decides.
+5. Bring back the work that the owner accepts, as the next section says. Merge only when the owner asks.
 6. Close each accepted handoff with evidence, as [`run-handoff`](../../engineering/run-handoff/SKILL.md)
    says.
+7. Hand each rejected handoff back with its findings.
 
 [references/report.md](references/report.md) says what each word means and how the report reads.
+
+### Bring back the accepted work
+
+The report holds the values. `Run branch:` names the run branch and `START`, the commit that the run
+started from. The part `### Branches` gives `BRANCH` and `BASE` for each handoff.
+
+**The owner accepts all merged work.** Switch to the run branch, and run the merge gate of the repository
+there. Then go back to the branch that takes the work, and merge:
+
+```bash
+git -C REPO merge --no-ff wip/afk-RUN
+```
+
+**The owner rejects some of it.** Never merge a work branch then. It holds the work below it, so the
+rejected work comes back with it. Copy only the accepted work onto a new branch:
+
+1. Make the branch from the start commit:
+
+   ```bash
+   git -C REPO switch --create wip/return-RUN START
+   ```
+
+2. Leave out each handoff that depends on a rejected one.
+3. Copy each accepted handoff, in the order of the report:
+
+   ```bash
+   git -C REPO cherry-pick BASE..BRANCH
+   ```
+
+4. On a conflict, stop and show it to the owner. `git cherry-pick --abort` goes back.
+5. Run the merge gate on the new branch, and merge it in place of the run branch.
+
+An ISSUES handoff is not in the run branch. When the owner accepts one, use the same steps. When the run
+merged work and the owner rejects none of it, start the new branch from `wip/afk-RUN`, not from `START`.
+
+### After a crash
 
 A run that crashed leaves a ledger and no board doc. Write the report again and file it:
 
@@ -194,12 +243,10 @@ Known gaps:
 - A SIGKILL of the runner skips its clean-up. The USD cap still bounds the session.
 - A server-side hook of another local repository does not run in a session.
 
-## What this slice does not do
+## What a run does not do
 
-- No review session: the run gives a PASS only on its own `verify` and the evidence.
-- No run branch: each work branch starts from the checkout, so a dependent waits for a human merge.
-- No merge, and no close of a handoff.
-- No retro.
+- No merge into a branch of the owner, and no close of a handoff.
+- No retro: a run does not learn from its own mistakes yet.
 
 ## Red flags
 
@@ -207,6 +254,7 @@ Known gaps:
 | ----------------------------------------------- | -------------------------------------------------------- |
 | "I can start it, the owner said go."            | Print the command. The yes needs a person at a terminal. |
 | "The plan refuses one thing. I fix the config." | Name the cause and the file. The owner decides.          |
-| "The report says PASS, so I merge."             | A PASS says `no AFK review yet`. Review first.           |
+| "The report says PASS, so I merge."             | The AFK verdict is input. Review with the owner first.   |
+| "One is rejected, so I merge the other branch." | That branch can hold the rejected work. Cherry-pick.     |
 | "The owner is back, so I skip the open calls."  | Take the open calls and BLOCKED handoffs first.          |
 | "A GAP is almost done."                         | A GAP is a gap. Read the branch and the report note.     |

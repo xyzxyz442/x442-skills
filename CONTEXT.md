@@ -487,11 +487,18 @@ review and is never counted as a pass.
 _Avoid_: failure, dropout, timeout
 
 **AFK run**:
-One run of `x442-run-afk`. While the owner is away, a runner starts one fresh `claude -p` session
-for each approved handoff. It runs `verify` itself and files a **run report** on the board. The owner
-types one yes at a terminal. It never merges and never closes a handoff. Distinguished from a
+One run of `x442-run-afk`. While the owner is away, a runner works on approved handoffs, one at a time.
+Each step gets a fresh `claude -p` session: a build, a cold review, and a fix round when it needs one.
+The runner runs `verify` itself and files a **run report** on the board. The owner types one yes at a
+terminal. It merges only into its **run branch** and never closes a handoff. Distinguished from a
 **Swarm**, which a session starts and watches.
 _Avoid_: night run, batch
+
+**Run branch**:
+The branch where an **AFK run** merges the work that passed, in order. Each work branch starts from its
+tip, so a dependent stands on the work below it. Only the runner moves it, and it is never a protected
+branch. The owner merges it, or copies the accepted part of it.
+_Avoid_: integration branch, staging branch
 
 **Run report**:
 The standalone board doc that an **AFK run** files at its end. It gives each handoff one word, and

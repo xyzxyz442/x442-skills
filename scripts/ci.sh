@@ -114,6 +114,8 @@ job_installer() {
   step "run-afk test_session.py" skills/sdlc/run-afk/scripts python3 -I test_session.py || rc=1
   step "run-afk test_board.py" skills/sdlc/run-afk/scripts python3 -I test_board.py || rc=1
   step "run-afk test_report.py" skills/sdlc/run-afk/scripts python3 -I test_report.py || rc=1
+  step "run-afk test_review.py" skills/sdlc/run-afk/scripts python3 -I test_review.py || rc=1
+  step "run-afk test_chain.py" skills/sdlc/run-afk/scripts python3 -I test_chain.py || rc=1
   step "run-afk test_run_afk.py" skills/sdlc/run-afk/scripts python3 -I test_run_afk.py || rc=1
   step "ground test_kmap.py" skills/sdlc/ground/scripts python3 -I test_kmap.py || rc=1
   step "ground test_pages.py" skills/sdlc/ground/scripts python3 -I test_pages.py || rc=1
