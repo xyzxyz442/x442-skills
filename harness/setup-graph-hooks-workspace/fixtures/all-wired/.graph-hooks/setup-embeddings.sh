@@ -174,6 +174,7 @@ discover_endpoints() {
 
 # Ask CRG's own interpreter, via its shebang, whether sentence-transformers is importable.
 # find_spec resolves metadata without importing torch — the whole point of this file.
+# Only uv's install counts. A pip or pipx copy does not, even when it has the package.
 sentence_transformers_present() {
   # Ask uv for the tool's own interpreter. The console script's shebang is no guide: for a long
   # install path uv writes a /bin/sh wrapper there, not the Python path.
@@ -190,10 +191,32 @@ uv_crg_active() {
   [ "$(command -v code-review-graph 2> /dev/null)" -ef "$(uv tool dir --bin 2> /dev/null)/code-review-graph" ]
 }
 
+# A copy on PATH that uv did not install. "None on PATH" is a different fault with its own message.
+crg_shadowed() {
+  command -v code-review-graph > /dev/null 2>&1 && ! uv_crg_active
+}
+
+uv_only_note() {
+  echo "code-review-graph on PATH ($(command -v code-review-graph)) is not uv's install."
+  echo "Only uv's install is supported. A pip or pipx copy does not count, even when it already"
+  echo "has sentence-transformers."
+}
+
 refuse_shadowed_crg() {
-  echo "code-review-graph on PATH ($(command -v code-review-graph || echo none)) is not uv's install," >&2
-  echo "so the embed would run without sentence-transformers. Remove the pip or pipx install," >&2
-  echo "or put $(uv tool dir --bin 2> /dev/null) first on PATH, then re-run. Nothing changed." >&2
+  uv_only_note >&2
+  echo "Remove that copy, or put $(uv tool dir --bin 2> /dev/null) first on PATH, then re-run." >&2
+  echo "Nothing changed." >&2
+  exit 1
+}
+
+# Reached only after the package is present, so uv's copy exists and only PATH is wrong. An install
+# may just have run: say what was not written, never that nothing changed.
+refuse_crg_off_path() {
+  bin="$(uv tool dir --bin 2> /dev/null)"
+  echo "uv installed code-review-graph in $bin, but that folder is not on PATH." >&2
+  echo "Add it, then re-run:  export PATH=\"$bin:\$PATH\"" >&2
+  echo "To keep it for new shells:  uv tool update-shell" >&2
+  echo "The embedding config and the vectors were not changed." >&2
   exit 1
 }
 
@@ -212,6 +235,8 @@ EOF
   sentence_transformers_present && echo "sentence_transformers=yes" || echo "sentence_transformers=no"
   cur=$(current_provider)
   echo "current=${cur:-none}"
+  # On stderr, so the key=value lines on stdout stay as they are.
+  if crg_shadowed; then uv_only_note >&2; fi
 }
 
 if [ "$LIST_ONLY" = 1 ]; then
@@ -421,7 +446,7 @@ apply_local() {
       exit 1
     }
     # A shadowing copy would make the 2 GB install useless; say so before asking.
-    if command -v code-review-graph > /dev/null 2>&1 && ! uv_crg_active; then refuse_shadowed_crg; fi
+    if crg_shadowed; then refuse_shadowed_crg; fi
     confirm "Install it now?" || {
       echo "Skipped. Nothing changed."
       exit 0
@@ -435,9 +460,11 @@ apply_local() {
     }
   fi
   # Re-check what the embed will actually run before the config or the vectors change.
-  uv_crg_active || refuse_shadowed_crg
+  if crg_shadowed; then refuse_shadowed_crg; fi
+  uv_crg_active || refuse_crg_off_path
   sentence_transformers_present || {
-    echo "sentence-transformers is still not importable in uv's code-review-graph. Nothing changed." >&2
+    echo "sentence-transformers is still not importable in uv's code-review-graph." >&2
+    echo "The embedding config and the vectors were not changed." >&2
     exit 1
   }
   echo "Provider: local (model $m)"
