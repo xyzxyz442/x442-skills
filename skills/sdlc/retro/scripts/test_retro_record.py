@@ -735,6 +735,18 @@ class Command(unittest.TestCase):
         self.assertEqual((res.returncode, res.stderr), (1, ""))
         self.assertEqual(len(res.stdout.splitlines()), 2, res.stdout)
 
+    def test_a_field_name_that_is_not_unicode_is_a_defect(self):
+        res = self.run_script("check", *self.files('{"\\ud800": 1}'), "--slots", "1")
+        self.assertEqual((res.returncode, res.stderr), (1, ""))
+        self.assertIn("extra field", res.stdout)
+
+    def test_a_run_id_that_is_not_unicode_exits_2(self):
+        res = self.run_script(
+            "render", *self.files(), "--record", RECORD, "--run", b"run\xff"
+        )
+        self.assertEqual((res.returncode, res.stdout), (2, ""))
+        self.assertIn("run id", res.stderr)
+
     def test_a_broken_file_exits_2(self):
         res = self.run_script("check", *self.files("{"), "--slots", "1")
         self.assertEqual((res.returncode, res.stdout), (2, ""))
