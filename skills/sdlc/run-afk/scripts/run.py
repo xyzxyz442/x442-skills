@@ -551,12 +551,13 @@ class Run:
         rec.verdict = rec.review_gap = None
         if res.end != "ok":
             return
-        if self.state_of(rec) != before:
+        after = self.state_of(rec)
+        if after != before:
             rec.review_gap = "the review changed the worktree"
-            assert rec.worktree is not None
+            files = [f for f in after[2].splitlines() if f not in before[2]]
             self.note(
                 f"the review of {rec.doc.id} changed the worktree",
-                git(rec.worktree, "status", "--porcelain=v1").strip() or None,
+                ", ".join(files) or None,
             )
             return
         rec.verdict = review.read(res.data)
