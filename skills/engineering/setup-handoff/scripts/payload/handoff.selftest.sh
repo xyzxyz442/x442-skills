@@ -4202,6 +4202,9 @@ chk_contains "a typo'd flag AFTER a valid one is refused too" \
 # Temp files under $TMPDIR, in their own file for the same reason.
 # shellcheck disable=SC1091
 . "$HERE/tmpdir.selftest.sh"
+# The board path in hook messages, in its own file for the same reason.
+# shellcheck disable=SC1091
+. "$HERE/boardpath.selftest.sh"
 
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]

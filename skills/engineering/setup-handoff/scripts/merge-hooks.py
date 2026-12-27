@@ -135,7 +135,19 @@ def command(hdpath: str, tool: str, kind: str) -> str:
             root = "cd .. || exit 0; "
     missing = missing_board(hdpath, tool, kind)
     if is_shared(hdpath):
-        missing = f"{{ [ -f {in_repo} ] && exec bash {in_repo} {tail}; {missing}; }}"
+        # A linked worktree can sit anywhere (Claude Code nests it in .claude/worktrees/), so both
+        # paths can name nothing there. Try them once more from the main checkout, at the same
+        # subfolder. Only a common dir named .git has a checkout beside it: a submodule's does not.
+        git = 'git -C "$R"' if tool == "claude" else "git"
+        main = (
+            f'M="$({git} rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; '
+            f'case "$M" in */.git) M="${{M%.git}}$({git} rev-parse --show-prefix)"; '
+            f'for B in "$M{hdpath}" "$M{IN_REPO_BOARD}"; do [ -f "$B/scripts/hooks.sh" ] && '
+            f'exec bash "$B/scripts/hooks.sh" {tail}; done;; esac'
+        )
+        missing = (
+            f"{{ [ -f {in_repo} ] && exec bash {in_repo} {tail}; {main}; {missing}; }}"
+        )
     return f"{root}[ -f {hooks} ] || {missing}; bash {hooks} {tail}"
 
 
@@ -773,6 +785,87 @@ def _selftest() -> int:
                     f"{said} --kind stop --tool {tool}"
                 ), r.stdout
                 assert r.stdout.count("PAYLOAD") == 1, f"{tool}: ran once: {r.stdout}"
+
+    # A linked worktree can sit anywhere, so the wired path may name nothing from there. Every hook
+    # then tries the same places from the main checkout: Claude Code puts its worktrees at
+    # <repo>/.claude/worktrees/<topic>, and a missed board there means edits with no lease check.
+    with tempfile.TemporaryDirectory() as tmp:
+        ws = Path(tmp).resolve() / "ws"
+        repo, sub = ws / "repo", ws / "repo/engine"
+        nested = repo / ".claude/worktrees/topic"
+        sub.mkdir(parents=True)
+        (sub / "f").write_text("x", encoding="utf-8")
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "CLAUDE_PROJECT_DIR" and not k.startswith("GIT_")
+        }
+
+        def git(*args: str) -> None:
+            ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            subprocess.run(
+                ["git", "-C", str(repo), *ident, *args],
+                check=True,
+                env=env,
+                capture_output=True,
+            )
+
+        def run_hook(root: Path, tool: str, kind: str, hdpath: str):
+            (root / ".agents").mkdir(exist_ok=True)
+            return subprocess.run(
+                [
+                    "sh" if tool == "antigravity" else "bash",
+                    "-c",
+                    command(hdpath, tool, kind),
+                ],
+                cwd=root / ".agents" if tool == "antigravity" else root,
+                env={**env, "CLAUDE_PROJECT_DIR": str(root)},
+                input="PAYLOAD",
+                capture_output=True,
+                text=True,
+            )
+
+        def board(at: Path, said: str) -> None:
+            (at / "scripts").mkdir(parents=True)
+            (at / "scripts/hooks.sh").write_text(
+                f'echo "{said} $* $(cat)"; exit 7\n', encoding="utf-8"
+            )
+
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-q", "--no-verify", "-m", "x")
+        git("worktree", "add", "-q", "-b", "topic", str(nested))
+
+        # No board anywhere: the edit hooks stay silent and session start still prints the banner.
+        for tool in SCHEMAS:
+            r = run_hook(nested, tool, "stop", "../.agents/handoff")
+            assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), f"{tool}: {r}"
+            r = run_hook(nested, tool, "sessionstart", "../.agents/handoff")
+            assert "Handoff board not found" in r.stdout, f"{tool}: {r}"
+
+        # A hook wired in a subfolder counts its "../" from that subfolder, so the main checkout is
+        # tried at the same subfolder. One level too high would reach a board of other repos.
+        board(ws.parent / ".agents/handoff", "decoy")
+        r = run_hook(nested / "engine", "claude", "stop", "../../.agents/handoff")
+        assert (r.returncode, r.stdout) == (0, ""), f"subfolder reached a decoy: {r}"
+
+        # An in-repo clone (ADR 0044) is ignored by git, so no worktree has a copy of it.
+        board(repo / IN_REPO_BOARD, "in-repo")
+        for tool in SCHEMAS:
+            r = run_hook(nested, tool, "stop", "../.agents/handoff")
+            assert r.stdout.startswith(f"in-repo --kind stop --tool {tool}"), r
+
+        board(ws / ".agents/handoff", "shared")
+        for tool in SCHEMAS:
+            for kind in {k for _e, k, _m in events_for(tool, True)}:
+                r = run_hook(nested, tool, kind, "../.agents/handoff")
+                assert r.returncode == 7, f"{tool}/{kind}: {r}"
+                want = f"shared --kind {kind} --tool {tool}"
+                if tool == "claude":  # the config that is read stays the worktree's own
+                    want += f" --project-dir {nested}"
+                assert r.stdout == f"{want} PAYLOAD\n", f"{tool}/{kind}: {r}"
+        r = run_hook(nested / "engine", "claude", "stop", "../../.agents/handoff")
+        assert r.stdout.startswith("shared "), f"subfolder: {r}"
 
     # The approve advice (ADR 0031) is soft: every wired claude and copilot config gets it, primary
     # or not. Gemini documents no "ask" decision, so it never does.

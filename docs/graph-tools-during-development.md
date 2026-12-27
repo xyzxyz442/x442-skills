@@ -390,6 +390,9 @@ uv tool install --with sentence-transformers code-review-graph # pulls PyTorch, 
 code-review-graph embed
 ```
 
+Install it with uv only. The setup script does not accept a pip or pipx copy of
+`code-review-graph`, even when that copy already has `sentence-transformers`.
+
 Nothing else to configure: CRG's default provider _is_ `local`, so both the refresh hooks and
 the MCP server pick these vectors up on their own.
 

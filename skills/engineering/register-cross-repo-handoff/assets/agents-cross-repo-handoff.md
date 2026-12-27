@@ -21,6 +21,9 @@ HANDOFF_GROUP={{GROUP}} {{BOARD}}/handoff new <id> --title "..." --audience <pee
 HANDOFF_GROUP={{GROUP}} {{BOARD}}/handoff claim <id> "what you're doing"
 ```
 
+In a git worktree this path can name nothing. Then use the board path that the session-start message
+names.
+
 Omit it on this sectioned board and `list` warns that nothing it shows is scoped to you, while
 `claim` cannot resolve an id in your section — it will tell you which section holds it.
 

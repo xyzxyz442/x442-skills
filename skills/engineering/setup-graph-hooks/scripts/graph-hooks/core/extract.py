@@ -27,8 +27,9 @@ def args_container(payload):
     """The dict holding a tool's arguments, or None when the payload has no usable shape.
 
     The fallback ORDER is the contract: `tool_input` before `toolArgs` before Antigravity's
-    `toolCall.args` before the payload itself. A Copilot payload carries only `toolArgs`, so reversing these two would read a
-    Claude payload's arguments out of the wrong key and silently extract nothing.
+    `toolCall.args` before the payload itself. A Copilot payload carries only `toolArgs`, so
+    reversing these two would read a Claude payload's arguments out of the wrong key and silently
+    extract nothing.
     """
     if not isinstance(payload, dict):
         return None

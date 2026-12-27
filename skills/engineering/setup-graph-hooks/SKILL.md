@@ -348,7 +348,9 @@ one, mirroring the installer and `verify-graph-hooks.sh` ("keyword mode … opti
 
 - **Local provider** — the default choice, and the only one that works with no further wiring:
   CRG's own default provider is `local`, so the MCP server reads the vectors as-is. Costs ~2 GB
-  of PyTorch plus a one-time ~90 MB model fetch. No daemon needed.
+  of PyTorch plus a one-time ~90 MB model fetch. No daemon needed. Only uv's install of
+  `code-review-graph` counts. The script refuses a pip or pipx copy that comes first on `PATH`, even
+  when that copy already has `sentence-transformers`.
 - **A model server — Ollama, LM Studio, or any OpenAI-compatible endpoint.** `--list` probes
   `:11434` and `:1234` and reports each reachable server with the models it can actually embed
   with, so offer those by name rather than asking which product they run. Skips the PyTorch
