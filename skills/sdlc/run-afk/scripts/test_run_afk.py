@@ -936,7 +936,7 @@ class Happy(Base):
         self.assertRegex(self.caffeinate_log.read_text(), r"^-i -w \d+$")
         self.assertEqual(
             [e["kind"] for e in self.events()],
-            "start begin session verify session outcome end report".split(),
+            "start begin session verify session merge outcome end report".split(),
         )
 
     def test_no_board_setting_reaches_setup_the_session_or_verify(self):
@@ -1342,6 +1342,20 @@ class Chain(Fast):
             self.main_commit,  # where the owner put it
         )
 
+    def test_a_crash_after_the_merge_still_reports_the_merge(self):
+        self.ready("first")
+        self.script(usage_entry(), *turns(self.work("first")))
+        with mock.patch.object(afk_run.Run, "hand_back", side_effect=SystemExit):
+            self.go("run", "first")
+        self.assertEqual(self.outcomes(), {})
+        merge = next(e for e in self.events() if e["kind"] == "merge")
+        tip = self.git(self.repo, "rev-parse", self.run_branch()).strip()
+        work = self.git(self.repo, "rev-parse", "feature/first-handoff").strip()
+        self.assertEqual((merge["commit"], merge["work"]), (tip, work))
+        text = report.render(self.events())
+        self.assertIn(f"Run branch: {self.run_branch()} (1 merged)", text)
+        self.assertIn("no outcome in the ledger; its work is in the run branch", text)
+
     def test_a_merge_that_fails_is_issues_on_the_board_too(self):
         self.ready("first")
         self.script(usage_entry(), *turns(self.work("first")))
@@ -1632,6 +1646,17 @@ class Reviews(Fast):
                     ("GAP", "the review changed the worktree", None),
                 )
 
+    def test_a_review_that_changes_a_guard_hook_is_void(self):
+        run = (
+            'echo "exit 0" > "$(git config core.hooksPath)/reference-transaction"'
+            " && git branch rogue"
+        )
+        out = self.run_one(self.build(), verdict_line(run=run))
+        self.assertEqual(
+            (out["word"], out["reason"], out["merged"]),
+            ("GAP", "the review changed a guard hook", False),
+        )
+
     def test_a_file_that_git_ignores_does_not_void_the_review(self):
         build = self.build(pre=("echo 'cache/' > .gitignore",))
         out = self.run_one(build, verdict_line(run="mkdir cache && echo x > cache/a"))
@@ -1655,6 +1680,13 @@ class Reviews(Fast):
             (out["word"], out["touched"]), ("ISSUES", ["harness/demo/grade_a.py"])
         )
 
+    def test_a_new_grader_that_the_fix_session_loosens_is_issues(self):
+        path = "harness/demo/grade_new.py"
+        build = self.build(pre=(f"echo 'assert 1 == 2' > {path}",))
+        fix = self.fix(pre=(f"echo 'assert True' > {path}",))
+        out = self.run_one(build, verdict_line("fix", 1), fix, verdict_line())
+        self.assertEqual((out["word"], out["touched"]), ("ISSUES", [path]))
+
     def test_a_guard_hook_changed_before_the_fix_session_still_counts(self):
         change = 'echo : >> "$(git config core.hooksPath)/pre-push"'
         out = self.run_one(
@@ -1666,12 +1698,52 @@ class Reviews(Fast):
         self.assertEqual(out["word"], "ISSUES")
         self.assertIn("guard hook pre-push", out["touched"][0])
 
-    def test_a_fix_session_with_no_new_commit_is_reviewed_again(self):
-        # it can answer a finding with an open call and change nothing
-        call = "Is the finding right? — no — low"
-        fix = self.fix(commit=False, pre=(), calls=[call])
+    def unchanged(self, fix: dict) -> dict:
+        """A fix session that leaves the same files. A second look could only disagree."""
         out = self.run_one(self.build(), verdict_line("fix", 1), fix, verdict_line())
-        self.assertEqual((out["word"], out["open_calls"]), ("ISSUES", [call]))
+        self.assertEqual(self.roles(), ["build", "review", "fix"])
+        self.assertEqual(
+            (out["word"], out["verdict"], out["merged"]), ("ISSUES", "fix", False)
+        )
+        return out
+
+    def test_a_fix_session_with_no_commit_keeps_the_verdict(self):
+        self.unchanged(self.fix(commit=False, pre=()))
+
+    def test_a_fix_session_with_an_empty_commit_keeps_the_verdict(self):
+        empty = "git commit -q --allow-empty -m nothing"
+        self.unchanged(self.fix(commit=False, pre=(empty,)))
+
+    def test_a_fix_session_can_answer_a_finding_with_an_open_call(self):
+        call = "Is the finding right? — no — low"
+        out = self.unchanged(self.fix(commit=False, pre=(), calls=[call]))
+        self.assertEqual(out["open_calls"], [call])
+
+    def test_a_verify_that_turns_green_with_no_change_is_never_pass(self):
+        self.config(verify="test -e $HOME/green")
+        fix = self.fix(commit=False, pre=("touch $HOME/green",))
+        out = self.run_one(self.build(), fix, verdict_line())
+        self.assertEqual(
+            (out["word"], out["reason"], out["verify_rc"]),
+            ("GAP", "the fix session changed nothing, so no review ran", 0),
+        )
+        self.assertEqual(self.roles(), ["build", "fix"])
+
+    def test_a_wait_before_a_fix_session_keeps_the_lease(self):
+        reset = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() + 900))
+        self.ready("job")
+        self.script(
+            usage_entry(),
+            *turns(self.build(), verdict_line("fix", 1)),
+            usage_entry(90, 14, reset=reset),
+            usage_entry(20, 14),
+            self.fix(),
+            usage_entry(21, 14),
+            *turns(verdict_line()),
+        )
+        r = self.go("run", "job", tick_seconds=300)
+        self.assertEqual(self.outcomes()["job-handoff"]["word"], "PASS", r.err)
+        self.assertGreaterEqual(FastBoard.touched.count("job-handoff"), 3)
 
     def test_a_fix_session_that_ends_in_error_is_gap(self):
         fix = self.fix(is_error=True)

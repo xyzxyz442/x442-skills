@@ -124,6 +124,18 @@ class Merges(Case):
             self.chain.merge(b, "b-handoff")
         self.assertEqual(self.git("rev-parse", RUN), owner)
 
+    def test_a_run_branch_that_is_checked_out_is_left_alone(self):
+        self.chain.merge(self.work("a", self.chain.tip), "a-handoff")
+        b, tip = self.work("b", self.chain.tip), self.chain.tip
+        self.git("switch", "-q", RUN)
+        self.assertEqual(self.chain.why_not(b), chain.IN_USE)
+        with self.assertRaises(chain.ChainMoved):
+            self.chain.merge(b, "b-handoff")
+        self.assertEqual(self.git("rev-parse", RUN), tip)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.git("switch", "-q", "main")
+        self.assertIsNone(self.chain.why_not(b))
+
     def test_a_branch_of_that_name_before_the_first_merge_is_never_overwritten(self):
         a = self.work("a", self.chain.tip)
         self.git("branch", RUN, self.start)

@@ -133,7 +133,10 @@ class Rec:
     verify_rc: int | None = None
     result: board.BriefResult | None = None
     touched: list[str] = field(default_factory=list)
-    # The guard hooks that a session changed. It stays after a later session.
+    # The commit where the last session that could commit began.
+    since: str = ""
+    # The guard hooks that a session changed, and each judge that a fix session changed. It stays
+    # after a later session.
     altered: list[str] = field(default_factory=list)
     denials: tuple[str, ...] = ()
     # Each usable verdict, the oldest first. `verdict` is the one that counts for the word: a new
@@ -511,8 +514,8 @@ class Run:
                 self.review(rec, n)
                 if rec.verdict is None or rec.verdict.word != review.FIX:
                     return
-            if n <= self.cfg.fix_rounds:
-                self.fix(rec, n)
+            if n <= self.cfg.fix_rounds and not self.fix(rec, n):
+                return
 
     def paths(self, rec: Rec) -> dict:
         """What the prompts of a review and of a fix session share."""
@@ -551,6 +554,9 @@ class Run:
         rec.verdict = rec.review_gap = None
         if res.end != "ok":
             return
+        if guard.altered(folder / "hooks"):
+            rec.review_gap = "the review changed a guard hook"
+            return
         after = self.state_of(rec)
         if after != before:
             rec.review_gap = "the review changed the worktree"
@@ -577,8 +583,16 @@ class Run:
             copy.read_bytes() if copy else None,
         )
 
-    def fix(self, rec: Rec, n: int) -> None:
-        """One session that repairs what the review or `verify` found, on the same branch."""
+    def files_of(self, rec: Rec) -> str:
+        """The tree of the work branch. An empty commit does not change it."""
+        return git(self.repo, "rev-parse", f"refs/heads/{rec.branch}^{{tree}}")
+
+    def fix(self, rec: Rec, n: int) -> bool:
+        """One session that repairs what the review or `verify` found, on the same branch.
+
+        Return False when it left the same files. The verdict on them stands then: a second review
+        could only disagree with the first one, and that is no repair.
+        """
         self.await_go("fix", rec.doc.id)
         assert rec.dir is not None
         if rec.verdict is not None:
@@ -597,9 +611,16 @@ class Run:
         prompt = review.fix_prompt(
             **self.paths(rec), findings=findings, agents=self.cfg.agents_per_session
         )
-        rec.verdict = None
+        verdict, rec.verdict = rec.verdict, None
+        files = self.files_of(rec)
+        rec.since = git(self.repo, "rev-parse", f"refs/heads/{rec.branch}").strip()
         res = self.start(rec, "fix", rec.dir, added, prompt)
         self.settle(rec, res, child_env(added))
+        if rec.end != "ok" or self.files_of(rec) != files:
+            return True
+        rec.verdict = verdict
+        rec.review_gap = "the fix session changed nothing, so no review ran"
+        return False
 
     def start(
         self,
@@ -700,6 +721,13 @@ class Run:
             f"the session changed the guard hook {name}"
             for name in guard.altered(rec.dir / "hooks")
         ]
+        if rec.since and git_has(self.repo, "rev-parse", "--verify", rec.branch):
+            # a judge that the build added is no edit from the base, but a fix may not loosen it
+            rec.altered += [
+                path
+                for status, path in changes(tree, rec.since, rec.branch)
+                if status != "A" and afkconfig.matches(path, cfg.judges)
+            ]
         rec.touched = list(rec.altered)
         have = current_branch(tree)
         if have != rec.branch:
@@ -712,6 +740,7 @@ class Run:
                 judge = status != "A" and afkconfig.matches(path, cfg.judges)
                 if judge or afkconfig.matches(path, cfg.frozen):
                     rec.touched.append(path)
+        rec.touched = list(dict.fromkeys(rec.touched))
         rec.result = board.read_result(brief_copy(tree, doc.id) or tree / "none")
         if rec.commits == 0 or rec.result is None or rec.result.status == "blocked":
             return
@@ -757,7 +786,7 @@ class Run:
         if git(self.repo, "rev-parse", ref).strip() != rec.checked:
             return "the work branch changed after verify"
         why = self.chain.why_not(rec.checked)
-        if why == chain.MOVED:
+        if why in (chain.MOVED, chain.IN_USE):
             self.halt(why)  # no later work could be merged either
         return why
 
@@ -765,12 +794,14 @@ class Run:
         """Merge the commit that `verify` checked. Return why it failed, and stop the run then."""
         assert rec.checked is not None
         try:
-            self.chain.merge(rec.checked, rec.doc.id)
+            new = self.chain.merge(rec.checked, rec.doc.id)
         except chain.ChainMoved as err:
             self.note(f"the merge of {rec.doc.id} failed", str(err))
             self.halt("the run branch could not take work that passed")
             return "the merge into the run branch failed"
         rec.merged = True
+        # at once, so the report of a run that crashes after this names the merge
+        self.log("merge", id=rec.doc.id, work=rec.checked, commit=new)
         return None
 
     def conclude(self, rec: Rec) -> None:

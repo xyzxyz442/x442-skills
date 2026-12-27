@@ -57,7 +57,8 @@ changed the worktree, so its verdict does not count. The ledger names the file.
 
 `judges` lists the paths that decide if work is good: graders, eval cases with their bars, and
 `verify-*.sh`. A change that edits an existing judge can still be right, but a run cannot approve it.
-The handoff becomes ISSUES and waits for the owner. A new file is not an edit.
+The handoff becomes ISSUES and waits for the owner. A new file is not an edit. When a fix session changes
+a judge that the build added, that is an edit.
 
 **Put the file that defines `verify` in `judges`.** It is `package.json` when `verify` is
 `pnpm run ci`, and it is a `Makefile` when `verify` is `make check`. A session that edits that file

@@ -136,6 +136,8 @@ Tell the owner:
 
 - Leave the lid open and keep the Mac on power. `caffeinate` keeps it awake, but a closed lid can
   still put it to sleep.
+- Do not commit on a protected branch while the run goes on, and do not check out or move the run branch.
+  Each of these stops the run.
 - To stop after the current session, run `stop` in another terminal:
 
   ```bash
@@ -202,8 +204,8 @@ rejected work comes back with it. Copy only the accepted work onto a new branch:
 4. On a conflict, stop and show it to the owner. `git cherry-pick --abort` goes back.
 5. Run the merge gate on the new branch, and merge it in place of the run branch.
 
-An ISSUES handoff is not in the run branch. When the owner accepts one, use the same steps. Start the new
-branch from `wip/afk-RUN` in place of `START` when no merged work is rejected.
+An ISSUES handoff is not in the run branch. When the owner accepts one, use the same steps. When the run
+merged work and the owner rejects none of it, start the new branch from `wip/afk-RUN`, not from `START`.
 
 ### After a crash
 

@@ -21,6 +21,7 @@ from procs import git, git_has
 
 NO_COMMIT = "0" * 40
 MOVED = "the run branch moved during the run"
+IN_USE = "the run branch is checked out in a worktree"
 
 
 class ChainMoved(Exception):
@@ -43,6 +44,9 @@ class Chain:
         """Why the commit `work` cannot be merged, or None."""
         if self._now() != (self.tip if self.merged else None):
             return MOVED
+        # A move under a checkout would leave the merged work there as a staged revert.
+        if git(self.repo, "for-each-ref", "--format=%(worktreepath)", self.ref).strip():
+            return IN_USE
         if not git_has(self.repo, "merge-base", "--is-ancestor", self.tip, work):
             return "the work branch does not start from the run branch"
         return None

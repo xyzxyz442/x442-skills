@@ -18,7 +18,8 @@ The owner allowed a special branch for chained work on 2026-12-25. It is never `
 follows `x442-review-handoff` and returns its verdict as JSON. The session can change nothing. A PASS
 needs a green `verify` and the verdict `ship`. A red `verify` or a `fix` verdict gets one fix session, and
 then a new `verify` and a new review. A red `verify` goes to the fix session without a review first. A review
-that did not finish, or that changed the worktree, is a gap.
+that did not finish, or that changed the worktree, is a gap. When the fix session changes nothing, no second
+review runs, because it could only disagree with the first one. The handoff is then never a PASS.
 
 **The runner merges a PASS into the run branch, and nothing else merges.** The run branch is
 `wip/afk-RUN`. The plan refuses a name that matches a protected pattern. The runner makes the branch at
@@ -29,7 +30,8 @@ runner still pushes nothing of the repository.
 runner handles one handoff at a time. So the tree that `verify` checked is the merged tree. The runner
 proves that before each merge. The run branch must be where the runner left it. The work must descend from
 it. The commit must be the one that `verify` saw. The branch moves with `git update-ref REF NEW OLD`, so git
-refuses the move when anything else moved it. When the owner moved the run branch, the run stops.
+refuses the move when anything else moved it. When the owner moved the run branch or checked it out, the
+run stops.
 
 **A dependency is met inside the run when this run merged it.** Work of an earlier run that waits for
 review is still not met. A run never builds on work that the owner has not seen, except inside its own run

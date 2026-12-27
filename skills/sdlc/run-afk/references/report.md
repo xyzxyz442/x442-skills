@@ -9,7 +9,7 @@ The runner gives each handoff one word. The first row of this table that matches
 | ISSUES      | a `verify` that did not run or is still red after the last fix round                                                                             |
 | BLOCKED     | the AFK review says `rework` or `reject`                                                                                                         |
 | ISSUES      | the AFK review still says `fix` after the last fix round                                                                                         |
-| GAP         | no usable verdict: the review did not finish, or it changed the worktree                                                                         |
+| GAP         | no usable verdict: the review did not finish, it changed the worktree or a guard hook, or a fix session changed nothing                          |
 | ISSUES      | one cause from the list below                                                                                                                    |
 | PASS        | a green `verify`, an AFK review that says `ship`, evidence that names each box, no open call and no judge changed. The work is in the run branch |
 | NOT STARTED | nothing yet: the run ended before the handoff came up                                                                                            |
@@ -22,8 +22,8 @@ first one that holds:
 3. The evidence does not name a box of `## Verify`.
 4. A judge or a frozen path changed, or the session changed a guard hook. Also an uncommitted file
    that `verify` could use, or a worktree that is not on the work branch.
-5. The run branch cannot take the work. The work branch holds a commit that `verify` did not see, or it
-   does not start from the run branch.
+5. The run branch cannot take the work. It moved, or it is checked out in a worktree. Or the work branch
+   holds a commit that `verify` did not see. Or it does not start from the run branch.
 6. The board refused the text of the worker, or the run lost its lease and the board took no text.
    The row says which. The branch and the worktree hold what the worker wrote.
 

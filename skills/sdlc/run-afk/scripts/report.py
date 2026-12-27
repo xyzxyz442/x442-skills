@@ -17,6 +17,7 @@ Events (`kind`):
   session  id, role (build, review or fix), model, end, usd, turns, agents, minutes, before, after,
            denials
   verify   id, exit, minutes
+  merge    id, work (the commit that `verify` and the review saw), commit (the new tip)
   outcome  id, title, word, reason, note, branch, worktree, commits, verify_rc, end, denials,
            touched, missing_boxes, open_calls, verdict, findings (a count), withheld,
            base, merged, lease (released, kept or none)
@@ -279,8 +280,7 @@ def _limits(sessions: list[dict]) -> str:
     return "Limits: " + ", ".join([f"session {span(sessions, 'session')}", *weeks])
 
 
-def _run_branch(start: dict, outcomes: list[dict]) -> str:
-    merged = sum(1 for o in outcomes if o.get("merged"))
+def _run_branch(start: dict, merged: int) -> str:
     origin = line(start.get("start_commit") or "unknown")[:12]
     if not merged:
         return f"Run branch: none, no handoff passed. The start commit is {origin}"
@@ -301,6 +301,7 @@ def render(events: list[dict]) -> str:
 
     begun = {e.get("id"): e for e in of("begin")}
     outcomes = {e.get("id"): e for e in of("outcome")}
+    merged = {e.get("id") for e in of("merge")}
     sessions = of("session")
     end = next(iter(of("end")), None)
     stopped = (
@@ -324,7 +325,7 @@ def render(events: list[dict]) -> str:
     )
     out.append(_limits(sessions))
     if start.get("run_branch"):
-        out.append(_run_branch(start, list(outcomes.values())))
+        out.append(_run_branch(start, len(merged)))
     out.append("")
 
     rows = []
@@ -344,7 +345,9 @@ def render(events: list[dict]) -> str:
                     GAP,
                     label,
                     b.get("branch") or "-",
-                    "no outcome in the ledger; the lease may still be held",
+                    "no outcome in the ledger; "
+                    + ("its work is in the run branch; " if id_ in merged else "")
+                    + "the lease may still be held",
                 )
             )
         else:
@@ -378,7 +381,7 @@ def render(events: list[dict]) -> str:
         out += ["### Branches", ""]
         out += [
             f"- {line(i)} — {line(o.get('branch'))} — {line(o['base'])[:12]} — "
-            + ("merged" if o.get("merged") else "not merged")
+            + ("merged" if i in merged else "not merged")
             for i, o in built
         ]
         out.append("")

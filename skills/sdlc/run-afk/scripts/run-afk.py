@@ -11,11 +11,11 @@
 codes: 0 the run finished, 1 it stopped early, 2 a usage error or a refused preflight.
 
 The runner works from the main checkout and is the only writer to the board (`board.py`). For each
-handoff it decides, exports, makes a worktree, runs `setup`, starts one build session, runs
-`verify` itself, gives the word, imports the result, writes the state and hands the handoff
-back. The report is written in a `finally`, so a stop, an interrupt or a crash still gets one.
-This slice has no review session, no run branch and no merge, so a dependency that the board does
-not call `done` makes a handoff BLOCKED.
+handoff it decides, exports, makes a worktree, runs `setup`, starts a build session, runs `verify`
+itself, and starts a cold review session. A red `verify` or a `fix` verdict gets a fix round. Then it
+gives the word, imports the result, writes the state, merges a PASS into the run branch and hands
+the handoff back. The report is written in a `finally`, so a stop, an interrupt or a crash still
+gets one. It merges into no other branch (`chain.py`).
 
 A run touches `~/.agents/afk/`: `locks/` (one folder for each repository), `runs/RUN/` (mode 700:
 the ledger, the report, and a folder with the log and the settings of each session). The runner
