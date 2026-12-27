@@ -82,7 +82,9 @@ The repository decides how a change is proved, so the owner approves this file. 
   `package.json` or a `Makefile`. A session that edits that file could make `verify` pass.
 - `frozen` lists paths that a run never builds on. A change to one makes the handoff ISSUES.
 - A lower layer can only tighten the limits. `branches.run` must hold `{run}`. A file inside a git
-  work tree may not set it, and may not set `models`.
+  work tree may not set it, and may not set `models` or `reviewPluginsOff`.
+- `reviewPluginsOff` turns plugins off in a review session. When the owner uses a memory plugin, offer to
+  list it in `~/.agents/afk.json`. Otherwise the review reads the notes of the build session.
 
 [references/config.md](references/config.md) lists every key, its default and the layers.
 

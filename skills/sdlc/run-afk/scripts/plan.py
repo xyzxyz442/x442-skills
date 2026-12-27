@@ -277,6 +277,8 @@ def print_plan(plan: Plan, env: Env) -> None:
         f"Models: build and fix {build.name}, effort {build.effort}; "
         f"review {judge.name}, effort {judge.effort}"
     )
+    if cfg.review_plugins_off:
+        say(f"Plugins off in a review: {', '.join(cfg.review_plugins_off)}")
     say(
         f"Run branch: {run_branch(cfg, 'RUN')}, from {(plan.start or 'unknown')[:12]}. "
         "Only the runner merges, and only work that passes"

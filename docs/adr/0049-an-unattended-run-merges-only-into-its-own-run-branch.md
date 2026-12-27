@@ -19,7 +19,8 @@ follows `x442-review-handoff` and returns its verdict as JSON. The session can c
 needs a green `verify` and the verdict `ship`. A red `verify` or a `fix` verdict gets one fix session, and
 then a new `verify` and a new review. A red `verify` goes to the fix session without a review first. A review
 that did not finish, or that changed the worktree, is a gap. When the fix session changes nothing, no second
-review runs, because it could only disagree with the first one. The handoff is then never a PASS.
+review runs, because it could only disagree with the first one. The handoff is then never a PASS. A memory
+plugin can hand the notes of the build session to the review, so the owner lists it in `reviewPluginsOff`.
 
 **The runner merges a PASS into the run branch, and nothing else merges.** The run branch is
 `wip/afk-RUN`. The plan refuses a name that matches a protected pattern. The runner makes the branch at

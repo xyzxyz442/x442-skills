@@ -553,10 +553,15 @@ class Plans(Base):
         self.assertIn(f"Run branch: wip/afk-RUN, from {self.main_commit[:12]}", r.out)
         self.assertIn("runs at most 2 times for each handoff", r.out)
         self.assertIn("median time unknown", r.out)
-        self.config(verify="true", limits={"fixRounds": 0})
+        self.assertNotIn("Plugins off", r.out)
+        self.config(
+            verify="true", limits={"fixRounds": 0}, reviewPluginsOff=["mem@acme"]
+        )
         self.script(usage_entry())
         self.calls.unlink()
-        self.assertIn("Sessions: at most 4", self.go("plan", "one", "two").out)
+        r = self.go("plan", "one", "two")
+        self.assertIn("Sessions: at most 4", r.out)
+        self.assertIn("Plugins off in a review: mem@acme", r.out)
 
     def test_plan_prints_the_verify_time_of_this_repository_only(self):
         for name, path, minutes in (

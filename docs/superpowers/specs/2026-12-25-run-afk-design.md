@@ -96,6 +96,7 @@ looser than `handoff ready`, which refuses a handoff with no plan, so the runner
       It names a command for each box in `## Verify`, and lists each decision for a person as an open call.
    4. The runner itself runs `verify` in the worktree. The exit code decides, not the session's words.
    5. A **review session** starts cold, follows `x442-review-handoff`, and returns its verdict as JSON.
+      `reviewPluginsOff` turns off a memory plugin that would hand it the notes of the build (amended 2026-12-27).
    6. A `fix` verdict or a red `verify` gets one fix session, one more `verify` and one more review.
       A red `verify` goes to the fix session without a review first (amended 2026-12-27).
    7. The runner imports the result and copies the open calls. It writes the findings and the line

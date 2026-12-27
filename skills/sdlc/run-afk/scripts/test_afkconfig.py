@@ -214,6 +214,21 @@ class Cascade(unittest.TestCase):
         self.assertEqual(c.models["build"], afkconfig.Model("m2", "max"))
         self.assertEqual(c.run_branch, "wip/ws-{run}")
 
+    def test_the_owner_may_turn_a_plugin_off_for_the_review(self):
+        self.assertEqual(self.load().review_plugins_off, ())
+        put(self.home, {"reviewPluginsOff": ["mem@acme"]})
+        put(self.work, {"reviewPluginsOff": ["notes@acme", "mem@acme"]})
+        self.assertEqual(self.load().review_plugins_off, ("mem@acme", "notes@acme"))
+
+    def test_repo_layer_cannot_turn_a_plugin_off(self):
+        # the plugin can be a guard, and a committed file could be planted
+        git_init(self.repo)
+        path = put(self.repo, {"reviewPluginsOff": ["guard@acme"]})
+        with self.assertRaises(afkconfig.ConfigError) as cm:
+            self.load()
+        self.assertIn(str(path), str(cm.exception))
+        self.assertIn("reviewPluginsOff", str(cm.exception))
+
     def test_sources_lists_the_files_read(self):
         a = put(self.home, {"limits": {"handoffs": 5}})
         b = put(self.repo, {"limits": {"handoffs": 2}})
@@ -247,6 +262,9 @@ class Cascade(unittest.TestCase):
             "protected not a list": {"branches": {"protected": "main"}},
             "empty pattern": {"branches": {"protected": [""]}},
             "empty setup": {"setup": ""},
+            "plugins not a list": {"reviewPluginsOff": "mem@acme"},
+            "plugin without its marketplace": {"reviewPluginsOff": ["mem"]},
+            "plugin without its name": {"reviewPluginsOff": ["@acme"]},
         }
         for label, data in cases.items():
             with self.subTest(label):

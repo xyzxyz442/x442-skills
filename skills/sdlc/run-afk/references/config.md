@@ -12,8 +12,8 @@ The layers are the home folder, then each folder from the root of the disk down 
 - **Every other layer** can only tighten. It can set a lower limit, and it can add entries to
   `branches.protected`, `judges` and `frozen`. A higher limit in such a file is ignored.
 - **`setup` and `verify`** belong to the repository. The file nearest to the repository wins.
-- **A file inside a git work tree** may not set `models` or `branches.run`. The file is committable,
-  so a planted file could otherwise choose the model of a run.
+- **A file inside a git work tree** may not set `models`, `branches.run` or `reviewPluginsOff`. The file
+  is committable, so a planted file could otherwise choose the model of a run, or turn off a guard.
 
 A bad file, an unknown key or a value out of range refuses the command. The message names the file.
 
@@ -75,6 +75,21 @@ file, they replace the defaults:
 
 A pattern must match the whole path. `*` also crosses `/`, and the match is case-sensitive.
 
+## Keep the review cold
+
+A memory plugin adds its notes at the start of each session. The review then reads what the build
+session thought of its own work, so it does not start cold. List such a plugin in `~/.agents/afk.json`:
+
+```json
+{ "version": 1, "reviewPluginsOff": ["claude-mem@thedotmack"] }
+```
+
+- An entry is `NAME@MARKETPLACE`, as `enabledPlugins` in the Claude Code settings spells it. Claude Code
+  ignores a name that it does not know, so check the spelling.
+- The plugin is off in a review session only. A build and a fix session keep it.
+- Do not list a plugin that guards credentials or commands. The review runs without it.
+- The plan prints the list in the line `Plugins off in a review`.
+
 ## The keys
 
 | Key                            | Default                                  | Effect                                                                                                                                                                                                                                                                     |
@@ -95,6 +110,7 @@ A pattern must match the whole path. `*` also crosses `/`, and the match is case
 | `models.review`                | `claude-opus-5-6` high                   | The model and the effort of a review session                                                                                                                                                                                                                               |
 | `branches.run`                 | `wip/afk-{run}`                          | The name of the run branch. It must hold `{run}` and match no protected pattern                                                                                                                                                                                            |
 | `branches.protected`           | `main`, `master`, `develop`, `release/*` | Branches that a run never moves. The default branch of the remote is added when the clone records `origin/HEAD`. Run `git remote set-head origin --auto` to record it. Without it, that branch is protected only when a pattern matches it. The plan prints the final list |
+| `reviewPluginsOff`             | none                                     | Plugins that a review session starts without. A list in a workspace file adds to the one it finds. See above                                                                                                                                                               |
 | `setup`, `verify`              | none                                     | See above                                                                                                                                                                                                                                                                  |
 
 **A list in the home file replaces the default.** This holds for `branches.protected`, `judges` and

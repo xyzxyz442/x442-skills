@@ -625,6 +625,16 @@ class Settings(unittest.TestCase):
         for rule in ("Edit", "Write", "NotebookEdit", "Bash(git push *)"):
             self.assertIn(rule, deny)
 
+    def test_only_a_read_only_session_turns_the_listed_plugins_off(self):
+        # a memory plugin hands the notes of the build session to the review
+        cfg = dataclasses.replace(self.cfg, review_plugins_off=("mem@acme",))
+        sessionsettings.write_settings(self.dest, cfg)
+        self.assertNotIn("enabledPlugins", self.written())
+        sessionsettings.write_settings(self.dest, cfg, read_only=True)
+        self.assertEqual(self.written()["enabledPlugins"], {"mem@acme": False})
+        sessionsettings.write_settings(self.dest, self.cfg, read_only=True)
+        self.assertNotIn("enabledPlugins", self.written())
+
     def test_the_cap_of_a_session_can_be_lower_than_the_config(self):
         sessionsettings.write_settings(self.dest, self.cfg, agents=2)
         (rule,) = self.written()["hooks"]["PreToolUse"]

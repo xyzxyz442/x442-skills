@@ -46,6 +46,8 @@ def write_settings(
 
     `agents` is the sub-agent cap when it is not the one of the config. `read_only` also denies the
     edit tools. `Bash` stays, because a review runs checks, so the caller compares the tree after.
+    It also turns off the plugins of `reviewPluginsOff`: a memory plugin would hand the notes of the
+    build session to the review.
 
     The count file sits next to dest, so each session needs its own folder. The hook command holds
     absolute paths only, because it runs in the worktree of the session, with a PATH that may lack
@@ -79,6 +81,8 @@ def write_settings(
             ]
         },
     }
+    if read_only and cfg.review_plugins_off:
+        settings["enabledPlugins"] = dict.fromkeys(cfg.review_plugins_off, False)
     _private(count, "")
     _private(dest, json.dumps(settings, indent=2) + "\n")
     return dest
