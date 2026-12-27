@@ -186,6 +186,19 @@ class Refusals(Base):
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(self.git("tag", "--list").stdout.strip(), "")
 
+    def test_a_session_with_no_branch_moves_none(self):
+        wt = self.worktree()
+        before = self.tip(WORK)
+        env = {**self.plain, **guard.install(self.guard_dir, self.repo, None)}
+        r = self.commit(wt, "no", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(f"refs/heads/{WORK} is not the branch of this session", r.stderr)
+        self.assertNotEqual(run(wt, env, "tag", "v1").returncode, 0)
+        self.assertEqual(self.tip(WORK), before)
+        # the guard is what refuses: without its hook the same commit passes
+        (self.guard_dir / "reference-transaction").unlink()
+        self.assertEqual(self.commit(wt, "yes", env=env).returncode, 0)
+
     def test_push_is_refused(self):
         remote = self.bare_remote()
         self.git("remote", "add", "origin", str(remote))

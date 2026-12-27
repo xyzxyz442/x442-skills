@@ -36,6 +36,7 @@ def good() -> report.Outcome:
         touched=(),
         blocked_by=None,
         denials=(),
+        verdict="ship",
     )
 
 
@@ -65,6 +66,26 @@ class Words(unittest.TestCase):
             "no result": (changed(result=None), report.GAP),
             "verify is red": (changed(verify_rc=1), report.ISSUES),
             "verify did not run": (changed(verify_rc=None), report.ISSUES),
+            "verify is red and nothing was reviewed": (
+                changed(verify_rc=1, verdict=None),
+                report.ISSUES,
+            ),
+            "no usable verdict": (changed(verdict=None), report.GAP),
+            "no usable verdict wins over an open call": (
+                changed(
+                    verdict=None,
+                    result=BriefResult("done", "x", ("A or B? — A — low",)),
+                ),
+                report.GAP,
+            ),
+            "the review says rework": (changed(verdict="rework"), report.BLOCKED),
+            "the review says reject": (changed(verdict="reject"), report.BLOCKED),
+            "the review still says fix": (changed(verdict="fix"), report.ISSUES),
+            "the work cannot be merged": (
+                changed(unmergeable="the run branch moved"),
+                report.ISSUES,
+            ),
+            "a word that no review gives": (changed(verdict="maybe"), report.GAP),
             "an open call": (
                 changed(result=BriefResult("done", "x", ("A or B? — A — low",))),
                 report.ISSUES,
@@ -108,11 +129,39 @@ class Words(unittest.TestCase):
         self.assertEqual(got, report.GAP)
         self.assertIn("result", why)
 
+    def test_the_reason_of_a_void_review_is_shown(self):
+        o = changed(verdict=None, review_gap="the review changed the worktree")
+        self.assertEqual(report.word(o)[1], "the review changed the worktree")
+
     def test_a_long_list_in_a_reason_is_cut(self):
         _, why = report.word(changed(touched=tuple(f"p{i}" for i in range(9))))
         self.assertIn("p0", why)
         self.assertNotIn("p8", why)
         self.assertIn("6 more", why)
+
+
+class Limits(unittest.TestCase):
+    def use(self, model, week, session=(10.0, 14.0)) -> dict:
+        ends = [{"session": s, "weekly": w} for s, w in zip(session, week)]
+        return {"model": model, "before": ends[0], "after": ends[1]}
+
+    def test_each_model_gets_its_own_week_numbers(self):
+        text = report._limits(
+            [
+                self.use("claude-sonnet-5-5", (20.0, 21.0)),
+                self.use("claude-opus-5-6", (50.0, 52.0), (14.0, 15.0)),
+                self.use("claude-sonnet-5-5", (21.0, 23.0), (15.0, 18.0)),
+            ]
+        )
+        self.assertEqual(
+            text,
+            "Limits: session 10 -> 18 %, week 20 -> 23 % (claude-sonnet-5-5), "
+            "week 50 -> 52 % (claude-opus-5-6)",
+        )
+
+    def test_one_model_needs_no_name(self):
+        text = report._limits([self.use("claude-sonnet-5-5", (20.0, 21.0))])
+        self.assertEqual(text, "Limits: session 10 -> 14 %, week 20 -> 21 %")
 
 
 class Ledgers(unittest.TestCase):

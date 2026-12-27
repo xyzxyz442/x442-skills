@@ -139,13 +139,15 @@ def _remote_urls(repo: Path) -> list[str]:
     return urls
 
 
-def install(dest: Path, repo: Path, branch: str) -> dict[str, str]:
+def install(dest: Path, repo: Path, branch: str | None) -> dict[str, str]:
     """Copy the hook into dest. Return the variables that put the guard on a session.
+
+    The session may move `branch` only. With None it may move no branch and no tag.
 
     The result holds only what to add or change. A GIT_CONFIG_COUNT in os.environ is kept. The
     push entries of the remotes come next, and the `core.hooksPath` entry goes last.
     """
-    if not branch.strip():
+    if branch is not None and not branch.strip():
         raise GuardError("the work branch is empty")
     raw = os.environ.get("GIT_CONFIG_COUNT", "0") or "0"
     if not (raw.isascii() and raw.isdigit()):
@@ -164,7 +166,7 @@ def install(dest: Path, repo: Path, branch: str) -> dict[str, str]:
 
     env = {
         "AFK_GUARD_COMMON_DIR": os.path.realpath(common),
-        "AFK_GUARD_REF": f"refs/heads/{branch}",
+        "AFK_GUARD_REF": "" if branch is None else f"refs/heads/{branch}",
     }
     entries = [(PUSH_KEY, url) for url in _remote_urls(repo)]
     entries.append(("core.hooksPath", os.fspath(dest)))

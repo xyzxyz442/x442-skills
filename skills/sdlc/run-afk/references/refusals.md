@@ -24,6 +24,13 @@ The plan prints `The preflight REFUSES this run:` and one line for each cause. T
 | `another run holds the lock`           | a run of this repository is alive                               | wait for it, or run `stop`                         |
 | `the guard cannot read the repository` | git failed when it listed the protected branches                | run `git status` in `REPO` and repair what it says |
 | `the repository has no commit`         | nothing to branch from                                          | make a first commit                                |
+| `the run branch cannot be made`        | the rest of the line gives the reason, see below                | change `branches.run`, or rename the other branch  |
+
+`the run branch cannot be made` has one of these reasons:
+
+- `matches the protected pattern`: a run never merges into a protected branch.
+- `is not a valid branch name`: git refuses the name in `branches.run`.
+- `is in the way of`: git cannot hold a branch `wip` and a branch `wip/afk-RUN` at the same time.
 
 An account counts as an API key when `/usage` reports no plan limits and `apiKeySource` is not
 `none`. When `/usage` reports no plan limits and `apiKeySource` is `none` or missing, the runner
@@ -77,13 +84,16 @@ hands back each lease that it can, and the report names each lease that it could
 
 The plan lists it with the others and marks it. The run gives it the word BLOCKED and starts no session.
 
-| The plan prints                                       | The cause                               | The owner can              |
-| ----------------------------------------------------- | --------------------------------------- | -------------------------- |
-| `BLOCKED, no session: waits on`, `does not call done` | a dependency is not `done` on the board | close the dependency first |
-| `BLOCKED, no session: waits on`, `cannot be read`     | a dependency is not on the board        | correct `depends_on`       |
+A line `starts only when ID passes` is no refusal. The handoff waits on an earlier one of the same run. It
+starts when that one is a PASS and merged, and else it becomes BLOCKED.
 
-In this slice a dependency counts only when the board says `done`. Work that still waits for review
-is not met, so a run never builds on work that the owner has not seen.
+| The plan prints                                                           | The cause                                                                    | The owner can                                          |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `BLOCKED, no session: waits on`, `is not done and not merged in this run` | the dependency is not `done`, and no earlier handoff of this run can meet it | close the dependency first, or name it in the same run |
+| `BLOCKED, no session: waits on`, `cannot be read`                         | a dependency is not on the board                                             | correct `depends_on`                                   |
+
+Work of an earlier run that still waits for review is not met. So a run never builds on work that the
+owner has not seen, except inside its own run branch.
 
 ## At the start of `run`
 

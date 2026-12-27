@@ -14,15 +14,17 @@ import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Collection
 
 import afkconfig
 import board
+import chain
 import guard
 import report
 import usage
 from common import Env, Refused, afk_home, child_env, say
 from lock import Lock
-from procs import git_has, names
+from procs import git, git_has, names
 
 MIN_CLAUDE = (2, 1, 259)
 WORKER_RULES = os.path.join(".agents", "delegate", "worker.md")
@@ -43,10 +45,15 @@ class Plan:
     patterns: tuple[str, ...] = ()
     default_branch: str | None = None
     reading: usage.Usage | None = None
-    medians: dict[str, float] = field(default_factory=dict)
+    # by role: build, review and fix
+    medians: dict[str, dict[str, float]] = field(default_factory=dict)
+    verify_minutes: float | None = None
+    start: str | None = None
     work: list[board.Doc] = field(default_factory=list)
     refused: list[tuple[str, str]] = field(default_factory=list)
     blocked: dict[str, str] = field(default_factory=dict)
+    # A handoff that stands on earlier ones of the same run, with their ids.
+    waits: dict[str, str] = field(default_factory=dict)
     estimate: dict[str, int | None] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
@@ -55,16 +62,26 @@ def tasks_in(text: str) -> int:
     return len(re.findall(r"(?m)^#{2,4}\s+Task\s+\d+", text))
 
 
-def dependency_block(bd: board.Board, doc: board.Doc) -> str | None:
-    """Why a dependency stops the handoff, or None. Nothing is merged in this slice."""
+def dependency_block(
+    bd: board.Board, doc: board.Doc, merged: Collection[str] = ()
+) -> str | None:
+    """Why a dependency stops the handoff, or None.
+
+    A dependency is met when the board says done, or when this run merged it into its run branch.
+    Work of an earlier run that waits for review is not met: the owner has not seen it.
+    """
     for dep in doc.depends_on:
         try:
-            state = bd.doc(dep).status
+            found = bd.doc(dep)
         except board.BoardError:
             return f"waits on {dep}, which cannot be read on the board"
-        if state != "done":
-            return f"waits on {dep}, which the board does not call done"
+        if found.status != "done" and found.id not in merged:
+            return f"waits on {dep}, which is not done and not merged in this run"
     return None
+
+
+def run_branch(cfg: afkconfig.Config, run: str) -> str:
+    return cfg.run_branch.replace("{run}", run)
 
 
 def claude_version(claude: str) -> tuple[str, str | None]:
@@ -148,7 +165,14 @@ def make_plan(
         bad(f"the guard cannot read the repository: {err}")
     if not git_has(repo, "rev-parse", "--verify", "--quiet", "HEAD"):
         bad("the repository has no commit")
-    plan.medians = report.medians(afk_home() / "runs", "build")
+    else:
+        plan.start = git(repo, "rev-parse", "HEAD").strip()
+        why = chain.refusal(repo, run_branch(cfg, afkconfig.SAMPLE_RUN), plan.patterns)
+        if why:
+            bad(f"the run branch cannot be made: {why}")
+    runs = afk_home() / "runs"
+    plan.medians = {r: report.medians(runs, r) for r in ("build", "review", "fix")}
+    plan.verify_minutes = report.verify_minutes(runs, str(repo))
 
     try:
         work, refused = bd.select(ids, cfg.handoffs)
@@ -190,10 +214,15 @@ def make_plan(
                     )
                     continue
                 plan.estimate[doc.id] = estimate
+        # an earlier handoff of the run can meet a dependency, unless it is blocked itself
+        earlier = [d.id for d in plan.work if d.id not in plan.blocked]
         plan.work.append(doc)
-        why = dependency_block(bd, doc)
+        why = dependency_block(bd, doc, earlier)
         if why:
             plan.blocked[doc.id] = why
+        elif dependency_block(bd, doc):
+            needs = {bd.doc(dep).id for dep in doc.depends_on}
+            plan.waits[doc.id] = ", ".join(i for i in earlier if i in needs)
     return plan
 
 
@@ -203,7 +232,7 @@ def _percent(value) -> str:
 
 def print_plan(plan: Plan, env: Env) -> None:
     cfg, one = plan.cfg, report.line
-    model = cfg.models["build"]
+    build, judge = cfg.models["build"], cfg.models["review"]
     say(f"AFK plan for {plan.repo}")
     say("")
     say(f"Handoffs, in order ({len(plan.work)} of at most {cfg.handoffs}):")
@@ -223,6 +252,8 @@ def print_plan(plan: Plan, env: Env) -> None:
         )
         if doc.id in plan.blocked:
             say(f"     BLOCKED, no session: {one(plan.blocked[doc.id])}")
+        if doc.id in plan.waits:
+            say(f"     starts only when {one(plan.waits[doc.id])} passes")
         if not board.verify_boxes(doc):
             say(
                 '     WARNING: ## Verify holds no box as "- NAME — HOW", '
@@ -237,13 +268,29 @@ def print_plan(plan: Plan, env: Env) -> None:
         for id_, why in plan.refused:
             say(f"  {one(id_)} — {one(why)}")
     say("")
+    each = 2 + 2 * cfg.fix_rounds
     say(
-        f"Sessions: at most {len(plan.work)}, one build session for each handoff in this slice"
+        f"Sessions: at most {len(plan.work) * each}. Each handoff gets a build and a review, and "
+        f"{cfg.fix_rounds} fix round(s) of a fix and a review"
     )
-    say(f"Model: build {model.name}, effort {model.effort}")
+    say(
+        f"Models: build and fix {build.name}, effort {build.effort}; "
+        f"review {judge.name}, effort {judge.effort}"
+    )
+    if cfg.review_plugins_off:
+        say(f"Plugins off in a review: {', '.join(cfg.review_plugins_off)}")
+    say(
+        f"Run branch: {run_branch(cfg, 'RUN')}, from {(plan.start or 'unknown')[:12]}. "
+        "Only the runner merges, and only work that passes"
+    )
     say(f"setup:  {one(cfg.setup) if cfg.setup else 'none'}")
     say(f"verify: {one(cfg.verify) if cfg.verify else 'NOT SET'}")
     say("These commands run on this machine, in each worktree, with the git guard on.")
+    known = plan.verify_minutes
+    say(
+        f"verify runs at most {1 + cfg.fix_rounds} times for each handoff, median time "
+        + ("unknown" if known is None else f"{known:.0f} minutes")
+    )
     say(
         f"Ceilings: ${cfg.usd_per_session:g} and {cfg.minutes_per_session} minutes for a session, "
         f"{cfg.agents_per_session} sub-agents, {cfg.hours:g} hours for the run"
@@ -267,20 +314,22 @@ def print_plan(plan: Plan, env: Env) -> None:
     elif plan.reading.rows is None:
         say("Use now: no plan limits on this account")
     else:
+        for name in dict.fromkeys((build.name, judge.name)):
+            say(
+                f"Use now: session {_percent(usage.session(plan.reading, name))}, "
+                f"week {_percent(usage.week(plan.reading, name))} ({name})"
+            )
+    for role, m in plan.medians.items():
         say(
-            f"Use now: session {_percent(usage.session(plan.reading, model.name))}, "
-            f"week {_percent(usage.week(plan.reading, model.name))}"
+            f"Past {role} sessions (median of the last 10): "
+            + (
+                f"session {_num(m, 'session', '{:g} points')}, "
+                f"week {_num(m, 'weekly', '{:g} points')}, "
+                f"${_num(m, 'usd', '{:.2f}')}, {_num(m, 'minutes', '{:.0f} minutes')}"
+                if m
+                else "session unknown, week unknown, cost unknown, time unknown"
+            )
         )
-    m = plan.medians
-    say(
-        "Past build sessions (median of the last 10): "
-        + (
-            f"session {_num(m, 'session', '{:g} points')}, week {_num(m, 'weekly', '{:g} points')}, "
-            f"${_num(m, 'usd', '{:.2f}')}, {_num(m, 'minutes', '{:.0f} minutes')}"
-            if m
-            else "session unknown, week unknown, cost unknown, time unknown"
-        )
-    )
     say(f"Claude Code {plan.version}")
     say(LID)
     if plan.problems:

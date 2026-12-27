@@ -5,6 +5,9 @@ date: 2026-12-25
 
 # An unattended run starts from one yes and never merges
 
+[ADR 0049](0049-an-unattended-run-merges-only-into-its-own-run-branch.md) amends the merge rule: a run
+merges work that passed into its own run branch, and never into a protected one.
+
 The owner wants approved handoffs built while nobody is at the keyboard. `x442-run-afk` does this
 with a runner that starts one fresh `claude -p` session for each handoff and leaves a report on the
 board. A run spends paid sessions while the owner is away, so the gates must hold without a person
