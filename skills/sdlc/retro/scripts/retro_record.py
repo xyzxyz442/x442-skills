@@ -131,6 +131,8 @@ def shape(value: object, schema: dict, path: str = "") -> List[str]:
         return []
     if not isinstance(value, str):
         return ["%s is not a string" % where]
+    if any("\ud800" <= ch <= "\udfff" for ch in value):
+        return ["%s holds text that is not Unicode" % where]
     if "enum" in schema and value not in schema["enum"]:
         return ["%s is not one of %s" % (where, ", ".join(schema["enum"]))]
     return []
@@ -204,6 +206,8 @@ def check_keys(answer: dict, dates: Dict[str, str]) -> List[str]:
     for key in dict.fromkeys(cited):
         if key not in dates:
             out.append("%s is not in the digest" % key)
+        elif not evidence.KEY_RE.fullmatch(key):
+            out.append("%s cannot be cited in a record" % key)
         elif cited.count(key) > 1:
             out.append("%s stands in two places or more" % key)
     return out
@@ -304,7 +308,10 @@ def plain(text: str) -> str:
     while "<!--" in text:
         text = text.replace("<!--", "<!")
     text = evidence.EXPIRED_RE.sub("expired", text)
-    return evidence.KEY_RE.sub(lambda m: m.group(0).replace(":", " "), text)
+    # A key that loses its colons can uncover the next one, such as `re-review:verdict:a:1`.
+    while evidence.KEY_RE.search(text):
+        text = evidence.KEY_RE.sub(lambda m: m.group(0).replace(":", " "), text)
+    return text
 
 
 def pick_text(c: dict) -> str:
@@ -426,7 +433,7 @@ def main(argv: List[str]) -> int:
         sys.stderr.write("retro-record: %s is not a retro digest\n" % args.digest)
         return 2
     if args.command == "render":
-        m = evidence.MARKER_RE.match(args.record)
+        m = evidence.MARKER_RE.fullmatch(args.record)
         if not m or not evidence.is_date(m.group(1)):
             sys.stderr.write("retro-record: %s is not a record id\n" % args.record)
             return 2

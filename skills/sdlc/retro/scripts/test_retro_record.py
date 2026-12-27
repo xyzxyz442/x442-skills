@@ -437,6 +437,22 @@ class Check(unittest.TestCase):
         commits = keys("commit:demo:aaaaaaa", "commit:demo:bbbbbbb")
         self.assertEqual(self.defects(commits), [])
 
+    def test_a_key_that_no_record_can_cite_is_a_defect(self):
+        def change(d, a):
+            d["items"][3]["key"] = a["classes"][1]["keys"][0] = "commit:my repo:abc1234"
+
+        got = self.defects(change)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("commit:my repo:abc1234 cannot be cited", got[0])
+
+    def test_text_that_is_not_unicode_is_a_defect(self):
+        def change(d, a):
+            a["watch"][0]["reason"] = "x\ud800y"
+
+        got = self.defects(change)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("watch[0].reason", got[0])
+
     def test_the_schema_lists_every_property(self):
         seen = []
 
@@ -642,6 +658,22 @@ class Render(unittest.TestCase):
         self.assertEqual(found[0]["keys"], ["verdict:a:1", "verdict:b:1"])
         self.assertTrue(found[0]["class"].endswith("takeover evil 3"), found[0])
 
+    def test_plain_text_never_holds_a_key(self):
+        """One replacement can uncover the next key, so the text is cleaned until it is stable."""
+        for text in (
+            "re-review:ruled-out:a:2 oops",
+            "re-review:re-review:re-review:verdict:a:1",
+            "takeover:commit:demo:abc1234:3",
+        ):
+            with self.subTest(text=text):
+                got = retro_record.plain(text)
+                self.assertEqual(retro_record.evidence.KEY_RE.findall(got), [])
+
+        def change(d, a):
+            a["watch"][0]["reason"] = "re-review:verdict:evil:1 oops"
+
+        self.assertEqual(self.marker(self.render(change))[1], {"ruled-out:c:1"})
+
     def test_a_carried_item_expires(self):
         def change(d, a):
             d["items"][0]["flags"] = ["watch"]
@@ -716,7 +748,12 @@ class Command(unittest.TestCase):
         self.assertEqual((res.returncode, res.stdout, res.stderr), (0, body, ""))
 
     def test_a_bad_record_id_exits_2(self):
-        for record in ("notes", "retro-2026-13-45", "retro-2026-12-28-handoff"):
+        for record in (
+            "notes",
+            "retro-2026-13-45",
+            "retro-2026-12-28-handoff",
+            "retro-2026-12-28\n",
+        ):
             res = self.run_script(
                 "render", *self.files(), "--record", record, "--run", RUN
             )
