@@ -110,6 +110,9 @@ chk "a match names the file and each rule, and exits 1" \
 chk "each file with a match has its own line" \
   "$SVT/a name.md: github-token"$'\n'"$SVT/two.md: aws-access-key-id, github-token|1" \
   "$(sv_scan "$SVT/a name.md" "$SVT/clean.md" "$SVT/two.md")"
+# grep skips a line from its first byte that is not UTF-8, unless it reads bytes.
+printf 'caf\351 %s\n' "$SVS" > "$SVT/latin.md"
+chk "a byte that is not UTF-8 hides nothing" "$SVT/latin.md: github-token|1" "$(sv_scan "$SVT/latin.md")"
 chk "a file that is not there exits 2" "|2" "$(sv_scan "$SVT/two.md" "$SVT/none.md")"
 chk_contains "and it is named" "$(cat "$SVT/err")" "$SVT/none.md"
 chk "a folder is not a file" "|2" "$(sv_scan "$SVT")"
@@ -140,6 +143,10 @@ chk_contains "and it records the rules and the reason" "$SVO" \
   "secret-scan OVERRIDDEN on import (aws-access-key-id github-token) — a fake key of a test"
 hb "$SV" import "$SVT/clean.md" --id sv-clean --force-secret "not needed" > /dev/null
 chk "a clean import records no override" "0" "$(grep -c OVERRIDDEN "$SVB/sv-clean-handoff.md")"
+printf -- '---\nid: x\nspec: docs/%s.md\n---\n\n# T\n' "$SVS" > "$SVT/spec.md"
+chk_contains "a match in the spec field is refused" "$(hb "$SV" import "$SVT/spec.md" --id sv-spec)" "github-token"
+hb "$SV" import "$SVT/spec.md" --id sv-spec --force-secret "a fake key" > /dev/null
+chk "and a reason lets it through, as in new" "yes" "$([ -f "$SVB/sv-spec-handoff.md" ] && echo yes || echo no)"
 # `move` hands the doc to the target board's own import, so a forced move takes its reason along.
 SVM="$(mkboard)"
 hb "$SV" claim sv-forced > /dev/null

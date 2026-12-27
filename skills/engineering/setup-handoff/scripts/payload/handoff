@@ -1709,7 +1709,8 @@ scan_secrets() { # stdin -> matched rule names; 0 = something matched
   buf="$(cat)"
   while IFS="$(printf '\t')" read -r name re; do
     [ -n "$name" ] || continue
-    if grep -Eq -- "$re" <<< "$buf"; then
+    # Bytes, not characters: in a UTF-8 locale one invalid byte hides the rest of its line from grep.
+    if LC_ALL=C grep -Eq -- "$re" <<< "$buf"; then
       printf '%s\n' "$name"
       hit=0
     fi
@@ -2891,9 +2892,9 @@ cmd_import() {
   if [ "$(head -1 "$src")" = "---" ]; then
     local imp_ref
     imp_ref="$(meta "$src" plan)"
-    [ -z "$imp_ref" ] || check_path_field --plan "$imp_ref" ""
+    [ -z "$imp_ref" ] || check_path_field --plan "$imp_ref" "$force_secret"
     imp_ref="$(meta "$src" spec)"
-    [ -z "$imp_ref" ] || check_path_field --spec "$imp_ref" ""
+    [ -z "$imp_ref" ] || check_path_field --spec "$imp_ref" "$force_secret"
   fi
   local d dest
   d="$(today)"
