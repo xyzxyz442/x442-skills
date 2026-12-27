@@ -36,7 +36,9 @@ the wired path, `.agents/handoff/` inside the repo, or not now. This extends ADR
 - **A linked worktree tries the same two paths from its main checkout** (added 2026-12-27). Claude Code
   puts a worktree at `.claude/worktrees/TOPIC`, where the wired relative path names nothing. The banner
   then offered to clone a board that was already there, and edits were not lease-checked. Git names the
-  main checkout, so this is still no walk. The two paths of the worktree win when they exist.
+  main checkout, so this is still no walk. The two paths of the worktree win when they exist. The CLI
+  does the same, but it uses an in-repo clone only when the main checkout's `handoff.local.json` names
+  it. For the CLI, a configured board that is absent is a hard error.
 
 ## Consequences
 

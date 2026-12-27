@@ -2009,6 +2009,65 @@ BR_GONE="$(brun "$BR_REPO" which)"
 chk_contains "a local board that is absent is a hard error, never a fallback" "$BR_GONE" "does not exist"
 chk_contains "and the error names the local file" "$BR_GONE" "handoff.local.json"
 
+printf '\na linked worktree resolves the board of its main checkout\n'
+# `.claude/worktrees/<topic>` is where Claude Code puts a worktree. The committed relative path names
+# nothing there, and handoff.local.json is ignored by git, so the worktree has no copy of it.
+WC_WS="$(cd "$(mktemp -d)" && pwd -P)/ws"
+WC_REPO="$WC_WS/acme-api"
+WC_NESTED="$WC_REPO/.claude/worktrees/topic"
+mkdir -p "$WC_REPO/.agents"
+git -C "$WC_REPO" init -q
+printf '.agents/handoff/\n.agents/handoff.local.json\n' > "$WC_REPO/.gitignore"
+printf '{ "board": "../.agents/handoff" }\n' > "$WC_REPO/.agents/handoff.json"
+git -C "$WC_REPO" add -A
+git -C "$WC_REPO" -c user.name=t -c user.email=t@example.invalid commit -qm "initial commit"
+git -C "$WC_REPO" worktree add -q -b topic "$WC_NESTED" 2> /dev/null
+wc_code() { # dir -> exit code of `which` there
+  brun "$1" which > /dev/null
+  echo $?
+}
+WC_NONE="$(brun "$WC_NESTED" which)"
+chk_contains "a board that is missing everywhere is still a hard error" "$WC_NONE" "does not exist"
+chk "with exit 3" 3 "$(wc_code "$WC_NESTED")"
+# An in-repo clone that nobody recorded is not a stated choice: the main checkout refuses it as well.
+brboard "$WC_REPO/.agents/handoff"
+chk "an unrecorded in-repo clone is refused in the main checkout" 3 "$(wc_code "$WC_REPO")"
+chk "and in its worktree" 3 "$(wc_code "$WC_NESTED")"
+printf '{ "board": ".agents/handoff" }\n' > "$WC_REPO/.agents/handoff.local.json"
+WC_LOCAL="$(brun "$WC_NESTED" which)"
+chk_contains "the in-repo clone that the main checkout recorded is used" "$WC_LOCAL" "$WC_REPO/.agents/handoff"
+chk_contains "and which names that file as the source" "$WC_LOCAL" "$WC_REPO/.agents/handoff.local.json"
+brboard "$WC_WS/.agents/handoff"
+chk "the configured path is tried from the main checkout first" "board    $WC_WS/.agents/handoff" \
+  "$(brun "$WC_NESTED" which | grep '^board')"
+mkdir -p "$WC_NESTED/sub"
+chk "also from a subfolder of the worktree" "board    $WC_WS/.agents/handoff" \
+  "$(brun "$WC_NESTED/sub" which | grep '^board')"
+# A copied local file (.worktreeinclude does that) keeps its meaning. A dispatcher reads it too.
+cp "$WC_REPO/.agents/handoff.local.json" "$WC_NESTED/.agents/handoff.local.json"
+chk "a copied handoff.local.json names the same board" "board    $WC_REPO/.agents/handoff" \
+  "$(brun "$WC_NESTED" which | grep '^board')"
+chk "also through a board's dispatcher" "board    $WC_REPO/.agents/handoff" \
+  "$(cd "$WC_NESTED" && HANDOFF_BOARD_PATH="$WC_WS/.agents/handoff" HANDOFF_BOARD_SOURCE="this board's dispatcher" \
+    bash "$BR_BIN/handoff" which 2>&1 | grep '^board')"
+printf '{ "board": "gone" }\n' > "$WC_NESTED/.agents/handoff.local.json"
+chk "an absent board in the worktree's own local file is a hard error" 3 "$(wc_code "$WC_NESTED")"
+rm -f "$WC_NESTED/.agents/handoff.local.json"
+# A worktree that has a board at the configured path keeps it.
+WC_FAR="$(cd "$(mktemp -d)" && pwd -P)"
+git -C "$WC_REPO" worktree add -q -b far "$WC_FAR/acme-api" 2> /dev/null
+brboard "$WC_FAR/.agents/handoff"
+chk "a board beside the worktree wins over the main checkout's" "board    $WC_FAR/.agents/handoff" \
+  "$(brun "$WC_FAR/acme-api" which | grep '^board')"
+# The git dir of a submodule sits inside its parent, so it names no checkout of the submodule.
+WC_SUPER="$(cd "$(mktemp -d)" && pwd -P)/super"
+git init -q "$WC_SUPER"
+git -C "$WC_SUPER" -c protocol.file.allow=always submodule --quiet add "$WC_REPO" mods/api 2> /dev/null
+brboard "$WC_SUPER/.git/modules/.agents/handoff"
+chk "a submodule never resolves a board from its parent's git dir" 3 "$(wc_code "$WC_SUPER/mods/api")"
+chk "(the submodule is there, so that refusal means something)" "yes" \
+  "$([ -f "$WC_SUPER/mods/api/.agents/handoff.json" ] && echo yes || echo no)"
+
 printf '\nthe location cache lives in the board, not under ~ (ADR 0010)\n'
 LC="$(mkboard)"
 LC_TARGET="$(cd "$(mktemp -d)" && pwd -P)/acme-lib"
