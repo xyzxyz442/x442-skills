@@ -669,10 +669,12 @@ class Render(unittest.TestCase):
                 got = retro_record.plain(text)
                 self.assertEqual(retro_record.evidence.KEY_RE.findall(got), [])
 
-        def change(d, a):
-            a["watch"][0]["reason"] = "re-review:verdict:evil:1 oops"
+        for reason in ("re-review:verdict:evil:1 oops", "a [[expired]] note"):
 
-        self.assertEqual(self.marker(self.render(change))[1], {"ruled-out:c:1"})
+            def change(d, a):
+                a["watch"][0]["reason"] = reason
+
+            self.assertEqual(self.marker(self.render(change))[1], {"ruled-out:c:1"})
 
     def test_a_carried_item_expires(self):
         def change(d, a):
