@@ -491,6 +491,217 @@ rc=$?
 expect robust "0 audit:2026-11-02,takeover:r:1,reopened:r:1" \
   "$rc $(pj "$T/out.json" '",".join(i["key"] for i in d["items"])')"
 
+# ---------------------------------------------------------------- predictions
+# A retro record holds the predictions of its picks, and a later record scores them.
+# fixdoc FILE ID TYPE STATUS VERIFIED : a doc that a prediction names as its fix.
+fixdoc() {
+  mkdir -p "$(dirname "$1")"
+  {
+    printf -- '---\nid: %s-handoff\ntitle: Fix %s\ntype: %s\nstatus: %s\ncreated: 2026-10-01\n' "$2" "$2" "$3" "$4"
+    if [ -n "$5" ]; then printf 'verified_at: %s\n' "$5"; fi
+    printf -- 'updated: 2026-10-01\n---\n\n## Current state\n\nA fix.\n'
+  } > "$1"
+}
+# record SECTION ID : a retro record. The body comes from stdin.
+record() {
+  mkdoc "$1/$2-handoff.md" "$2-handoff" "Retro $2" standalone "$(printf '%s' "$2" | cut -c7-16)" \
+    "$(printf '%s' "$2" | cut -c7-16)" ""
+}
+evp() { # SECTION ARGS... : as evq, on the day that the prediction tests use
+  local sec="$1"
+  shift
+  evq "$sec" --today 2026-12-05 "$@"
+}
+# preds FILE FIELD : one field of each open prediction, in order
+preds() { pj "$1" '",".join(str(p["'"$2"'"]) for p in d["predictions"])'; }
+
+T="$SCRATCH/pred"
+S="$T/sec"
+fixdoc "$S/archive/fix-a-handoff.md" fix-a coordination done 2026-10-02
+fixdoc "$S/archive/fix-b-handoff.md" fix-b coordination done 2026-12-01
+fixdoc "$S/fix-c-handoff.md" fix-c coordination open ""
+record "$S" retro-2026-10-01 << 'EOF'
+## Window
+
+A window.
+
+## Predictions
+
+- prediction:retro-2026-10-01:1 — by 2026-10-31 — fix fix-a — level check — keys verdict:a:1, commit:demo:abc1234 — Stale cache — no stale cache
+- prediction:retro-2026-10-01:2 — by 2026-10-31 — fix fix-b — level hook — keys verdict:b:1, verdict:c:1 — Bad path — no bad path
+- prediction:retro-2026-10-01:3 — by 2026-10-31 — fix fix-c-handoff — level test — keys verdict:d:1, verdict:e:1 — Open fix — nothing yet
+- prediction:retro-2026-10-01:4 — by 2026-10-31 — fix fix-gone — level text — keys verdict:f:1, verdict:g:1 — Gone fix — nothing yet
+EOF
+evp "$S" --json > "$T/out.json" 2> "$T/err.txt"
+expect pred-words "held,too early,not merged,not merged" "$(preds "$T/out.json" word)"
+expect pred-status "done,done,open,missing" "$(preds "$T/out.json" fix_status)"
+expect pred-due "2026-11-01,2026-12-31,None,None" "$(preds "$T/out.json" due)"
+expect pred-shape "{'id': 'prediction:retro-2026-10-01:1', 'record': 'retro-2026-10-01', 'by': '2026-10-31', 'fix': 'fix-a', 'fix_status': 'done', 'fix_done': '2026-10-02', 'due': '2026-11-01', 'level': 'check', 'keys': ['verdict:a:1', 'commit:demo:abc1234'], 'class': 'Stale cache', 'what': 'no stale cache', 'word': 'held'}" \
+  "$(pj "$T/out.json" 'd["predictions"][0]')"
+# The day the time is over counts as held. The day before does not.
+evq "$S" --today 2026-10-31 --json > "$T/before.json" 2> /dev/null
+evq "$S" --today 2026-11-01 --json > "$T/onday.json" 2> /dev/null
+expect pred-due-edge "too early held" \
+  "$(pj "$T/before.json" 'd["predictions"][0]["word"]') $(pj "$T/onday.json" 'd["predictions"][0]["word"]')"
+
+# ---------------------------------------------------------------- pred-md
+evp "$S" > "$T/out.md" 2> /dev/null
+expect pred-md "open prediction prediction:retro-2026-10-01:1  held  Stale cache" "$(grep -- ':1  ' "$T/out.md")"
+
+# ---------------------------------------------------------------- pred-closed
+record "$S" retro-2026-11-15 << 'EOF'
+## Window
+
+A window.
+
+## Scores
+
+- prediction:retro-2026-10-01:1 — held — the time is over
+- prediction:retro-2026-10-01:2 — failed — verdict:z:1 the same mistake
+- prediction:retro-2026-10-01:3 — too early — the time is not over
+EOF
+evp "$S" --json > "$T/closed.json" 2> /dev/null
+expect pred-closed "prediction:retro-2026-10-01:3,prediction:retro-2026-10-01:4" "$(preds "$T/closed.json" id)"
+
+# ---------------------------------------------------------------- pred-returned, pred-not-again
+# The marker cites both keys as a handled class. They come back only when the fix never landed.
+T="$SCRATCH/predreturned"
+for state in open done; do
+  S="$T/$state"
+  for id in m n; do
+    mkdoc "$S/$id-handoff.md" $id "Doc $id" coordination 2026-09-01 2026-09-10 "" << 'EOF'
+## Ruled out
+
+- an approach — failed — a log
+EOF
+  done
+  fixdoc "$S/fix-m-handoff.md" fix-m coordination $state ""
+  record "$S" retro-2026-10-01 << 'EOF'
+## Classes
+
+- Class M — level check — afk, build fix-m — keys ruled-out:m:1, ruled-out:n:1 — a proposal
+
+## Predictions
+
+- prediction:retro-2026-10-01:1 — by 2026-10-31 — fix fix-m — level check — keys ruled-out:m:1, ruled-out:n:1 — Class M — no more
+EOF
+  evp "$S" --json > "$T/$state.json" 2> /dev/null
+done
+expect pred-returned "ruled-out:m:1,ruled-out:n:1 returned|returned" \
+  "$(pj "$T/open.json" "$KEYS") $(pj "$T/open.json" '"|".join(",".join(i["flags"]) for i in d["items"])')"
+expect pred-not-again "1 " "$(pj "$T/done.json" 'len(d["predictions"])') $(pj "$T/done.json" "$KEYS")"
+
+# A returned commit comes back too, although it is older than the window.
+T="$SCRATCH/predcommit"
+R="$T/prepo"
+mkdir -p "$R"
+git -C "$R" init -q
+gc "$R" 2026-09-01 "fix(bug): cited" a/one.py
+gc "$R" 2026-09-02 "fix(bug): not cited" a/two.py
+CITED="$(git -C "$R" log --format=%h --abbrev=7 --grep='bug): cited' -1)"
+record "$T/sec" retro-2026-10-01 << EOF
+## Classes
+
+- Class P — level check — afk, build fix-p — keys commit:prepo:$CITED, verdict:b:1 — a proposal
+
+## Predictions
+
+- prediction:retro-2026-10-01:1 — by 2026-10-31 — fix fix-p — level check — keys commit:prepo:$CITED, verdict:b:1 — Class P — no more
+EOF
+ev "$T/sec" --repo "$R" --today 2026-12-05 --json > "$T/out.json" 2> /dev/null
+expect pred-returned-commit "commit:prepo:$CITED" "$(pj "$T/out.json" "$KEYS")"
+
+# ---------------------------------------------------------------- pred-type
+# A retired fix is a standalone doc, and it can say done. It is not finished work.
+T="$SCRATCH/predtype"
+S="$T/sec"
+fixdoc "$S/archive/fix-s-handoff.md" fix-s standalone "done" 2026-10-02
+record "$S" retro-2026-10-01 << 'EOF'
+## Predictions
+
+- prediction:retro-2026-10-01:1 — by 2026-10-31 — fix fix-s — level check — keys verdict:a:1, verdict:b:1 — Class S — no more
+EOF
+evp "$S" --json > "$T/out.json" 2> /dev/null
+expect pred-type "missing not merged" "$(preds "$T/out.json" fix_status) $(preds "$T/out.json" word)"
+
+# A moved fix leaves an archived pointer that says done, with a moved_to field. It is not finished here.
+T="$SCRATCH/predmoved"
+S="$T/sec"
+mkdir -p "$S/archive"
+printf -- '---\nid: fix-v-handoff\ntitle: Fix v\ntype: coordination\nstatus: done\nupdated: 2026-10-02\nmoved_to: another board — fix-v-handoff\n---\n\nMoved.\n' \
+  > "$S/archive/fix-v-handoff.md"
+record "$S" retro-2026-10-01 << 'EOF'
+## Predictions
+
+- prediction:retro-2026-10-01:1 — by 2026-10-31 — fix fix-v — level check — keys verdict:a:1, verdict:b:1 — Class V — no more
+EOF
+evp "$S" --json > "$T/out.json" 2> /dev/null
+expect pred-moved "missing not merged" "$(preds "$T/out.json" fix_status) $(preds "$T/out.json" word)"
+
+# ---------------------------------------------------------------- pred-same-day
+T="$SCRATCH/predsameday"
+S="$T/sec"
+for id in retro-2026-10-01-2 retro-2026-10-01; do
+  record "$S" $id << EOF
+## Predictions
+
+- prediction:$id:1 — by 2026-10-31 — fix fix-x — level check — keys verdict:a:1, verdict:b:1 — Class — no more
+EOF
+done
+evp "$S" --json > "$T/out.json" 2> /dev/null
+expect pred-same-day "prediction:retro-2026-10-01:1,prediction:retro-2026-10-01-2:1" "$(preds "$T/out.json" id)"
+
+# ---------------------------------------------------------------- pred-broken
+# A line that a person broke is named, and the good line still counts.
+T="$SCRATCH/predbroken"
+S="$T/sec"
+record "$S" retro-2026-10-01 << 'EOF'
+## Predictions
+
+- prediction:retro-2026-10-01:1 — fix fix-x — level check — keys verdict:a:1, verdict:b:1 — Class — no more
+- prediction:retro-2026-10-01:2 — by 2026-10-31 — fix fix-x — level check — keys verdict:a:1, verdict:b:1 — Class — no more
+EOF
+msg="$(evp "$S" --json 2>&1 > "$T/out.json")"
+rc=$?
+expect pred-broken "0 prediction:retro-2026-10-01:2 retro-evidence: retro-2026-10-01 has a prediction line that does not parse; it is left out" \
+  "$rc $(preds "$T/out.json" id) $msg"
+
+# ---------------------------------------------------------------- pred-none
+T="$SCRATCH/prednone"
+S="$T/sec"
+record "$S" retro-2026-10-01 << 'EOF'
+## Window
+
+A window.
+
+## Classes
+
+No class — no item repeated.
+
+## Watch
+
+## Filed
+
+## Applied
+EOF
+evp "$S" --json > "$T/out.json" 2> /dev/null
+evp "$S" > "$T/out.md" 2> /dev/null
+expect pred-none "[] 0" "$(pj "$T/out.json" 'd["predictions"]') $(grep -ci prediction "$T/out.md")"
+
+# ---------------------------------------------------------------- exclude
+T="$SCRATCH/exclude"
+S="$T/sec"
+for id in a b; do
+  mkdoc "$S/$id-handoff.md" $id "Doc $id" coordination 2026-11-01 2026-11-20 "" << 'EOF'
+## Ruled out
+
+- an approach — failed — a log
+EOF
+done
+evp "$S" --exclude a-handoff --json > "$T/out.json" 2> /dev/null
+evp "$S" --exclude a --exclude b --json > "$T/both.json" 2> /dev/null
+expect exclude "ruled-out:b:1 0" "$(pj "$T/out.json" "$KEYS") $(pj "$T/both.json" 'len(d["items"])')"
+
 # ---------------------------------------------------------------- markdown
 evq "$SCRATCH/kinds/sec" --since 2026-11-01 > "$SCRATCH/kinds/out.md" 2> /dev/null
 miss="$(python3 -I -c '
