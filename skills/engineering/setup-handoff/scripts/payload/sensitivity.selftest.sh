@@ -88,3 +88,71 @@ chk "hooks.sh and the CLI read the field with the same code" \
   "$(sed -n '/# sensitivity-read:begin/,/# sensitivity-read:end/p' "$SRC/hooks.sh")"
 chk "and that code is not empty" "yes" \
   "$([ -n "$(sed -n '/# sensitivity-read:begin/,/# sensitivity-read:end/p' "$SRC/handoff")" ] && echo yes || echo no)"
+
+printf '\nscan asks the same rules about a file\n'
+# Built at run time, so this file holds nothing that looks like a credential.
+SVS="ghp_$(printf 'a%.0s' {1..30})"
+SVW="AKIA$(printf 'B%.0s' {1..16})"
+sv_scan() { # args -> the output, then the exit code on the same line
+  local out rc
+  out="$(cd "$SV" && ./.agents/handoff/handoff scan "$@" 2> "$SVT/err")"
+  rc=$?
+  printf '%s|%s' "$out" "$rc"
+}
+sv_state() { find "$SVB" -type f ! -path '*/.git/*' -exec cksum {} + | sort | cksum; } # every byte of the board
+printf 'a clean file about a password and a token\n' > "$SVT/clean.md"
+printf 'one %s\ntwo %s\n' "$SVS" "$SVW" > "$SVT/two.md"
+printf 'one %s\n' "$SVS" > "$SVT/a name.md"
+SVBEFORE="$(sv_state)"
+chk "a clean file prints nothing and exits 0" "|0" "$(sv_scan "$SVT/clean.md" "$SVT/clean.md")"
+chk "a match names the file and each rule, and exits 1" \
+  "$SVT/two.md: aws-access-key-id, github-token|1" "$(sv_scan "$SVT/two.md")"
+chk "each file with a match has its own line" \
+  "$SVT/a name.md: github-token"$'\n'"$SVT/two.md: aws-access-key-id, github-token|1" \
+  "$(sv_scan "$SVT/a name.md" "$SVT/clean.md" "$SVT/two.md")"
+# grep skips a line from its first byte that is not UTF-8, unless it reads bytes.
+printf 'caf\351 %s\n' "$SVS" > "$SVT/latin.md"
+chk "a byte that is not UTF-8 hides nothing" "$SVT/latin.md: github-token|1" "$(sv_scan "$SVT/latin.md")"
+chk "a file that is not there exits 2" "|2" "$(sv_scan "$SVT/two.md" "$SVT/none.md")"
+chk_contains "and it is named" "$(cat "$SVT/err")" "$SVT/none.md"
+chk "a folder is not a file" "|2" "$(sv_scan "$SVT")"
+chk "no file exits 2" "|2" "$(sv_scan)"
+chk "an unknown flag exits 2" "|2" "$(sv_scan --quiet "$SVT/clean.md")"
+chk "scan writes nothing" "$SVBEFORE" "$(sv_state)"
+
+printf '\na plain import is scanned like every other write\n'
+for SVV in standalone coordination; do
+  SVBEFORE="$(sv_state)"
+  SVO="$(hb "$SV" import "$SVT/two.md" --id "sv-in-$SVV" --type "$SVV")"
+  chk "$SVV: refused, and the board does not change" "$SVBEFORE" "$(sv_state)"
+  chk_contains "$SVV: the rule is named" "$SVO" "github-token"
+  chk "$SVV: the value is not" "0" "$(printf '%s' "$SVO" | grep -c -e "$SVS" -e "$SVW")"
+done
+SVO="$(hb "$SV" import "$SVT/clean.md" --id sv-in-title --title "Use $SVS here")"
+chk_contains "a value in the title is refused" "$SVO" "github-token"
+chk "and not printed" "0" "$(printf '%s' "$SVO" | grep -c "$SVS")"
+SVO="$(hb "$SV" import "$SVT/clean.md" --id sv-in-note --note "key $SVW")"
+chk_contains "and one in the note" "$SVO" "aws-access-key-id"
+chk "and nothing was written" "0" "$(find "$SVB" -name 'sv-in-*' | grep -c .)"
+chk_contains "the override needs a reason" "$(hb "$SV" import "$SVT/two.md" --id sv-forced --force-secret)" "needs a value"
+chk_contains "an empty reason overrides nothing" "$(hb "$SV" import "$SVT/two.md" --id sv-forced --force-secret '')" "github-token"
+hb "$SV" import "$SVT/two.md" --id sv-forced --force-secret "a fake key of a test" > /dev/null
+SVO="$(cat "$SVB/sv-forced-handoff.md" 2>&1)"
+chk_contains "with a reason the doc is written" "$SVO" "one $SVS"
+chk_contains "and it records the rules and the reason" "$SVO" \
+  "secret-scan OVERRIDDEN on import (aws-access-key-id github-token) — a fake key of a test"
+hb "$SV" import "$SVT/clean.md" --id sv-clean --force-secret "not needed" > /dev/null
+chk "a clean import records no override" "0" "$(grep -c OVERRIDDEN "$SVB/sv-clean-handoff.md")"
+printf -- '---\nid: x\nspec: docs/%s.md\n---\n\n# T\n' "$SVS" > "$SVT/spec.md"
+chk_contains "a match in the spec field is refused" "$(hb "$SV" import "$SVT/spec.md" --id sv-spec)" "github-token"
+hb "$SV" import "$SVT/spec.md" --id sv-spec --force-secret "a fake key" > /dev/null
+chk "and a reason lets it through, as in new" "yes" "$([ -f "$SVB/sv-spec-handoff.md" ] && echo yes || echo no)"
+# `move` hands the doc to the target board's own import, so a forced move takes its reason along.
+SVM="$(mkboard)"
+hb "$SV" claim sv-forced > /dev/null
+SVO="$(hb "$SV" move sv-forced --to "$SVM/.agents/handoff")"
+chk "a move without a reason is refused" "no" "$([ -f "$SVM/.agents/handoff/sv-forced-handoff.md" ] && echo yes || echo no)"
+hb "$SV" move sv-forced --to "$SVM/.agents/handoff" --force-secret "still a fake key" > /dev/null
+SVO="$(cat "$SVM/.agents/handoff/sv-forced-handoff.md" 2>&1)"
+chk_contains "a forced move lands" "$SVO" "one $SVS"
+chk "and is recorded once" "1" "$(printf '%s\n' "$SVO" | grep -c 'still a fake key')"

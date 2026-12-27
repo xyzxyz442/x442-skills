@@ -2,11 +2,12 @@
 """retro-evidence.py - turn one handoff-board section plus git history into a retro digest.
 
 Run it as `python3 -I retro-evidence.py --section DIR [--since YYYY-MM-DD] [--today YYYY-MM-DD]
-[--bundle ID] [--repo DIR]... [--audit DIR] [--json]`. Standard library only, Python 3.9 or later.
+[--bundle ID] [--repo DIR]... [--audit DIR] [--exclude ID]... [--json]`. Standard library only, Python 3.9 or later.
 
 Each item of evidence has a stable key, so a retro record can cite it:
     ruled-out:DOC:N  verdict:DOC:N  reopened:DOC:N  takeover:DOC:N  re-review:DOC
     commit:REPO:SHA7  audit:FOLDER
+The digest also lists each open prediction of an earlier AFK retro, with the word that it has today.
 The script reads the board and git history only. It writes nothing.
 
 Exit codes: 0 success (also with no items), 2 bad argument, missing section folder, or a section
@@ -43,6 +44,16 @@ KEY_RE = re.compile(
     r"|re-review:" + _ID + r"|commit:" + _ID + r":[0-9a-f]{7}"
     r"|audit:\d{4}-\d{2}-\d{2}"
     r")(?![A-Za-z0-9])"
+)
+
+# One line under `## Predictions` and one under `## Scores`. retro_record.py writes both.
+LEVELS = ("structure", "check", "hook", "test", "text")
+PREDICTION_RE = re.compile(
+    r"^- prediction:(retro-[0-9-]+):([1-9]\d*) — by (\d{4}-\d{2}-\d{2}) — fix (\S+)"
+    r" — level (" + "|".join(LEVELS) + r") — keys (.+?) — (.+?) — (.+)$"
+)
+SCORE_RE = re.compile(
+    r"^- (prediction:retro-[0-9-]+:[1-9]\d*) — (held|failed|too early|not merged) — "
 )
 
 
@@ -141,6 +152,95 @@ def marker_keys(marker: Doc) -> Tuple[Set[str], Set[str]]:
             continue
         watch.update(KEY_RE.findall(line))
     return classes, watch
+
+
+def short_id(value: str) -> str:
+    return value[: -len("-handoff")] if value.endswith("-handoff") else value
+
+
+def parse_prediction(line: str, record: str) -> Optional[Dict[str, object]]:
+    m = PREDICTION_RE.match(line.rstrip())
+    if not m or m.group(1) != record:
+        return None
+    keys = m.group(6).split(", ")
+    if not all(KEY_RE.fullmatch(k) for k in keys):
+        return None
+    made = MARKER_RE.match(record).group(1)  # type: ignore[union-attr]
+    if not is_date(made) or not is_date(m.group(3)) or m.group(3) < made:
+        return None
+    return {
+        "id": "prediction:%s:%s" % (record, m.group(2)),
+        "record": record,
+        "by": m.group(3),
+        "fix": short_id(m.group(4)),
+        "fix_status": "missing",
+        "fix_done": None,
+        "due": None,
+        "level": m.group(5),
+        "keys": keys,
+        "class": m.group(7),
+        "what": m.group(8),
+        "word": "not merged",
+    }
+
+
+def settle(p: Dict[str, object], fix: Optional[Doc], today: str) -> None:
+    """Fill in the state of the fix and the word of the prediction. The word failed is a judgment."""
+    if fix is None or fix.fm.get("type") != "coordination" or fix.fm.get("moved_to"):
+        return  # a moved doc leaves a pointer that says done, and the work is on another board
+    status = fix.fm.get("status", "")
+    if status in ("open", "blocked"):
+        p["fix_status"] = status
+    if status != "done":
+        return
+    p["fix_status"], p["word"] = "done", "too early"
+    done = next(
+        (v for v in (fix.fm.get("verified_at"), fix.fm.get("updated")) if v), ""
+    )[:10]
+    if not is_date(done):
+        return
+    # The clock starts when the fix is done, so a fix that waited for a merge gets its full time.
+    day = datetime.date.fromisoformat
+    made = MARKER_RE.match(str(p["record"])).group(1)  # type: ignore[union-attr]
+    due = (day(done) + (day(str(p["by"])) - day(made))).isoformat()
+    p["fix_done"], p["due"] = done, due
+    if today >= due:
+        p["word"] = "held"
+
+
+def read_predictions(
+    docs: List[Doc], today: str
+) -> Tuple[List[Dict[str, object]], List[str]]:
+    """Return the open predictions in record order, and the record of each line that did not parse."""
+    records: List[Tuple[Tuple[str, int], Doc]] = []
+    by_id: Dict[str, Doc] = {}
+    for d in docs:
+        if d.doc not in by_id or not d.rel.startswith("archive/"):
+            by_id[d.doc] = d
+        m = MARKER_RE.match(d.doc)
+        if m and d.fm.get("type") == "standalone":
+            records.append(((m.group(1), int(m.group(2) or 1)), d))
+    records.sort(key=lambda r: r[0])
+
+    found: Dict[str, Dict[str, object]] = {}
+    broken: List[str] = []
+    closed: Set[str] = set()
+    for _, d in records:
+        for line in d.sections.get("Predictions", []):
+            if not line.startswith("- "):
+                continue
+            p = parse_prediction(line, d.doc)
+            if p is None or p["id"] in found:
+                broken.append(d.doc)
+                continue
+            found[str(p["id"])] = p
+        for line in d.sections.get("Scores", []):
+            score = SCORE_RE.match(line)
+            if score and score.group(2) in ("held", "failed"):
+                closed.add(score.group(1))
+    for p in found.values():
+        settle(p, by_id.get(str(p["fix"])), today)
+    return [p for key, p in found.items() if key not in closed], broken
 
 
 def new_item(
@@ -260,7 +360,9 @@ def top_folders(repo: str, sha: str) -> str:
 def commit_items(
     repo: str, start: str, watch: Set[str]
 ) -> Optional[List[Dict[str, object]]]:
+    # The name goes into the key, so it keeps only what KEY_RE can read back from a record.
     name = os.path.basename(os.path.abspath(repo))
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("._-") or "repo"
     if git(repo, ["rev-parse", "--git-dir"]) is None:
         return None
     if git(repo, ["rev-parse", "--verify", "-q", "HEAD"]) is None:
@@ -325,7 +427,10 @@ def valid_date(value: str) -> str:
 
 
 def render_markdown(
-    window: Dict[str, object], items: List[Dict[str, object]], skipped: List[str]
+    window: Dict[str, object],
+    items: List[Dict[str, object]],
+    predictions: List[Dict[str, object]],
+    skipped: List[str],
 ) -> str:
     out = [
         "# retro evidence",
@@ -346,6 +451,8 @@ def render_markdown(
         out.append(
             "%s  %s  %s  %s%s" % (it["key"], it["date"], it["source"], text, flags)
         )
+    for p in predictions:
+        out.append("open prediction %s  %s  %s" % (p["id"], p["word"], p["class"]))
     for s in skipped:
         out.append("skipped bundle child (another section): %s" % s)
     return "\n".join(out) + "\n"
@@ -361,6 +468,12 @@ def main(argv: List[str]) -> int:
     ap.add_argument("--bundle", help="keep only this bundle and its children")
     ap.add_argument("--repo", action="append", help="a git repo to read, repeatable")
     ap.add_argument("--audit", default="~/.agents/audit", help="the audit folder")
+    ap.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        help="leave out the items of this doc, repeatable",
+    )
     ap.add_argument("--json", action="store_true", help="print JSON")
     args = ap.parse_args(argv)
 
@@ -397,6 +510,18 @@ def main(argv: List[str]) -> int:
         ).isoformat()
         rule = "default"
 
+    predictions, broken = read_predictions(docs, today)
+    for record in broken:
+        sys.stderr.write(
+            "retro-evidence: %s has a prediction line that does not parse; it is left out\n"
+            % record
+        )
+    # The fix of these never landed, so the class is open again although a record handled it.
+    returned: Set[str] = set()
+    for p in predictions:
+        if p["word"] == "not merged":
+            returned.update(p["keys"])  # type: ignore[arg-type]
+
     skipped: List[str] = []
     if args.bundle:
         root = next((d for d in docs if d.doc == args.bundle), None)
@@ -414,12 +539,14 @@ def main(argv: List[str]) -> int:
         docs = [d for d in docs if d.doc in keep]
 
     items: List[Dict[str, object]] = []
+    exclude = {short_id(x) for x in args.exclude}
     for d in docs:
-        items.extend(doc_items(d))
+        if d.doc not in exclude:
+            items.extend(doc_items(d))
 
     repos = args.repo or ["."]
     for repo in repos:
-        got = commit_items(repo, start, watch)
+        got = commit_items(repo, start, watch | returned)
         if got is None:
             if args.repo:
                 sys.stderr.write(
@@ -434,11 +561,15 @@ def main(argv: List[str]) -> int:
     undated: Set[str] = set()
     for it in items:
         key = str(it["key"])
-        if key in classes:
+        if key in classes and key not in returned:
             continue
         flags: List[str] = it["flags"]  # type: ignore[assignment]
+        if key in returned:
+            flags.append("returned")
         if key in watch:
             flags.append("watch")
+        elif key in returned:
+            pass
         elif not it["date"]:
             undated.add(key.split(":")[1])
             continue
@@ -465,13 +596,18 @@ def main(argv: List[str]) -> int:
     if args.json:
         print(
             json.dumps(
-                {"window": window, "items": kept, "skipped": skipped},
+                {
+                    "window": window,
+                    "items": kept,
+                    "predictions": predictions,
+                    "skipped": skipped,
+                },
                 indent=2,
                 ensure_ascii=False,
             )
         )
     else:
-        sys.stdout.write(render_markdown(window, kept, skipped))
+        sys.stdout.write(render_markdown(window, kept, predictions, skipped))
     return 0
 
 

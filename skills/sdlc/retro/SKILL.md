@@ -23,6 +23,12 @@ Do not use it to write up one bug: `x442-debug` leaves that record on the board,
 Do not use it to audit installed skills: that is `x442-audit-skills`. A retro reads that audit's
 newest diff as evidence only.
 
+## AFK mode
+
+Only `x442-run-afk` starts this mode. Its prompt then gives you the digest and the number of free
+slots. Follow Steps 2 to 5, then return the JSON of [references/afk-mode.md](references/afk-mode.md).
+Apply nothing, file nothing, and ask nothing. In every other session, ignore this mode.
+
 ## Rules that bind every run
 
 - **No manufactured lessons.** A run with no class is a valid result. The record says so.
@@ -41,7 +47,7 @@ that holds this `SKILL.md`.
 
 ```bash
 python3 -I SKILL_DIR/scripts/retro-evidence.py --section DIR [--since YYYY-MM-DD] \
-  [--bundle ID] [--repo DIR]... [--audit DIR] [--json]
+  [--bundle ID] [--repo DIR]... [--audit DIR] [--exclude ID]... [--json]
 ```
 
 - `--section DIR` is one board section: one group's folder, with its live docs and `archive/`. Get
@@ -53,7 +59,9 @@ python3 -I SKILL_DIR/scripts/retro-evidence.py --section DIR [--since YYYY-MM-DD
 - `--bundle ID` keeps the bundle and its children. A child in another group is listed as skipped.
 - `--repo DIR` names a git repo to read. It repeats. The default is the current folder.
 - `--audit DIR` is the audit folder. The default is `~/.agents/audit`.
-- `--json` prints the items as JSON. The default is markdown.
+- `--exclude ID` leaves out the items of that doc. It repeats.
+- `--json` prints the items and the open **predictions** as JSON. The default is markdown, which
+  lists the open predictions after the items.
 
 The **marker** is the newest standalone doc in the section with an id like `retro-YYYY-MM-DD` or
 `retro-YYYY-MM-DD-N`. The window starts on the marker's date. With no marker and no `--since`, it is
@@ -81,7 +89,8 @@ The **watch rule** keeps the count honest across runs. The script drops the in-w
 marker cites under `## Classes`, because that class is handled. It adds the items that the marker
 cites under `## Watch`, whatever their date, with the flag `watch`. It skips a watch line that holds
 the token `[expired]`. A lone item therefore carries over once. The digest prints the flags as
-`[watch]` and `[marker-day]`. An item flagged `[marker-day]` may already be in the last record, so
+`[watch]`, `[returned]` and `[marker-day]`. An item flagged `[returned]` was in a handled class, but the
+fix of that class never landed. An item flagged `[marker-day]` may already be in the last record, so
 judge it on its merits.
 
 ## Step 1 — Collect
@@ -93,7 +102,10 @@ each the key `recall:N`.
 Open a doc section with `handoff show ID --section NAME` only when an item needs context. Never
 read the whole archive. Do not read session logs.
 
-Done when you know which rule set the window, and each item has enough context to name its cause.
+When the digest lists open predictions, give each one its **score**. Use the word that the digest
+prints. Use `failed` only when an item from after the fix shows the same mistake, and cite that item.
+
+Done when you know which rule set the window, each open prediction has its score, and each item has enough context to name its cause.
 
 ## Step 2 — Group
 
@@ -173,6 +185,13 @@ standalone doc, so it needs no claim. Replace the template's sections with these
   token `[expired]`.
 - `## Filed`: one line for each handoff filed, with its id.
 - `## Applied`: one line for each text pick, with its commit as `REPO@SHA7`.
+
+With open predictions, add `## Scores` after `## Window`, with one line for each. The word `held` or
+`failed` closes the prediction:
+
+```text
+- prediction:RECORD:N — WORD — REASON
+```
 
 The record cites every key of the digest, in `## Classes` or in `## Watch`. The next run needs that
 to drop a handled class and to carry a lone item once.
