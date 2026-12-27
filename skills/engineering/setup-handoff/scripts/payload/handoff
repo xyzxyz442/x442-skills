@@ -34,6 +34,9 @@ mktemp_tmpdir() { # [-d] -> path of a new temp file, or directory with -d
 #                              `board`/`boardPath`. The local file is one developer's choice and is
 #                              never committed; the other is the team's and is what a cross-repo
 #                              install records. This is how a user-level CLI finds a shared board.
+#                              In a linked worktree, a relative path that names nothing is tried again
+#                              from the main checkout, then the board in that checkout's own
+#                              handoff.local.json, which git ignores and so no worktree holds.
 #   4. an in-repo board      — <repo>/.agents/handoff/, or ./.agents/handoff/ outside any repo.
 #
 # RUNG 4 NEVER WALKS UPWARD (ADR 0010). It used to climb to `/`, so a repo with no board config
@@ -82,6 +85,28 @@ if isinstance(d, dict):
   done
 }
 
+# The main checkout of a linked worktree. Only a common dir named .git has a checkout beside it: the
+# git dir of a submodule sits inside its parent, and a bare repository has no checkout at all.
+_main_checkout() { # repo-dir -> prints the main checkout, or nothing
+  local c
+  c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2> /dev/null || true)"
+  case "$c" in */.git) printf '%s' "${c%/.git}" ;; esac
+}
+
+# A configured board path as an absolute folder. Prints the path unchanged when no such folder exists.
+_board_dir() { # repo-dir path
+  local main
+  case "$2" in
+    /*) printf '%s' "$2" ;;
+    *)
+      (cd "$1/$2" 2> /dev/null && pwd) && return 0
+      main="$(_main_checkout "$1")"
+      [ -n "$main" ] && (cd "$main/$2" 2> /dev/null && pwd) && return 0
+      printf '%s' "$2"
+      ;;
+  esac
+}
+
 _self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _repo_top="$(git rev-parse --show-toplevel 2> /dev/null || true)"
 BOARD_SOURCE=""
@@ -104,8 +129,15 @@ else
   _cfg_board="$(_board_from_repo_config "$_repo_top")"
   if [ -n "$_cfg_board" ]; then
     BOARD_SOURCE="${_cfg_board%%$'\t'*}"
-    DIR="${_cfg_board#*$'\t'}"
-    case "$DIR" in /*) ;; *) DIR="$(cd "$_repo_top/$DIR" 2> /dev/null && pwd || printf '%s' "$DIR")" ;; esac
+    DIR="$(_board_dir "$_repo_top" "${_cfg_board#*$'\t'}")"
+    if [ ! -d "$DIR" ] && [ "$BOARD_SOURCE" != "$_repo_top/.agents/handoff.local.json" ]; then
+      _main="$(_main_checkout "$_repo_top")"
+      _main_board="$(_board_from_repo_config "$_main")"
+      if [ -n "$_main" ] && [ "${_main_board%%$'\t'*}" = "$_main/.agents/handoff.local.json" ]; then
+        BOARD_SOURCE="$_main/.agents/handoff.local.json"
+        DIR="$(_board_dir "$_main" "${_main_board#*$'\t'}")"
+      fi
+    fi
     [ -d "$DIR" ] || {
       echo "handoff: this repo's $(basename "$BOARD_SOURCE") points at $DIR, which does not exist." >&2
       echo "         Refusing to fall back to another board — fix $BOARD_SOURCE, or re-run setup-handoff." >&2
@@ -127,8 +159,7 @@ case "$BOARD_SOURCE" in
     if [ "${_local_cfg%%$'\t'*}" = "$_repo_top/.agents/handoff.local.json" ]; then
       _implied="$BOARD_SOURCE"
       BOARD_SOURCE="$_repo_top/.agents/handoff.local.json (over $_implied)"
-      DIR="${_local_cfg#*$'\t'}"
-      case "$DIR" in /*) ;; *) DIR="$(cd "$_repo_top/$DIR" 2> /dev/null && pwd || printf '%s' "$DIR")" ;; esac
+      DIR="$(_board_dir "$_repo_top" "${_local_cfg#*$'\t'}")"
       [ -d "$DIR" ] || {
         echo "handoff: this repo's handoff.local.json points at $DIR, which does not exist." >&2
         echo "         Refusing to fall back to $_implied — fix $_repo_top/.agents/handoff.local.json." >&2
