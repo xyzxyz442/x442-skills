@@ -37,6 +37,10 @@ wired hook command still point at `<board>/handoff`.
 setup, and written into config; a lookup that walked upward would resolve a board from whatever
 workspace happens to enclose the repo — another trust boundary, reached silently.
 
+**A linked worktree uses the board of its main checkout.** A relative `board` that names nothing in
+the worktree is tried again from the main checkout. If that also names nothing, the board in the main
+checkout's own `handoff.local.json` is used. Git names the main checkout, so this is not a search.
+
 `$HANDOFF_BOARD_PATH` is how you point a repo at a different board **without editing any committed
 file**. A board that is named but absent is a hard error, never a silent fallback to a different
 one — writing leases into the wrong board is not a failure anyone would notice.
