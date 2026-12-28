@@ -21,6 +21,7 @@ import board
 import chain
 import guard
 import report
+import retro
 import usage
 from common import Env, Refused, afk_home, child_env, say
 from lock import Lock
@@ -56,6 +57,8 @@ class Plan:
     waits: dict[str, str] = field(default_factory=dict)
     estimate: dict[str, int | None] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
+    # The folder of the retro skill when the run ends with a retro.
+    retro: Path | None = None
 
 
 def tasks_in(text: str) -> int:
@@ -108,7 +111,12 @@ def claude_version(claude: str) -> tuple[str, str | None]:
 
 
 def make_plan(
-    repo: Path, cfg: afkconfig.Config, env: Env, ids: list[str], lock: Lock
+    repo: Path,
+    cfg: afkconfig.Config,
+    env: Env,
+    ids: list[str],
+    lock: Lock,
+    with_retro: bool = False,
 ) -> Plan:
     """Check everything that can be checked now and choose the handoffs. Nothing is written."""
     try:
@@ -117,6 +125,8 @@ def make_plan(
         raise Refused(str(err))
     plan = Plan(repo, cfg, bd)
     bad = plan.problems.append
+    if with_retro:
+        plan.retro = retro.find_skill(Path(__file__).resolve().parents[1])
 
     plan.claude = shutil.which("claude")
     if plan.claude is None:

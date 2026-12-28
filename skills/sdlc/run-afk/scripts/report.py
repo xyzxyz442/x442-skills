@@ -12,15 +12,18 @@ which is a private file of the owner.
 
 Events (`kind`):
   start    run, repo, repo_path, at, handoffs [{id, title}], refused [[id, reason]], run_branch,
-           start_commit
+           start_commit, retro (true when the run ends with one)
   begin    id, title, branch, worktree
-  session  id, role (build, review or fix), model, end, usd, turns, agents, minutes, before, after,
+  session  id, role (build, review, fix or retro), model, end, usd, turns, agents, minutes, before, after,
            denials
   verify   id, exit, minutes
   merge    id, work (the commit that `verify` and the review saw), commit (the new tip)
   outcome  id, title, word, reason, note, branch, worktree, commits, verify_rc, end, denials,
            touched, missing_boxes, open_calls, verdict, findings (a count), withheld,
            base, merged, lease (released, kept or none)
+  retro    end, reason (why it filed nothing, or null), worktree, denied (a count), defects (the report
+           shows their number only), record, unjudged (a count), scores [{id, word}],
+           picks [{id, title, class, build}]
   note     text
   end      at, stopped (the reason of an early end, or null)
   report   doc
@@ -313,7 +316,9 @@ def render(events: list[dict]) -> str:
     out: list[str] = []
     if stopped:
         out += [f"**Stopped early — {line(stopped)}**", ""]
-    handoffs = start.get("handoffs") or []
+    retro = next(iter(of("retro")), None)
+    picks = (retro or {}).get("picks") or []
+    handoffs = [*(start.get("handoffs") or []), *(p for p in picks if p.get("build"))]
     titles = {h.get("id"): h.get("title", "") for h in handoffs if isinstance(h, dict)}
     state = f"stopped: {line(stopped)}" if stopped else "finished: queue empty"
     out.append(
@@ -357,6 +362,11 @@ def render(events: list[dict]) -> str:
     if rows:
         out += _table(("Word", "Handoff", "Branch", "Note"), rows) + [""]
 
+    if retro is not None:
+        out += ["### Retro", "", *_retro(retro, outcomes), ""]
+    elif start.get("retro"):
+        out += ["### Retro", "", "The run ended before the retro.", ""]
+
     calls = [
         (id_, c) for id_, o in outcomes.items() for c in (o.get("open_calls") or [])
     ]
@@ -373,7 +383,11 @@ def render(events: list[dict]) -> str:
         for i, o in outcomes.items()
         if o.get("denials")
     ]
-    out += [f"- {line(i)} — {d}" for i, d in denied] or ["No call was denied."]
+    refused = [f"- {line(i)} — {d}" for i, d in denied]
+    if retro is not None and retro.get("denied"):
+        # their text is not scanned, so the ledger keeps it
+        refused.append(f"- retro — {_count(retro['denied'], 'call')}, see the ledger")
+    out += refused or ["No call was denied."]
     out.append("")
 
     built = [(i, o) for i, o in outcomes.items() if o.get("commits") and o.get("base")]
@@ -433,6 +447,8 @@ def render(events: list[dict]) -> str:
         for i, b in begun.items()
         if b.get("worktree")
     ]
+    if retro is not None and retro.get("worktree"):
+        trees.append(("retro", retro["worktree"]))
     if trees:
         out += (
             ["### Worktrees", ""]
@@ -446,6 +462,33 @@ def render(events: list[dict]) -> str:
             ["### Notes", ""] + [f"- {line(n.get('text', ''))}" for n in notes] + [""]
         )
     return "\n".join(out).rstrip("\n") + "\n"
+
+
+def _retro(event: dict, outcomes: dict) -> list[str]:
+    """What the retro filed: the record, each score and each pick. Or why it filed nothing."""
+    if not event.get("record"):
+        why = line(event.get("reason") or "the runner stopped")
+        return [f"No record and no pick: {why}."]
+    left = event.get("unjudged") or 0
+    out = [f"Record: {line(event['record'])}"]
+    if left:
+        out.append(
+            f"{_count(left, 'item')} {'was' if left == 1 else 'were'} not judged"
+        )
+    out += [
+        f"- {line(s.get('id'))} — {line(s.get('word'))}"
+        for s in event.get("scores") or []
+    ]
+    for p in event.get("picks") or []:
+        done = outcomes.get(p.get("id"))
+        if not p.get("build"):
+            state = "filed only"
+        elif done is None:
+            state = "filed, and the run ended before its build"
+        else:
+            state = f"built, {line(done.get('word'))}"
+        out.append(f"- {line(p.get('id'))} — {line(p.get('title'))} — {state}")
+    return out if out[1:] else [*out, "No score and no pick."]
 
 
 def _count(n: int, noun: str) -> str:

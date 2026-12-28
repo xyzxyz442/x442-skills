@@ -62,7 +62,7 @@ def prepare(args, env: Env) -> tuple[Plan, Lock]:
     except afkconfig.ConfigError as err:
         raise Refused(str(err))
     lock = Lock(afk_home() / "locks", repo)
-    return make_plan(repo, cfg, env, list(getattr(args, "ids", [])), lock), lock
+    return make_plan(repo, cfg, env, list(args.ids), lock, args.retro), lock
 
 
 def cmd_plan(args, env: Env) -> int:
@@ -95,7 +95,7 @@ def cmd_run(args, env: Env) -> int:
     print_plan(plan, env)
     if plan.problems:
         return 2
-    if not plan.work:
+    if not plan.work and plan.retro is None:
         raise Refused("no handoff is ready to build")
     try:
         answer = (ask or input)("\nType yes to start this run: ")
@@ -185,7 +185,12 @@ def parser() -> argparse.ArgumentParser:
         ("run", "plan, ask, run"),
     ):
         p = sub.add_parser(name, help=text)
-        p.add_argument("ids", nargs="+", metavar="ID", help="a handoff or a bundle")
+        p.add_argument("ids", nargs="*", metavar="ID", help="a handoff or a bundle")
+        p.add_argument(
+            "--retro",
+            action="store_true",
+            help="end the run with a retro, and build what it picks",
+        )
     sub.add_parser("usage", help="show the plan limits now")
     sub.add_parser("stop", help="end the run after the current session")
     p = sub.add_parser("report", help="write the report of a run again")

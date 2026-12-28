@@ -362,6 +362,78 @@ class Render(unittest.TestCase):
         self.assertNotIn("/work/", text)  # no path reaches the board
         self.assertNotIn("Stopped early", text)
 
+    def retro_events(self, **fields) -> list[dict]:
+        """A run of one retro: a score, a pick that was built and one that was only filed."""
+        event = {
+            "kind": "retro",
+            "end": "ok",
+            "reason": None,
+            "worktree": "repo-afk-retro-r1",
+            "denied": 0,
+            "defects": [],
+            "record": "retro-2026-12-28-handoff",
+            "unjudged": 1,
+            "scores": [{"id": "prediction:retro-2026-12-01:1", "word": "held"}],
+            "picks": [
+                {"id": "one-handoff", "title": "One", "class": "c", "build": True},
+                {"id": "two-handoff", "title": "Two", "class": "d", "build": False},
+            ],
+            **fields,
+        }
+        outcome = {"kind": "outcome", "id": "one-handoff", "word": "PASS"}
+        return [
+            {"kind": "start", "run": "r1", "handoffs": [], "retro": True},
+            event,
+            {**outcome, "branch": "feature/one-handoff", "note": "good"},
+            {"kind": "end", "stopped": None},
+        ]
+
+    def test_a_retro_has_its_section(self):
+        text = report.render(self.retro_events())
+        part = text.split("### Retro\n")[1].split("### ")[0]
+        self.assertEqual(
+            part.strip().splitlines(),
+            [
+                "Record: retro-2026-12-28-handoff",
+                "1 item was not judged",
+                "- prediction:retro-2026-12-01:1 — held",
+                "- one-handoff — One — built, PASS",
+                "- two-handoff — Two — filed only",
+            ],
+        )
+        self.assertIn("- retro — repo-afk-retro-r1", text)
+
+    def test_the_picks_are_in_the_table(self):
+        events = self.retro_events()
+        text = report.render(events)
+        self.assertIn("AFK run r1 — 1 handoff,", text)
+        self.assertIn("| PASS | one-handoff — One | feature/one-handoff | good |", text)
+        self.assertNotIn("two-handoff — Two |", text)
+        text = report.render([e for e in events if e["kind"] != "outcome"])
+        self.assertIn("| NOT STARTED | one-handoff — One |", text)
+        self.assertIn("one-handoff — One — filed, and the run ended", text)
+
+    def test_a_retro_that_filed_nothing_says_why_and_shows_no_answer(self):
+        text = report.render(
+            self.retro_events(
+                record=None,
+                picks=[],
+                scores=[],
+                denied=2,
+                reason="the answer has 1 defect",
+                defects=["WORKER-TEXT is not in the digest"],
+            )
+        )
+        self.assertIn("No record and no pick: the answer has 1 defect.", text)
+        self.assertNotIn("WORKER-TEXT", text)
+        self.assertIn("- retro — 2 calls, see the ledger", text)
+        self.assertNotIn("No call was denied", text)
+
+    def test_a_run_without_a_retro_has_no_section(self):
+        self.assertNotIn("Retro", report.render(run_events()))
+        start = {"kind": "start", "run": "r1", "handoffs": [], "retro": True}
+        self.assertIn("The run ended before the retro.", report.render([start]))
+
     def test_an_early_end_comes_first(self):
         text = report.render(run_events(stopped="BRANCH moved during the run: main"))
         self.assertEqual(

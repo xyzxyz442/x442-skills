@@ -777,20 +777,7 @@ class Board:
 
     def file_pick(self, pick: Pick, record: str, run: str) -> str:
         """File one pick of a retro as an open handoff that nobody holds. Return the doc id."""
-        decisions = [
-            f"Picked by AFK run {run} from {record}. No person picked it.",
-            "The owner's yes to --retro covers the build. The merge stays with the owner.",
-        ]
-        if not pick.build:
-            decisions.append(
-                "Not built in the run: it needs a frozen path or a decision of the owner."
-            )
-        sections = {
-            "Context": f"{_block(pick.context)}\n\nEvidence: {', '.join(pick.keys)}",
-            "Where": _pairs(pick.where),
-            "Verify": _pairs(pick.verify),
-            "Decisions": "\n".join(f"- {row}" for row in decisions),
-        }
+        sections = _pick_sections(pick, record, run)
         return self._file(
             pick.id,
             _one(pick.title) or pick.id,
@@ -969,6 +956,29 @@ def _put_body(path: Path, body: str) -> None:
         keep.pop()
     text = "\n".join([*keep, "", body.rstrip("\n"), ""])
     path.write_text(text, encoding="utf-8")
+
+
+def _pick_sections(pick: Pick, record: str, run: str) -> dict[str, str]:
+    decisions = [
+        f"Picked by AFK run {run} from {record}. No person picked it.",
+        "The owner's yes to --retro covers the build. The merge stays with the owner.",
+    ]
+    if not pick.build:
+        decisions.append(
+            "Not built in the run: it needs a frozen path or a decision of the owner."
+        )
+    return {
+        "Context": f"{_block(pick.context)}\n\nEvidence: {', '.join(pick.keys)}",
+        "Where": _pairs(pick.where),
+        "Verify": _pairs(pick.verify),
+        "Decisions": "\n".join(f"- {row}" for row in decisions),
+    }
+
+
+def pick_text(pick: Pick, record: str, run: str) -> str:
+    """All text of a pick as `file_pick` writes it, for the secret scan before the first write."""
+    texts = _pick_sections(pick, record, run).values()
+    return "\n".join([pick.id, _one(pick.title), _one(pick.cls), *texts])
 
 
 def _pairs(rows: tuple[tuple[str, str], ...]) -> str:

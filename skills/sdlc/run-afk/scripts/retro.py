@@ -58,6 +58,7 @@ class Retro:
     def __init__(self, skill: Path, folder: Path):
         self.skill, self.folder = Path(skill), Path(folder)
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._digest: dict | None = None
 
     # --- the scripts ---
 
@@ -120,6 +121,7 @@ class Retro:
             *left_out,
             "--json",
         )
+        self._digest = data
         self._save("digest.json", data)
         return data
 
@@ -149,7 +151,13 @@ Return the answer through the structured output.
     # --- after the session ---
 
     def check(self, answer: dict, slots: int) -> list[str]:
-        """Each defect of the answer, one line each. No defect means that it can be used."""
+        """Each defect of the answer, one line each. No defect means that it can be used.
+
+        A session can write outside its worktree, so the digest is written again from memory first.
+        An edited digest would accept a key that the session made up.
+        """
+        if self._digest is not None:
+            self._save("digest.json", self._digest)
         self._save("answer.json", answer)
         name = "retro_record.py"
         done = self._script(name, "check", *self._files(), "--slots", str(slots))

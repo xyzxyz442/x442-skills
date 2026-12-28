@@ -4,8 +4,9 @@
 worktree, runs `setup`, starts one build session and runs `verify`. A review session then judges the
 change, and a red `verify` or a `fix` verdict gets a fix session. After that the runner gives the
 word, imports the result, writes the state, merges a PASS into the run branch and hands the handoff
-back. The report is written at the end, whatever happened. `prompt_for` builds the prompt of a build
-session.
+back. With `--retro`, a retro session follows the last handoff: the runner checks its answer, files
+the record and the picks, and builds the picks as it builds any handoff. The report is written at the
+end, whatever happened. `prompt_for` builds the prompt of a build session.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import board
 import chain
 import guard
 import report
+import retro
 import review
 import session
 import sessionsettings
@@ -51,6 +53,7 @@ WAIT_STEP = 30
 # After this many waits with no lower session reading, the run stops.
 MAX_WAITS = 3
 GAPS_IN_A_ROW = 2
+NO_ANSWER = "the retro gave no usable answer"
 # A review of a big diff starts one sub-agent for each of its two axes.
 REVIEW_AGENTS = 2
 # The most bytes from the end of verify.log that a fix session gets.
@@ -152,6 +155,10 @@ class Rec:
     lease_lost: bool = False
 
 
+class NoRetro(Exception):
+    """The retro files nothing. The message has fixed words, because it goes into the report."""
+
+
 class Run:
     def __init__(self, plan: Plan, env: Env, run_id: str, run_dir: Path, lock: Lock):
         self.plan, self.env, self.cfg, self.repo = plan, env, plan.cfg, plan.repo
@@ -215,20 +222,29 @@ class Run:
                 refused=[list(r) for r in self.plan.refused],
                 run_branch=self.chain.branch,
                 start_commit=self.chain.start,
+                retro=self.plan.retro is not None,
             )
             self.snapshot = guard.snapshot(self.repo, self.plan.patterns)
-            for doc in self.plan.work:
-                if self.sig.pending:
-                    self.halt("interrupted")
-                if self.lock.stop_requested(self.id):
-                    self.halt("stop requested: the run ends after the last session")
-                if self.halted:
-                    break
-                self.handle(doc)
+            self.handle_all(self.plan.work)
+            self.handle_all(self.retro_step())
         except BaseException as err:  # noqa: BLE001
             with self.sig.shield():
                 self.stopped_by(err)
         return self.finish()
+
+    def may_go(self) -> bool:
+        """False when nothing new may start: a signal, a stop request or an earlier halt."""
+        if self.sig.pending:
+            self.halt("interrupted")
+        if self.lock.stop_requested(self.id):
+            self.halt("stop requested: the run ends after the last session")
+        return self.halted is None
+
+    def handle_all(self, docs: list[board.Doc]) -> None:
+        for doc in docs:
+            if not self.may_go():
+                break
+            self.handle(doc)
 
     def stopped_by(self, err: BaseException) -> None:
         """Say why the loop ended, for each way that it can end."""
@@ -326,7 +342,8 @@ class Run:
             u = self.reading()
             self.last_reading = self.summary(u, model)
             if not self.week_start:
-                names_used = {self.model_of(r).name for r in ("build", "review")}
+                roles = ("build", "review", *(["retro"] if self.plan.retro else []))
+                names_used = {self.model_of(r).name for r in roles}
                 self.week_start = {name: usage.week(u, name) for name in names_used}
             try:
                 decision = usage.decide(
@@ -373,9 +390,10 @@ class Run:
             left = (until - self.env.now()).total_seconds()
             self.env.sleep(max(min(left, WAIT_STEP), 0.01))
 
-    def tick(self, id_: str, model: str) -> Callable[[], str | None]:
+    def tick(self, lease: str | None, model: str) -> Callable[[], str | None]:
         def tick() -> str | None:
-            self.keep_lease(id_)
+            if lease:
+                self.keep_lease(lease)
             try:
                 u = usage.read(self.plan.claude)
             except usage.UsageError as err:
@@ -397,6 +415,139 @@ class Run:
         if gone:
             self.halt(f"BRANCH moved during the run: {', '.join(gone)}")
             raise Moved
+
+    # --- the retro ---
+
+    def retro_step(self) -> list[board.Doc]:
+        """Run the retro, file its record and its picks, and return the picks to build.
+
+        An answer that cannot be used files nothing and stops the run. The next retro reads the
+        same evidence again.
+        """
+        slots = self.cfg.handoffs - len(self.plan.work)
+        if self.plan.retro is None or slots < 1 or not self.may_go():
+            return []
+        self.await_go("retro")
+        event: dict = dict(end=None, reason=None, worktree=None, denied=0, defects=[])
+        event.update(record=None, unjudged=0, scores=[], picks=[])
+        try:
+            return self.retro_picks(self.plan.retro, slots, event)
+        except NoRetro as why:
+            event["reason"] = str(why)
+        except retro.RetroError as err:
+            event["reason"] = "a script of the retro skill failed"
+            self.note("the retro failed", str(err))
+        except Moved:
+            event["reason"] = "a protected branch moved"
+        finally:
+            self.log("retro", **event)
+        self.halt(NO_ANSWER)
+        return []
+
+    def retro_picks(self, skill: Path, slots: int, event: dict) -> list[board.Doc]:
+        one = retro.Retro(skill, self.dir / "retro")
+        tree = self.repo.parent / f"{self.repo.name}-afk-retro-{self.id}"
+        git(self.repo, "worktree", "add", "--detach", str(tree), self.chain.tip)
+        event["worktree"] = tree.name
+        # from the main checkout, because a commit key holds the folder name of the repository
+        digest = one.digest(
+            self.bd.section,
+            self.repo,
+            [*self.bd.restricted(), *(d.id for d in self.plan.work)],
+        )
+        answer = self.ask_retro(one, tree, slots, event)
+        event["defects"] = one.check(answer, slots)
+        if event["defects"]:
+            n = len(event["defects"])
+            raise NoRetro(f"the answer has {n} defect{'s' if n > 1 else ''}")
+        # From here a signal waits, so that a record never stands alone on the board by accident.
+        with self.sig.shield():
+            return self.file_retro(one, digest, answer, event)
+
+    def ask_retro(self, one: retro.Retro, tree: Path, slots: int, event: dict) -> dict:
+        """One session that may change nothing. A change makes its answer void."""
+        added = guard.install(one.folder / "hooks", self.repo, None)
+        before = tree_state(tree)
+        res = self.launch(
+            "retro",
+            "retro",
+            tree,
+            one.folder,
+            added,
+            one.prompt(self.repo, slots, self.cfg.frozen),
+            lease=None,
+            schema=one.schema(),
+            agents=min(REVIEW_AGENTS, self.cfg.agents_per_session),
+            read_only=True,
+        )
+        event["end"], event["denied"] = res.end, len(res.denials)
+        self.guard_check()
+        if res.end != "ok":
+            raise NoRetro(f"the retro session did not end well: {res.end}")
+        if guard.altered(one.folder / "hooks"):
+            raise NoRetro("the retro changed a guard hook")
+        if not tree.is_dir() or tree_state(tree) != before:
+            raise NoRetro("the retro changed the worktree")
+        if not isinstance(res.data, dict):
+            raise NoRetro("the retro session returned no answer")
+        return res.data
+
+    def file_retro(
+        self, one: retro.Retro, digest: dict, answer: dict, event: dict
+    ) -> list[board.Doc]:
+        """Scan every text, then file the record, then each pick. Return the picks to build."""
+        try:
+            picks = one.picks(answer, self.cfg.frozen, self.bd.free_id)
+            day = self.env.now().astimezone().strftime("%Y-%m-%d")
+            id_ = self.bd.free_id(f"retro-{day}")
+            body = one.record(id_, self.id)
+            texts = {p.id: board.pick_text(p, id_, self.id) for p in picks}
+            found = self.bd.scan({"the record": body, **texts})
+            if found:
+                n = len(found)
+                raise NoRetro(
+                    f"the secret scan of the board matched {n} text{'s' if n > 1 else ''}"
+                )
+            event["record"] = self.bd.file_record(id_, self.id, body)
+        except board.BoardError as err:
+            self.note("the board refused the record of the retro", str(err))
+            raise NoRetro("the board refused the record") from err
+        judged = {k for c in answer["classes"] for k in c["keys"]}
+        judged |= {w["key"] for w in answer["watch"]}
+        event["unjudged"] = sum(i["key"] not in judged for i in digest["items"])
+        event["scores"] = [
+            {"id": s["prediction"], "word": s["word"]} for s in answer["scores"]
+        ]
+        for pick in picks:
+            self.file_pick(pick, id_, event)
+        return self.picks_to_build(event)
+
+    def file_pick(self, pick: board.Pick, record: str, event: dict) -> None:
+        try:
+            doc = self.bd.file_pick(pick, record, self.id)
+        except board.BoardError as err:
+            self.note(f"the board refused the pick {pick.id}", str(err))
+            return
+        event["picks"].append(
+            {"id": doc, "title": pick.title, "class": pick.cls, "build": pick.build}
+        )
+
+    def picks_to_build(self, event: dict) -> list[board.Doc]:
+        """The filed picks as the board reads them back. One that it refuses is not built."""
+        ids = [p["id"] for p in event["picks"] if p["build"]]
+        if not ids:
+            return []
+        try:
+            work, refused = self.bd.select(ids, len(ids))
+        except board.BoardError as err:
+            self.note("the picks could not be read back", str(err))
+            work, refused = [], [(id_, "") for id_ in ids]
+        for id_, why in refused:
+            self.note(f"the pick {id_} is filed and cannot be built", why)
+        ready = {doc.id for doc in work}
+        for p in event["picks"]:
+            p["build"] = p["id"] in ready
+        return work
 
     # --- one handoff ---
 
@@ -578,13 +729,7 @@ class Run:
         tree = rec.worktree
         assert tree is not None
         copy = brief_copy(tree, rec.doc.id)
-        return (
-            git(tree, "rev-parse", "HEAD"),
-            current_branch(tree),
-            git(tree, "status", "--porcelain=v1", "--untracked-files=all"),
-            git(tree, "diff", "HEAD"),
-            copy.read_bytes() if copy else None,
-        )
+        return (*tree_state(tree), copy.read_bytes() if copy else None)
 
     def files_of(self, rec: Rec) -> str:
         """The tree of the work branch. An empty commit does not change it."""
@@ -637,17 +782,50 @@ class Run:
         agents: int | None = None,
         read_only: bool = False,
     ) -> session.Result:
-        """Run one session, log it, and check the protected branches after it.
+        """Run one session of a handoff, and check the protected branches after it."""
+        assert rec.worktree is not None
+        res = self.launch(
+            role,
+            rec.doc.id,
+            rec.worktree,
+            folder,
+            added,
+            prompt,
+            lease=rec.doc.id,
+            schema=schema,
+            agents=agents,
+            read_only=read_only,
+        )
+        rec.end = res.end
+        rec.denials += res.denials
+        self.guard_check()
+        return res
+
+    def launch(
+        self,
+        role: str,
+        label: str,
+        cwd: Path,
+        folder: Path,
+        added: dict[str, str],
+        prompt: str,
+        *,
+        lease: str | None,
+        schema: dict | None = None,
+        agents: int | None = None,
+        read_only: bool = False,
+    ) -> session.Result:
+        """Run one session and log it under `label`. The caller runs `guard_check` after it.
 
         `folder` holds its settings, its log and its sub-agent count, so each session has its own.
-        `added` is the environment that `guard.install` returned for this session.
+        `added` is the environment that `guard.install` returned for this session. `lease` is the
+        handoff whose lease stays alive, if the session has one.
         """
         cfg, model = self.cfg, self.model_of(role)
-        assert rec.worktree is not None
         spec = session.Spec(
             role=role,
             prompt=prompt,
-            cwd=rec.worktree,
+            cwd=cwd,
             model=model,
             env=added,
             settings=folder / "settings.json",
@@ -664,7 +842,7 @@ class Run:
             res = session.run(
                 spec,
                 self.plan.claude,
-                self.tick(rec.doc.id, model.name),
+                self.tick(lease, model.name),
                 self.env.tick_seconds,
                 poll=self.env.poll,
                 grace=self.env.grace,
@@ -680,7 +858,7 @@ class Run:
             self.note("the usage could not be read after a session", str(err))
         self.log(
             "session",
-            id=rec.doc.id,
+            id=label,
             role=role,
             model=model.name,
             end=res.end,
@@ -692,11 +870,8 @@ class Run:
             after=after,
             denials=list(res.denials),
         )
-        rec.end = res.end
-        rec.denials += res.denials
         if res.end == "hard-stop":
             self.halt("hard stop: a limit reached the hard stop during a session")
-        self.guard_check()
         return res
 
     def count_commits(self, rec: Rec) -> None:
@@ -1006,6 +1181,16 @@ class Run:
                         "none"  # the lease is another session's: nothing here to keep
                     )
         return "kept"
+
+
+def tree_state(tree: Path) -> tuple:
+    """What a read-only session must leave as it was: the commit, the branch and the files."""
+    return (
+        git(tree, "rev-parse", "HEAD"),
+        current_branch(tree),
+        git(tree, "status", "--porcelain=v1", "--untracked-files=all"),
+        git(tree, "diff", "HEAD"),
+    )
 
 
 def brief_copy(worktree: Path, id_: str) -> Path | None:
