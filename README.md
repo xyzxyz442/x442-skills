@@ -5,11 +5,13 @@ any repo for AI coding assistants (Claude Code, Antigravity, Gemini CLI, GitHub 
 a personal-first workshop: I build, dogfood, and iterate on skills here, and may polish a few up
 for sharing later.
 
-> **Status:** twelve skills under `skills/engineering/` — the project-setup chain
+> **Status:** seventeen skills under `skills/engineering/` — the project-setup chain
 > ([`initial-project`](skills/engineering/initial-project/SKILL.md),
 > [`setup-project-tooling`](skills/engineering/setup-project-tooling/SKILL.md) _(beta)_,
 > [`setup-secret-guard`](skills/engineering/setup-secret-guard/SKILL.md) _(beta)_), the skill lint
-> ([`check-skill`](skills/engineering/check-skill/SKILL.md) _(beta)_), the
+> ([`check-skill`](skills/engineering/check-skill/SKILL.md) _(beta)_), the skill routing map
+> ([`setup-skill-routing`](skills/engineering/setup-skill-routing/SKILL.md) _(beta)_), the skill audit
+> ([`audit-skills`](skills/engineering/audit-skills/SKILL.md) _(beta)_), the
 > **graph suite** ([`setup-graph-hooks`](skills/engineering/setup-graph-hooks/SKILL.md),
 > [`repair-graph-hooks`](skills/engineering/repair-graph-hooks/SKILL.md),
 > [`register-cross-repo-graph`](skills/engineering/register-cross-repo-graph/SKILL.md)), and the
@@ -24,10 +26,10 @@ for sharing later.
 > `skills/sdlc/` holds seven phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
 > [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_,
 > [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_,
-> [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md) _(beta)_,
-> [`run-afk`](skills/sdlc/run-afk/SKILL.md) _(beta)_,
+> [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md) _(experimental)_,
+> [`run-afk`](skills/sdlc/run-afk/SKILL.md) _(experimental)_,
 > [`ground`](skills/sdlc/ground/SKILL.md) _(beta)_ and
-> [`promote`](skills/sdlc/promote/SKILL.md) _(beta)_, and `skills/engineering/` also holds the **delegate suite**
+> [`promote`](skills/sdlc/promote/SKILL.md) _(beta)_, and `skills/engineering/` also holds the _beta_ **delegate suite**
 > ([`register-delegate-agents`](skills/engineering/register-delegate-agents/SKILL.md),
 > [`setup-delegate-agent`](skills/engineering/setup-delegate-agent/SKILL.md),
 > [`run-delegate-agent`](skills/engineering/run-delegate-agent/SKILL.md)).
@@ -95,8 +97,8 @@ The design these skills share — and what they wire into the repos they touch:
     │   ├── debug/                  # SKILL.md + scripts/  (beta)
     │   ├── review-handoff/         # SKILL.md + references/  (beta)
     │   ├── retro/                  # SKILL.md + scripts/  (beta)
-    │   ├── swarm-handoff/          # SKILL.md + references/  (beta)
-    │   ├── run-afk/                # SKILL.md + references/ + scripts/  (beta)
+    │   ├── swarm-handoff/          # SKILL.md + references/  (experimental)
+    │   ├── run-afk/                # SKILL.md + references/ + scripts/  (experimental)
     │   ├── ground/                 # SKILL.md + scripts/  (beta)
     │   └── promote/                # SKILL.md  (beta)
     ├── productivity/               # category README + skills
@@ -229,15 +231,15 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 
 ### SDLC — phase skills
 
-| Skill                                                   | Status | What it does                                                                                                                                                                                                       |
-| ------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`debug`](skills/sdlc/debug/SKILL.md)                   | `beta` | Finds a bug's cause and proves the fix: a loop that goes red before any theory, ruled-out theories kept on the handoff board, and a regression test that failed before the fix.                                    |
-| [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) | `beta` | Reviews a change cold against its handoff as the spec: spec and standards kept apart, a defect reported only with the command that proves it, and the verdict written as a handoff release.                        |
-| [`retro`](skills/sdlc/retro/SKILL.md)                   | `beta` | Reads the handoff board and git history since the last retro, groups repeated mistakes into classes, and proposes the highest fix for each. The person picks.                                                      |
-| [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md)   | `beta` | Builds the ready slices of a bundle in parallel, one worker for each, after the person approves the call count. Every slice goes back for review.                                                                  |
-| [`run-afk`](skills/sdlc/run-afk/SKILL.md)               | `beta` | Builds approved handoffs while the owner is away, with a build session and a cold review for each one, and leaves a report on the board. The owner types one yes, and the run merges only into its own run branch. |
-| [`ground`](skills/sdlc/ground/SKILL.md)                 | `beta` | Finds pages in the knowledge vaults that a folder may read, and cites each one before a decision. A map outside every repo holds the vault names and the policy.                                                   |
-| [`promote`](skills/sdlc/promote/SKILL.md)               | `beta` | Proposes at most one page for a vault from finished work, checks it for blocked terms and private links, and saves it after one yes.                                                                               |
+| Skill                                                   | Status         | What it does                                                                                                                                                                                                       |
+| ------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`debug`](skills/sdlc/debug/SKILL.md)                   | `beta`         | Finds a bug's cause and proves the fix: a loop that goes red before any theory, ruled-out theories kept on the handoff board, and a regression test that failed before the fix.                                    |
+| [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) | `beta`         | Reviews a change cold against its handoff as the spec: spec and standards kept apart, a defect reported only with the command that proves it, and the verdict written as a handoff release.                        |
+| [`retro`](skills/sdlc/retro/SKILL.md)                   | `beta`         | Reads the handoff board and git history since the last retro, groups repeated mistakes into classes, and proposes the highest fix for each. The person picks.                                                      |
+| [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md)   | `experimental` | Builds the ready slices of a bundle in parallel, one worker for each, after the person approves the call count. Every slice goes back for review.                                                                  |
+| [`run-afk`](skills/sdlc/run-afk/SKILL.md)               | `experimental` | Builds approved handoffs while the owner is away, with a build session and a cold review for each one, and leaves a report on the board. The owner types one yes, and the run merges only into its own run branch. |
+| [`ground`](skills/sdlc/ground/SKILL.md)                 | `beta`         | Finds pages in the knowledge vaults that a folder may read, and cites each one before a decision. A map outside every repo holds the vault names and the policy.                                                   |
+| [`promote`](skills/sdlc/promote/SKILL.md)               | `beta`         | Proposes at most one page for a vault from finished work, checks it for blocked terms and private links, and saves it after one yes.                                                                               |
 
 ### Productivity
 

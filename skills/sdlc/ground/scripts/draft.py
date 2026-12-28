@@ -26,6 +26,26 @@ KINDS = ("concept", "preference")
 SESSION_VARS = ("CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID")
 # `NAME#` and the start of a page. The names of the map are tested first, then any `#KB-` link.
 LINK = re.compile(r"([A-Za-z0-9][A-Za-z0-9_-]*)#(KB-[0-9a-z]{6})?(?=[^\s#]|\b)")
+# The credential rules of the handoff CLI, one `NAME<TAB>PATTERN` on each line. `secret-scan` reads
+# assignments in config files and passes a bare token in prose, so a page needs these too. A test
+# compares this table with the CLI's.
+TOKEN_RULES = r"""aws-access-key-id	(AKIA|ASIA)[0-9A-Z]{16}
+github-token	gh[pousr]_[A-Za-z0-9]{20,}
+github-fine-grained-pat	github_pat_[A-Za-z0-9_]{30,}
+gitlab-token	glpat-[A-Za-z0-9_-]{20,}
+slack-token	xox[baprs]-[A-Za-z0-9-]{10,}
+private-key-block	-----BEGIN [A-Z ]*PRIVATE KEY-----
+anthropic-api-key	sk-ant-[A-Za-z0-9_-]{24,}
+openai-api-key	sk-(proj-)?[A-Za-z0-9_-]{32,}
+google-api-key	AIza[0-9A-Za-z_-]{35}
+stripe-secret-key	[sr]k_(live|test)_[A-Za-z0-9]{20,}
+npm-token	npm_[A-Za-z0-9]{36}
+json-web-token	eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}
+quoted-credential-assignment	(password|passwd|secret|token|api[_-]?key)[[:space:]]*[=:][[:space:]]*["'][^"']{12,}["']"""
+TOKENS = [
+    (name, re.compile(pattern.replace("[[:space:]]", r"\s")))
+    for name, pattern in (line.split("\t") for line in TOKEN_RULES.splitlines())
+]
 
 
 def session_id(env: Mapping[str, str]) -> str | None:
@@ -186,20 +206,30 @@ def _session(
     return [], []
 
 
-def _scan(scanner: Path | None, file: Path) -> tuple[list[str], list[str]]:
+def _scan(scanner: Path | None, file: Path, text: str) -> tuple[list[str], list[str]]:
+    rules = {name for name, pattern in TOKENS if pattern.search(text)}
+    refusals, notes = [], []
     if scanner is None:
-        return [], ["no secret scanner is installed, so the draft was not scanned"]
-    try:
-        r = subprocess.run([scanner, file], capture_output=True, text=True)
-    except OSError:
-        return ["the secret scanner failed to start"], []
-    if r.returncode == 1:
-        return [], []
-    if r.returncode != 0:
-        return [f"the secret scanner failed with exit code {r.returncode}"], []
-    rules = {line.split("\t")[0] for line in r.stdout.splitlines()}
-    named = ", ".join(sorted(x for x in rules if re.fullmatch(r"[\w-]{1,40}", x)))
-    return [f"the draft holds a credential ({named or 'no rule name'})"], []
+        notes.append(
+            "no secret scanner is installed, so the draft was not scanned for key values"
+        )
+    else:
+        try:
+            r = subprocess.run([scanner, file], capture_output=True, text=True)
+        except OSError:
+            refusals.append("the secret scanner failed to start")
+        else:
+            if r.returncode == 0:
+                named = {line.split("\t")[0] for line in r.stdout.splitlines()}
+                named = {x for x in named if re.fullmatch(r"[\w-]{1,40}", x)}
+                rules |= named or {"no rule name"}
+            elif r.returncode != 1:
+                refusals.append(
+                    f"the secret scanner failed with exit code {r.returncode}"
+                )
+    if rules:
+        refusals.append(f"the draft holds a credential ({', '.join(sorted(rules))})")
+    return refusals, notes
 
 
 def check(
@@ -234,7 +264,7 @@ def check(
     for refused, noted in (
         blocked(data, public, text),
         _session(data, target, session),
-        _scan(scanner, file),
+        _scan(scanner, file, text),
     ):
         refusals += refused
         notes += noted

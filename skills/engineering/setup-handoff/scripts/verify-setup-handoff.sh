@@ -1045,7 +1045,9 @@ while IFS= read -r doc; do
     dhits="" dwaived=""
     while IFS="$(printf '\t')" read -r srule sre; do
       [ -n "$srule" ] || continue
-      grep -Eq -- "$sre" "$doc" 2> /dev/null || continue
+      # Bytes, not characters, as the CLI's scan_secrets reads: one invalid byte hides the rest of its
+      # line from grep in a UTF-8 locale.
+      LC_ALL=C grep -Eq -- "$sre" "$doc" 2> /dev/null || continue
       # An override the CLI recorded on this doc's own activity log, naming this same rule, is a
       # decision somebody made and signed. Reporting it as a FAIL forever would mean a board with
       # one legitimate vendor example key can never come back clean, and a check that can never
