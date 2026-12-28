@@ -52,6 +52,9 @@ from procs import (
 WAIT_STEP = 30
 # After this many waits with no lower session reading, the run stops.
 MAX_WAITS = 3
+# `/usage` can leave out the limits for a minute. A read before a session is tried this many times.
+READ_TRIES = 5
+READ_WAIT = 60
 GAPS_IN_A_ROW = 2
 NO_ANSWER = "the retro gave no usable answer"
 # A review of a big diff starts one sub-agent for each of its two axes.
@@ -316,11 +319,19 @@ class Run:
         """A fix is a build of what the review found, so it has the model of a build."""
         return self.cfg.models["build" if role == "fix" else role]
 
-    def reading(self) -> usage.Usage:
-        try:
-            return usage.read(self.plan.claude)
-        except usage.UsageError as err:
-            raise RunStop(f"the usage cannot be read, so no session starts: {err}")
+    def reading(self, id_: str | None) -> usage.Usage:
+        tries = 1
+        while True:
+            try:
+                return usage.read(self.plan.claude)
+            except usage.UsageError as err:
+                if tries == READ_TRIES:
+                    raise RunStop(
+                        f"the usage cannot be read, so no session starts: {err}"
+                    )
+                self.note("the usage could not be read before a session", str(err))
+            tries += 1
+            self.wait_until(self.env.now() + timedelta(seconds=READ_WAIT), id_)
 
     def summary(self, u: usage.Usage | None, model: str) -> dict[str, float | None]:
         if u is None:
@@ -339,7 +350,7 @@ class Run:
         while True:
             if self.env.now() >= self.deadline:
                 raise RunStop(f"the time limit of {self.cfg.hours:g} hours is reached")
-            u = self.reading()
+            u = self.reading(id_)
             self.last_reading = self.summary(u, model)
             if not self.week_start:
                 roles = ("build", "review", *(["retro"] if self.plan.retro else []))

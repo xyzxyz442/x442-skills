@@ -1414,6 +1414,20 @@ class Chain(Fast):
         self.assertIn("weekly ceiling of 60%", text.splitlines()[0])
         self.assertEqual(len(self.report_docs()), 1)
 
+    def test_a_short_outage_of_the_usage_does_not_end_the_run(self):
+        self.ready("one", "two")
+        self.script(
+            usage_entry(),
+            *turns(self.work("one")),
+            {"exit": 1},
+            {"exit": 1},
+            *turns(self.work("two")),
+        )
+        r = self.go("run", "one", "two")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertEqual(list(self.outcomes()), ["one-handoff", "two-handoff"])
+        self.assertAlmostEqual(sum(self.sleeps), 120, delta=1)
+
     def test_an_unreadable_usage_between_sessions_stops_the_run(self):
         self.ready("one", "two")
         self.script(
@@ -1428,6 +1442,9 @@ class Chain(Fast):
             "the usage cannot be read", (self.runs()[-1] / "report.md").read_text()
         )
         self.assertEqual(len(self.sessions_started()), 2)
+        self.assertAlmostEqual(
+            sum(self.sleeps), 240, delta=1
+        )  # five reads, then it ends
 
     def test_a_full_session_window_waits_for_the_reset_and_goes_on(self):
         self.ready("job")
@@ -2078,14 +2095,17 @@ class Retros(RetroWorld, Fast):
             f"| NOT STARTED | {self.PICK}-handoff — Close the gap |", self.report_text()
         )
 
-    def test_a_pick_that_the_board_refuses_does_not_stop_the_others(self):
-        # two more mistakes, for a second class
+    def second_class(self) -> dict:
+        # two more mistakes on the board
         for id_ in ("old-c", "old-d"):
             self.file_doc(id_)
             self.put_section(self.doc_path(id_), "Ruled out", "- a — b — c")
             self.put_field(self.doc_path(id_), "updated", time.strftime("%Y-%m-%d"))
         keys = ["ruled-out:old-c:1", "ruled-out:old-d:1"]
-        second = self.a_class("second", keys=keys, fails_on=keys[0], name="other")
+        return self.a_class("second", keys=keys, fails_on=keys[0], name="other")
+
+    def test_a_pick_that_the_board_refuses_does_not_stop_the_others(self):
+        second = self.second_class()
         real = board.Board.file_pick
 
         def refuse(b, pick, record, run):
@@ -2100,6 +2120,14 @@ class Retros(RetroWorld, Fast):
         )
         self.assertEqual(list(self.outcomes()), ["second-handoff"])
         self.assertIn(f"the board refused the pick {self.PICK}", self.report_text())
+
+    def test_the_command_lowers_the_picks_of_a_run(self):
+        two = self.retro(self.a_class(), self.second_class())
+        self.script(usage_entry(), *turns(two))
+        r = self.go("run", "--retro", "--handoffs", "1")
+        self.assertEqual(r.code, 1, r.out + r.err)
+        self.assertEqual(self.roles(), ["retro"])
+        self.assertIn("slot", " ".join(self.retro_event()["defects"]))
 
     def test_a_record_that_the_board_refuses_files_no_pick(self):
         with mock.patch.object(
@@ -2320,6 +2348,27 @@ class RetroPlans(RetroWorld, Fast):
             "--retro needs a free handoff slot, and limits.handoffs is 1", "job"
         )
         self.assertEqual(self.plan("--retro").code, 0)
+
+    def test_the_command_can_lower_the_handoffs(self):
+        r = self.plan("--retro", "--handoffs", "1")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertIn("Handoffs, in order (0 of at most 1):", r.out)
+        self.assertIn("It may pick up to 1 fix", r.out)
+        self.assertIn("Sessions: at most 5.", r.out)
+        self.assertIn("(0 of at most 3)", self.plan("--retro").out)
+
+    def test_the_command_never_raises_the_handoffs(self):
+        self.config(verify="true", limits={"handoffs": 2})
+        for command in ("plan", "run"):
+            for number in ("3", "0", "-1"):
+                with self.subTest(command=command, number=number):
+                    r = self.go(command, "--retro", f"--handoffs={number}")
+                    self.assertEqual((r.code, r.out), (2, ""))
+                    self.assertIn(
+                        "--handoffs must be from 1 to limits.handoffs, which is 2",
+                        r.err,
+                    )
+        self.assertEqual(self.sessions_started(), [])
 
     def test_evidence_that_cannot_be_read_is_refused(self):
         with mock.patch.object(

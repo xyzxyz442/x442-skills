@@ -75,7 +75,7 @@ python3 -I SKILL_DIR/scripts/run-afk.py --repo REPO plan --retro
 Tell the owner what the yes to `--retro` covers. The retro may pick as many fixes as there are free
 slots, which is `limits.handoffs` less the handoffs of the run. The run then builds them, and no person
 has seen them before. The plan prints this number and the highest number of sessions. For a small first
-run, offer `limits.handoffs` 1 in `~/.agents/afk.json`.
+run, offer `--handoffs 1` on `plan` and on `run`. It lowers `limits.handoffs` for that command only.
 
 ### Add `.agents/afk.json` to a repository
 

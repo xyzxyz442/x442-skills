@@ -28,12 +28,12 @@ The plan prints `The preflight REFUSES this run:` and one line for each cause. T
 
 With `--retro`, the plan can also print these causes:
 
-| The plan prints                                             | The cause                                                       | The owner can                                                           |
-| ----------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `--retro needs the skill x442-retro next to this one`       | the retro skill is not installed in the same folder as this one | install `x442-retro` the same way as `x442-run-afk`                     |
-| `the board CLI has no scan command`                         | the board is older than `handoff scan`                          | update the board with `x442-setup-handoff`                              |
-| `--retro needs a free handoff slot, and limits.handoffs is` | the named handoffs use every slot                               | name fewer handoffs, or raise `limits.handoffs` in `~/.agents/afk.json` |
-| `the retro evidence cannot be read`                         | the evidence script failed, and the rest of the line says why   | repair what the line names, such as the board folder                    |
+| The plan prints                                             | The cause                                                       | The owner can                                                                           |
+| ----------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `--retro needs the skill x442-retro next to this one`       | the retro skill is not installed in the same folder as this one | install `x442-retro` the same way as `x442-run-afk`                                     |
+| `the board CLI has no scan command`                         | the board is older than `handoff scan`                          | update the board with `x442-setup-handoff`                                              |
+| `--retro needs a free handoff slot, and limits.handoffs is` | the named handoffs use every slot                               | name fewer handoffs, or raise `--handoffs` or `limits.handoffs` in `~/.agents/afk.json` |
+| `the retro evidence cannot be read`                         | the evidence script failed, and the rest of the line says why   | repair what the line names, such as the board folder                                    |
 
 `the run branch cannot be made` has one of these reasons:
 
@@ -45,17 +45,21 @@ An account counts as an API key when `/usage` reports no plan limits and `apiKey
 `none`. When `/usage` reports no plan limits and `apiKeySource` is `none` or missing, the runner
 cannot tell, so it prints `the usage cannot be read` and refuses.
 
+On a subscription, `/usage` can leave out the limits for about a minute. Run `plan` or `run` again after that.
+During a run, the runner reads up to five times, one minute apart, before each session. Then it stops the run.
+
 A few causes end the command before the plan, with `run-afk:` and exit code 2:
 
-| The message holds                         | The cause                                              | The owner can                                     |
-| ----------------------------------------- | ------------------------------------------------------ | ------------------------------------------------- |
-| `name a handoff, or use --retro`          | the command has no id and no `--retro`                 | name a handoff, or add `--retro`                  |
-| `is not inside a git repository`          | `--repo` or the folder is not a repository             | pass the right `--repo`                           |
-| a path of an `afk.json` file and a reason | a bad file, an unknown key or a value out of range     | fix the file that the message names               |
-| `the board cannot be read`                | the board is missing, or its CLI failed                | run `x442-setup-handoff` or `x442-repair-handoff` |
-| `no board found for`                      | no pointer and no `.agents/handoff/` in the repository | add `board` to `.agents/handoff.json`             |
-| `points at`                               | the board pointer names a folder that is gone          | correct the pointer                               |
-| ``has no `handoff` command``              | the board is not installed                             | run `x442-setup-handoff`                          |
+| The message holds                         | The cause                                              | The owner can                                                          |
+| ----------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `name a handoff, or use --retro`          | the command has no id and no `--retro`                 | name a handoff, or add `--retro`                                       |
+| `--handoffs must be from 1 to`            | `--handoffs` can only lower the limit                  | use a lower number, or raise `limits.handoffs` in `~/.agents/afk.json` |
+| `is not inside a git repository`          | `--repo` or the folder is not a repository             | pass the right `--repo`                                                |
+| a path of an `afk.json` file and a reason | a bad file, an unknown key or a value out of range     | fix the file that the message names                                    |
+| `the board cannot be read`                | the board is missing, or its CLI failed                | run `x442-setup-handoff` or `x442-repair-handoff`                      |
+| `no board found for`                      | no pointer and no `.agents/handoff/` in the repository | add `board` to `.agents/handoff.json`                                  |
+| `points at`                               | the board pointer names a folder that is gone          | correct the pointer                                                    |
+| ``has no `handoff` command``              | the board is not installed                             | run `x442-setup-handoff`                                               |
 
 ## One handoff, under `Refused`
 
