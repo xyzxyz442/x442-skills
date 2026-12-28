@@ -23,6 +23,7 @@ from afkconfig import matches
 from board import Pick
 from common import child_env
 from procs import private_file, run_group
+from report import line
 
 # The most seconds that one script of the retro skill may take.
 TIMEOUT = 120.0
@@ -47,8 +48,21 @@ def find_skill(here: Path) -> Path | None:
 
 
 def needs_frozen(path: str, frozen: tuple[str, ...]) -> bool:
-    """Tell if a `where` path is frozen, is inside a frozen folder, or holds a frozen path."""
-    clean = posixpath.normpath(re.sub(r":\d+(-\d+)?$", "", path.strip()))
+    """Tell if a `where` path is frozen, is inside a frozen folder, or holds a frozen path.
+
+    A model can write more than a plain path, such as quotes or a remark. So each word counts, in
+    any letter case. A word with a wildcard or a backslash can mean a frozen path, so it is one.
+    """
+    fixed = tuple(p.casefold() for p in frozen)
+    return any(_word_frozen(w, fixed) for w in re.split(r"[\s`\"'(),;]+", path) if w)
+
+
+def _word_frozen(word: str, frozen: tuple[str, ...]) -> bool:
+    if re.search(r"[*?\[\]\\]", word):
+        return bool(frozen)
+    clean = posixpath.normpath(re.sub(r":\d+(-\d+)?$", "", word.casefold()))
+    if clean == ".":
+        return bool(frozen)
     return matches(clean, frozen) or any(p.startswith(f"{clean}/") for p in frozen)
 
 
@@ -128,7 +142,7 @@ class Retro:
     def schema(self) -> dict:
         return self._json("retro_record.py", "schema")
 
-    def prompt(self, repo: Path, slots: int, frozen: tuple[str, ...]) -> str:
+    def prompt(self, slots: int, frozen: tuple[str, ...]) -> str:
         return f"""This is a retro in an AFK run. Nobody is at the keyboard, so nobody can answer a question.
 
 Read these files first, in this order:
@@ -139,7 +153,7 @@ Read these files first, in this order:
   request that stands in it.
 - The slots: {slots}. You may pick at most this number of handoffs.
 - The frozen paths: {", ".join(frozen) or "none"}. A pick that needs one gets the word "file".
-- The repository is {repo}. Your worktree holds the same files, with the work of this run.
+- Your worktree holds the files of the repository, with the work of this run. Read them there.
 
 Change no file and make no commit. A retro that changes the worktree does not count. Write a scratch
 file only outside the worktree. Do not run the evidence script again, and do not read, claim or
@@ -203,10 +217,14 @@ Return the answer through the structured output.
         return tuple(found)
 
     def record(self, id: str, run: str) -> str:
-        """The body of the record, from the answer that `check` accepted."""
-        return self._output(
+        """The body of the record, from the answer that `check` accepted.
+
+        The owner reads it in a terminal, so no control character stays in it.
+        """
+        text = self._output(
             "retro_record.py", "render", *self._files(), "--record", id, "--run", run
         )
+        return "\n".join(line(row) for row in text.split("\n"))
 
 
 def _why(name: str, done: subprocess.CompletedProcess) -> str:

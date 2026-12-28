@@ -288,7 +288,8 @@ Known gaps:
 ## What a run does not do
 
 - No merge into a branch of the owner, and no close of a handoff.
-- No change to its own runner, config or guard. A retro files such a fix and does not build it.
+- No merge of a change to its own runner, config or guard. A retro files such a fix for the owner. When
+  a build changes one of these paths, its handoff becomes ISSUES.
 - No second try for a retro answer with a defect.
 
 ## Red flags

@@ -2119,6 +2119,52 @@ class Retros(RetroWorld, Fast):
         self.assertEqual(self.docs(), {"old-a", "old-b"})
         self.assertIn("BRANCH moved during the run", self.report_text())
 
+    def test_a_change_of_the_main_checkout_is_in_the_report(self):
+        path = shlex.quote(str(self.repo / "a.txt"))
+        self.run_retro(self.retro(self.a_class(pick="file"), run=f"echo x > {path}"))
+        self.assertEqual(len(self.retro_event()["picks"]), 1)
+        words = "the main checkout changed during the retro session"
+        self.assertIn(words, self.report_text())
+        (call,) = self.sessions_started()
+        self.assertNotIn(f"{self.repo}.", call["prompt"])
+        self.assertNotIn(f"{self.repo} ", call["prompt"])
+
+    def test_a_pick_with_the_id_of_the_record_gets_another_one(self):
+        day = time.strftime("%Y-%m-%d")
+        self.run_retro(self.retro(self.a_class(id_=f"retro-{day}", pick="file")))
+        event = self.retro_event()
+        (pick,) = event["picks"]
+        self.assertNotEqual(pick["id"], event["record"])
+        short = pick["id"].removesuffix("-handoff")
+        record = self.make().doc(event["record"])
+        self.assertIn(f"- {short} — ", record.sections["Filed"])
+        self.assertIn(f" — fix {short} — ", record.sections["Predictions"])
+
+    def test_a_doc_that_has_no_commit_is_in_the_report(self):
+        for role, word in (("record", "retro-"), ("pick", self.PICK)):
+            with self.subTest(role):
+                self.calls.unlink(missing_ok=True)
+                name = "file_record" if role == "record" else "file_pick"
+                file = getattr(board.Board, name)
+
+                def uncommitted(bd, *args, file=file):
+                    raise board.Uncommitted(file(bd, *args), "git commit failed")
+
+                with mock.patch.object(board.Board, name, uncommitted):
+                    self.run_retro(self.retro(self.a_class()), self.work(self.PICK))
+                event = self.retro_event()
+                self.assertTrue(event["record"])
+                (pick,) = event["picks"]
+                doc = event["record"] if role == "record" else pick["id"]
+                self.assertIn(word, doc)
+                self.assertEqual(pick["build"], role == "record")
+                self.assertIn(
+                    f"{doc} is on the board and has no commit", self.report_text()
+                )
+                for path in self.doc_dir.glob("*-handoff.md"):
+                    if path.name.startswith(("retro-", self.PICK)):
+                        path.rename(self.root / f"{role}-{path.name}")
+
     def test_the_week_rise_of_the_retro_model(self):
         # the retro model has its own weekly row, and it is high before the run starts
         def both(level):

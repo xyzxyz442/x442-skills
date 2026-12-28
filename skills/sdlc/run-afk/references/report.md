@@ -111,6 +111,10 @@ Record: retro-2026-12-28-handoff
   - A protected branch moved.
 - The defects themselves stay in the ledger, because the board has not scanned their text.
 - An item that was not judged is on the watch list of the record.
+- `the main checkout changed during the retro session` in `Notes` needs a look at `git status` there. The
+  retro may change nothing, but the owner or another session can cause this line too.
+- `ID is on the board and has no commit` in `Notes` means that the board refused the commit. Commit the
+  doc by hand. A pick with no commit is not built.
 
 ## Where a run leaves things
 

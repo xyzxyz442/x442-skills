@@ -467,20 +467,26 @@ class Run:
     def ask_retro(self, one: retro.Retro, tree: Path, slots: int, event: dict) -> dict:
         """One session that may change nothing. A change makes its answer void."""
         added = guard.install(one.folder / "hooks", self.repo, None)
-        before = tree_state(tree)
+        before, main = tree_state(tree), tree_state(self.repo)
         res = self.launch(
             "retro",
             "retro",
             tree,
             one.folder,
             added,
-            one.prompt(self.repo, slots, self.cfg.frozen),
+            one.prompt(slots, self.cfg.frozen),
             lease=None,
             schema=one.schema(),
             agents=min(REVIEW_AGENTS, self.cfg.agents_per_session),
             read_only=True,
         )
         event["end"], event["denied"] = res.end, len(res.denials)
+        if tree_state(self.repo) != main:
+            # the owner or another session can do this too, so it does not void the answer
+            self.note(
+                "the main checkout changed during the retro session. A retro may change nothing, "
+                "so look at `git status` there"
+            )
         self.guard_check()
         if res.end != "ok":
             raise NoRetro(f"the retro session did not end well: {res.end}")
@@ -497,9 +503,14 @@ class Run:
     ) -> list[board.Doc]:
         """Scan every text, then file the record, then each pick. Return the picks to build."""
         try:
-            picks = one.picks(answer, self.cfg.frozen, self.bd.free_id)
             day = self.env.now().astimezone().strftime("%Y-%m-%d")
             id_ = self.bd.free_id(f"retro-{day}")
+
+            def free(stem: str) -> str:
+                got = self.bd.free_id(stem)
+                return self.bd.free_id(f"{got}-2") if got == id_ else got
+
+            picks = one.picks(answer, self.cfg.frozen, free)
             body = one.record(id_, self.id)
             texts = {p.id: board.pick_text(p, id_, self.id) for p in picks}
             found = self.bd.scan({"the record": body, **texts})
@@ -509,6 +520,9 @@ class Run:
                     f"the secret scan of the board matched {n} text{'s' if n > 1 else ''}"
                 )
             event["record"] = self.bd.file_record(id_, self.id, body)
+        except board.Uncommitted as err:
+            event["record"] = err.id
+            self.uncommitted(err)
         except board.BoardError as err:
             self.note("the board refused the record of the retro", str(err))
             raise NoRetro("the board refused the record") from err
@@ -523,13 +537,24 @@ class Run:
         return self.picks_to_build(event)
 
     def file_pick(self, pick: board.Pick, record: str, event: dict) -> None:
+        build = pick.build
         try:
             doc = self.bd.file_pick(pick, record, self.id)
+        except board.Uncommitted as err:
+            # a board that takes no commit cannot take the lease of a build
+            doc, build = err.id, False
+            self.uncommitted(err)
         except board.BoardError as err:
             self.note(f"the board refused the pick {pick.id}", str(err))
             return
         event["picks"].append(
-            {"id": doc, "title": pick.title, "class": pick.cls, "build": pick.build}
+            {"id": doc, "title": pick.title, "class": pick.cls, "build": build}
+        )
+
+    def uncommitted(self, err: board.Uncommitted) -> None:
+        self.note(
+            f"{err.id} is on the board and has no commit. Commit it there by hand",
+            str(err),
         )
 
     def picks_to_build(self, event: dict) -> list[board.Doc]:

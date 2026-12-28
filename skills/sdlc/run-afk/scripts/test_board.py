@@ -995,8 +995,11 @@ class Report(Case):
         hook = self.board_dir / ".git" / "hooks" / "pre-commit"
         hook.write_text("#!/bin/sh\necho refused >&2\nexit 1\n")
         hook.chmod(0o755)
-        with self.assertRaises(board.BoardError):
+        with self.assertRaises(board.Uncommitted) as got:
             self.make().file_report("run-1", "t", "body")
+        # the doc is on the board, so the error names it
+        self.assertTrue(self.make().doc(got.exception.id))
+        self.assertIn("refused", str(got.exception))
 
     def test_a_credential_in_the_title_is_refused_and_never_forced(self):
         key = "AKIA" + "ABCDEFGHIJKLMNOP"

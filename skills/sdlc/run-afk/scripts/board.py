@@ -62,6 +62,14 @@ class BoardError(Exception):
     """The board cannot be found, or a call of its CLI failed."""
 
 
+class Uncommitted(BoardError):
+    """The doc `id` is written on the board, and its commit failed."""
+
+    def __init__(self, id: str, why: str):
+        super().__init__(why)
+        self.id = id
+
+
 @dataclass(frozen=True)
 class Doc:
     id: str
@@ -810,7 +818,10 @@ class Board:
         path = self._path(id)
         write(path)
         full = _parse(path).id
-        self._commit(path, full, what)
+        try:
+            self._commit(path, full, what)
+        except BoardError as err:
+            raise Uncommitted(full, str(err)) from err
         return full
 
     def _commit(self, path: Path, id: str, what: str) -> None:

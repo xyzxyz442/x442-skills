@@ -180,7 +180,7 @@ class Digest(Case):
 
 class Prompt(Case):
     def test_the_prompt_names_the_files_and_the_slots(self):
-        text = self.retro.prompt(self.repo, 2, ("scripts/ci.sh", ".github/**"))
+        text = self.retro.prompt(2, ("scripts/ci.sh", ".github/**"))
         order = [
             str(SKILL / "SKILL.md"),
             str(SKILL / "references" / "afk-mode.md"),
@@ -244,6 +244,16 @@ class Answer(Case):
             ".github/workflows/x.yml",
             ".github/",
             "scripts",
+            # what a model writes in place of a plain path
+            "`scripts/ci.sh`",
+            '"scripts/ci.sh"',
+            "the gate (scripts/ci.sh)",
+            "Scripts/CI.sh",
+            "scripts\\ci.sh",
+            "scripts/*.sh",
+            "scripts/c?.sh",
+            "scripts/[c]i.sh",
+            ".",
         ):
             with self.subTest(path):
                 h = handoff(
@@ -259,6 +269,20 @@ class Answer(Case):
                 )
         (pick,) = self.picks(an_answer(a_class()), frozen)
         self.assertTrue(pick.build)
+
+    def test_a_plain_path_near_a_frozen_one_is_built(self):
+        for path in ("scripts/ci.sh.md", "`src/a.py`", "src/a.py:3", "script"):
+            with self.subTest(path):
+                h = handoff(where=[{"path": path, "what": "x"}])
+                (pick,) = self.picks(an_answer(a_class(handoff=h)), ("scripts/ci.sh",))
+                self.assertTrue(pick.build)
+
+    def test_a_record_holds_no_control_character(self):
+        bad = a_class(name="a gap\x1b[2K\x1b[1A\x00", proposal="a test\x07\x9b")
+        self.picks(an_answer(bad))
+        record = self.retro.record(RECORD, "run-1")
+        self.assertIn("a gap", record)
+        self.assertEqual([c for c in "\x1b\x00\x07\x9b" if c in record], [])
 
     def test_a_filed_pick_stays_filed(self):
         (pick,) = self.picks(an_answer(a_class(pick="file")))

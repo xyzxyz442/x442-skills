@@ -21,7 +21,8 @@ says on the board that no person picked it. The merge gate stays with the owner,
 **The runner makes the evidence and checks the answer. The session only judges.** The runner runs the
 evidence script and gives the session the digest as a file. The session returns one JSON answer and may
 change nothing. The runner writes the digest again from memory before the check, so an edited file cannot
-add a key.
+add a key. A change in the worktree of the session voids its answer. A change in the main checkout goes
+into the report and voids nothing, because the owner or another session can make it too.
 
 **An answer with one defect files nothing.** No second session repairs it. The run stops with the reason, and
 the next retro reads the same evidence.
@@ -33,8 +34,9 @@ nothing is filed. The CLI does not scan a standalone doc, so the runner calls `h
 handoff that does not exist. The next retro scores it `not merged`, and the evidence returns.
 
 **A pick that needs a frozen path is filed and not built.** The runner decides this from the paths in the
-pick, and the word of the session does not count. So a run never builds a change to its own runner,
-config or guard.
+pick, and the word of the session does not count. A pick can name one path and its build can change
+another. When a build changes a frozen path, the handoff becomes ISSUES. So a run never merges a change
+to its own runner, config or guard.
 
 **Each pick makes a prediction, and the next retro scores it.**
 
