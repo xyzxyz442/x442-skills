@@ -62,7 +62,7 @@ def merge_hook(settings, guard_path):
         "timeout": HOOK_TIMEOUT,
         "statusMessage": "Checking for credential exposure...",
     }
-    for group in pre:
+    for at, group in enumerate(pre):
         if not isinstance(group, dict):
             continue
         inner = group.get("hooks") or []
@@ -70,6 +70,12 @@ def merge_hook(settings, guard_path):
             if isinstance(h, dict) and HOOK_MARK in str(h.get("command", "")):
                 if inner[i] == entry and group.get("matcher") == HOOK_MATCHER:
                     return False
+                if group.get("matcher") != HOOK_MATCHER and len(inner) > 1:
+                    # Someone else's hook shares this group. A new matcher would change when
+                    # theirs runs, so ours moves to a group of its own, just before.
+                    inner.pop(i)
+                    pre.insert(at, {"matcher": HOOK_MATCHER, "hooks": [entry]})
+                    return True
                 inner[i] = entry
                 group["matcher"] = HOOK_MATCHER
                 return True
@@ -345,6 +351,40 @@ def _selftest():
     check(
         "the old matcher is upgraded in place to cover Read",
         len(groups) == 1 and groups[0]["matcher"] == HOOK_MATCHER,
+    )
+
+    # A person's hook in that old group keeps its own matcher: the upgrade is ours, not theirs.
+    guard = {"type": "command", "command": 'python3 "/x/secret-file-guard.py"'}
+    mine = {"type": "command", "command": "echo mine"}
+    shared = {
+        "hooks": {"PreToolUse": [{"matcher": "Bash|Grep", "hooks": [guard, mine]}]}
+    }
+    merge_hook(shared, "/x/secret-file-guard.py")
+    groups = shared["hooks"]["PreToolUse"]
+    check(
+        "a neighbour hook keeps its matcher when ours is upgraded",
+        {"matcher": "Bash|Grep", "hooks": [mine]} in groups,
+    )
+    check(
+        "our hook is upgraded in a group of its own",
+        [g["matcher"] for g in groups] == [HOOK_MATCHER, "Bash|Grep"]
+        and [HOOK_MARK in h["command"] for h in groups[0]["hooks"]] == [True],
+    )
+    check(
+        "a second run after the upgrade is a no-op",
+        merge_hook(shared, "/x/secret-file-guard.py") is False,
+    )
+    # Under the current matcher the two stay together, and only our hook is refreshed.
+    together = {
+        "hooks": {"PreToolUse": [{"matcher": HOOK_MATCHER, "hooks": [mine, guard]}]}
+    }
+    merge_hook(together, "/x/secret-file-guard.py")
+    groups = together["hooks"]["PreToolUse"]
+    check(
+        "a neighbour under the same matcher stays beside ours",
+        len(groups) == 1
+        and groups[0]["hooks"][0] == mine
+        and groups[0]["hooks"][1].get("timeout") == HOOK_TIMEOUT,
     )
 
     # A rule we used to own and no longer ship is withdrawn; one we never owned is not.
