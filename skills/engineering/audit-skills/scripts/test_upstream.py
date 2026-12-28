@@ -1392,6 +1392,29 @@ class Reminder(unittest.TestCase):
         self.assertEqual(json.loads(p.read_text()), self.other())
         self.assertEqual(upstream.install_reminder(p, MINE, remove=True), "absent")
 
+    def test_a_neighbour_in_our_group_is_kept(self):
+        """A person can add a hook to the group that holds ours. Only our hook is ours to change."""
+        theirs = {"type": "command", "command": "acme-neighbour"}
+        old = 'python3 -I "/old/place/upstream-due.py" || true'
+        for before, remove, result in (
+            (MINE, False, "present"),
+            (old, False, "updated"),
+            (MINE, True, "removed"),
+        ):
+            with self.subTest(result):
+                ours = {"type": "command", "command": before, "timeout": 10}
+                p = self.settings(
+                    {"hooks": {"SessionStart": [{"hooks": [ours, theirs]}]}}
+                )
+                self.assertEqual(
+                    upstream.install_reminder(p, MINE, remove=remove), result
+                )
+                groups = json.loads(p.read_text())["hooks"]["SessionStart"]
+                commands = [h["command"] for g in groups for h in g["hooks"]]
+                self.assertEqual(
+                    sorted(commands), sorted(["acme-neighbour"] + [MINE] * (not remove))
+                )
+
     def test_install_refuses_bad_json(self):
         p = self.settings("{ not json")
         with self.assertRaises(ValueError):

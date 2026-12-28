@@ -944,14 +944,23 @@ def install_reminder(settings: Path, command: str, remove: bool = False) -> str:
             "%s has hooks of an unexpected shape; nothing written" % settings
         )
 
-    def ours(entry) -> bool:
-        return any(MARK in str(h.get("command", "")) for h in entry.get("hooks") or [])
+    def ours(hook) -> bool:
+        return isinstance(hook, dict) and MARK in str(hook.get("command", ""))
 
-    present = [e for e in starts if ours(e)]
+    # A person can add a hook to the group that holds ours, so only our hook goes, and its group
+    # goes only when nothing else is in it.
+    present, kept = [], []
+    for group in starts:
+        inner = group.get("hooks") or []
+        left = [h for h in inner if not ours(h)]
+        present += [h for h in inner if ours(h)]
+        if len(left) == len(inner):
+            kept.append(group)
+        elif left:
+            kept.append(dict(group, hooks=left))
     if remove:
         if not present:
             return "absent"
-        kept = [e for e in starts if not ours(e)]
         if kept:
             data["hooks"]["SessionStart"] = kept
         else:
@@ -960,12 +969,13 @@ def install_reminder(settings: Path, command: str, remove: bool = False) -> str:
                 del data["hooks"]
         result = "removed"
     else:
-        entry = {"hooks": [{"type": "command", "command": command, "timeout": 10}]}
+        hook = {"type": "command", "command": command, "timeout": 10}
+        entry = {"hooks": [hook]}
         if present:
-            if present == [entry]:
+            if present == [hook]:
                 return "present"
             # The skill moved: point the hook at the script where it is now.
-            data["hooks"]["SessionStart"] = [e for e in starts if not ours(e)] + [entry]
+            data["hooks"]["SessionStart"] = kept + [entry]
             result = "updated"
         else:
             data.setdefault("hooks", {}).setdefault("SessionStart", []).append(entry)
@@ -977,7 +987,7 @@ def install_reminder(settings: Path, command: str, remove: bool = False) -> str:
 def _selftest() -> int:
     """python3 upstream.py --selftest — the hook-ownership contract the agents-md-blocks harness checks.
 
-    The merge owns only the SessionStart entry whose command names upstream-due.py. Every other
+    The merge owns only the SessionStart hook whose command names upstream-due.py. Every other
     hook, in any event, must survive an install, a re-install, a move and a removal.
     """
     import tempfile
