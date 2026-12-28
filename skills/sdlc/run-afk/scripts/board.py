@@ -11,14 +11,15 @@ and absent is an error. The module never falls back to another board.
 Every write goes through the CLI of that board (`<board>/handoff`), so the leases, the secret scan
 and the schema checks stay the work of the CLI. The module reads the docs itself, with a small
 parser, because the CLI has no machine output for them. The one exception to the CLI is the report:
-the CLI has no command to commit one path of the board, so `file_report` runs `git` for that. It
-commits and pushes only when the board is a repository of its own, and it never pushes the target
-repository.
+the CLI has no command to commit one path of the board, so `file_report` runs `git` for that. The
+record and the picks of a retro go the same way. The module commits and pushes only when the board
+is a repository of its own, and it never pushes the target repository.
 
 Every call of the CLI passes through `Board._cli`. It sets `HANDOFF_GROUP`, `HANDOFF_SESSION_ID`
 and `HANDOFF_NONINTERACTIVE`, and it has a time limit. It never passes `--force-secret`.
 
-The module runs the CLI and `git`, and it writes the open calls and the report into board docs.
+The module runs the CLI and `git`, and it writes the open calls, the report, the record and the picks
+into board docs.
 """
 
 from __future__ import annotations
@@ -29,12 +30,14 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
-from procs import run_group
+from procs import private_file, run_group
 
 RESULT_STATUSES = ("done", "partial", "blocked")
 SECTIONS_NEEDED = ("Context", "Where", "Verify")
@@ -93,6 +96,20 @@ class BriefResult:
     status: str  # done, partial or blocked
     evidence: str
     open_calls: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Pick:
+    """One fix that a retro picked, as a handoff to file."""
+
+    id: str
+    title: str
+    context: str
+    where: tuple[tuple[str, str], ...]  # path, what
+    verify: tuple[tuple[str, str], ...]  # box name, how
+    keys: tuple[str, ...]
+    cls: str
+    build: bool  # False: the handoff waits for the owner
 
 
 # --- text -------------------------------------------------------------------------------------
@@ -535,6 +552,71 @@ class Board:
 
     # --- reading ---
 
+    @property
+    def section(self) -> Path:
+        """The folder of the group, or the board folder on a board that has no folder per group."""
+        layout = _read_json(self.board / "handoff.json").get("groupLayout")
+        return (
+            self.board / self.group
+            if self.group and layout == "subfolder"
+            else self.board
+        )
+
+    def restricted(self) -> list[str]:
+        """The ids of the restricted docs of the section and of its archive."""
+        found = {
+            doc.id
+            for folder in (self.section, self.section / "archive")
+            for doc in map(_parse, folder.glob("*-handoff.md"))
+            if doc.restricted
+        }
+        return sorted(found)
+
+    def free_id(self, stem: str) -> str:
+        """The stem when no doc has it, else the stem with `-2`, `-3` and so on."""
+        id, n = stem, 1
+        while self._exists(id):
+            n += 1
+            id = f"{stem}-{n}"
+        return id
+
+    def scan(self, texts: dict[str, str]) -> list[str]:
+        """The names of the texts that the secret scan of the board matches.
+
+        An older CLI also exits 1, and so does one that finds no section. It prints no line for a
+        file then, so an exit of 1 with no such line raises. It is never read as clean.
+        """
+        if not texts:
+            return []
+        folder = Path(tempfile.mkdtemp(prefix="afk-scan-"))
+        files = {folder / f"{n}.txt": name for n, name in enumerate(texts)}
+        try:
+            for path, name in files.items():
+                with private_file(path) as fh:
+                    fh.write(texts[name].encode("utf-8"))
+            done = self._exec(
+                [str(self._command), "scan", *map(str, files)],
+                self.repo,
+                "handoff scan",
+            )
+        finally:
+            for path in files:
+                path.unlink(missing_ok=True)
+            folder.rmdir()
+        if done.returncode == 0:
+            return []
+        rows = done.stdout.splitlines()
+        found = [
+            name
+            for path, name in files.items()
+            if any(row.startswith(f"{path}: ") for row in rows)
+        ]
+        if done.returncode != 1 or not found:
+            raise BoardError(
+                f"handoff scan failed: exit {done.returncode}, and it named no file"
+            )
+        return found
+
     def doc(self, id: str) -> Doc:
         return _parse(self._path(id))
 
@@ -671,36 +753,87 @@ class Board:
         standalone doc. The caller must pass no unscanned worker text in the title or the body.
         Headings of the third level and deeper, and code fences, stay in the body.
         """
-        day = time.strftime("%Y-%m-%d")
-        stem, n = f"afk-{day}", 1
-        while self._exists(stem):
-            n += 1
-            stem = f"afk-{day}-{n}"
-        self._cli(
-            "new",
-            stem,
-            "--standalone",
-            "--role",
-            "reference",
-            "--title",
-            _arg(_one(title) or stem),
-            "--note",
-            _line(f"afk run {run}"),
+        stem = self.free_id(f"afk-{time.strftime('%Y-%m-%d')}")
+        text = _block(body, own_headings=True)
+        return self._file_reference(
+            stem, _one(title) or stem, run, f"## Summary\n\n{text}", "report"
         )
-        path = self._path(stem)
-        doc = _parse(path)
-        _put_summary(path, _block(body, own_headings=True))
-        self._commit(path, doc.id)
-        return doc.id
 
-    def _commit(self, path: Path, id: str) -> None:
+    def file_record(self, id: str, run: str, body: str) -> str:
+        """File the record of a retro as a standalone doc. Return the doc id.
+
+        The body goes in as it is, with its own `## ` headings, because the next retro reads them.
+        The caller must scan it first (see `file_report`).
+        """
+        title = "Retro — " + id.removeprefix("retro-")
+        return self._file_reference(id, title, run, body, "retro record")
+
+    def _file_reference(
+        self, id: str, title: str, run: str, body: str, what: str
+    ) -> str:
+        flags = ("--standalone", "--role", "reference")
+        note = f"afk run {run}"
+        return self._file(id, title, note, flags, what, lambda p: _put_body(p, body))
+
+    def file_pick(self, pick: Pick, record: str, run: str) -> str:
+        """File one pick of a retro as an open handoff that nobody holds. Return the doc id."""
+        decisions = [
+            f"Picked by AFK run {run} from {record}. No person picked it.",
+            "The owner's yes to --retro covers the build. The merge stays with the owner.",
+        ]
+        if not pick.build:
+            decisions.append(
+                "Not built in the run: it needs a frozen path or a decision of the owner."
+            )
+        sections = {
+            "Context": f"{_block(pick.context)}\n\nEvidence: {', '.join(pick.keys)}",
+            "Where": _pairs(pick.where),
+            "Verify": _pairs(pick.verify),
+            "Decisions": "\n".join(f"- {row}" for row in decisions),
+        }
+        return self._file(
+            pick.id,
+            _one(pick.title) or pick.id,
+            f"afk pick, {record}",
+            self._audience(),
+            "retro pick",
+            lambda path: _put_sections(path, sections),
+        )
+
+    def _audience(self) -> tuple[str, ...]:
+        """A board that several repositories share wants to know which one acts next."""
+        if self.repo in self.board.parents:
+            return ()
+        agents = self.repo / ".agents"
+        name = _text(_read_json(agents / "handoff.local.json").get("repo"))
+        name = name or _text(_read_json(agents / "handoff.json").get("repo"))
+        return ("--audience", name or self.repo.name)
+
+    def _file(
+        self,
+        id: str,
+        title: str,
+        note: str,
+        flags: tuple[str, ...],
+        what: str,
+        write: Callable[[Path], None],
+    ) -> str:
+        """Create a doc, write its body and commit it alone. Return the doc id."""
+        self._cli("new", id, *flags, "--title", _arg(title), "--note", _line(note))
+        path = self._path(id)
+        write(path)
+        full = _parse(path).id
+        self._commit(path, full, what)
+        return full
+
+    def _commit(self, path: Path, id: str, what: str) -> None:
         top = self._git("rev-parse", "--show-toplevel")
         if top.returncode != 0 or os.path.realpath(
             top.stdout.strip()
         ) != os.path.realpath(self.board):
             # not a repository of its own: the target repository is never committed here
             print(
-                f"run-afk: warning: the report {id} is written in {path} and not committed, "
+                f"run-afk: warning: the {what} {id} is written in {path} and not committed, "
                 "because the board is not a git repository of its own",
                 file=sys.stderr,
             )
@@ -711,7 +844,7 @@ class Board:
                 "commit",
                 "--quiet",
                 "-m",
-                f"chore(other): file afk report {id}",
+                f"chore(other): file afk {what} {id}",
                 "--",
                 str(path),
             ),
@@ -723,14 +856,14 @@ class Board:
                     or _tail(done.stdout)
                     or f"exit {done.returncode}"
                 )
-                raise BoardError(f"git {step[0]} of the report failed: {why}")
+                raise BoardError(f"git {step[0]} of the {what} failed: {why}")
         remote = self._git("remote").stdout.split()
         if not remote:
             return
         pushed = self._git("push", "--quiet", remote[0], "HEAD")
         if pushed.returncode != 0:
             print(
-                f"run-afk: warning: the report {id} is committed on the board but the push failed "
+                f"run-afk: warning: the {what} {id} is committed on the board but the push failed "
                 f"({_tail(pushed.stderr) or 'no reason given'}); the next board write carries it",
                 file=sys.stderr,
             )
@@ -827,13 +960,31 @@ def _add_open_calls(path: Path, calls: list[str]) -> None:
     path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
 
 
-def _put_summary(path: Path, body: str) -> None:
-    """Replace the template sections of a new standalone doc with the body, under `## Summary`."""
+def _put_body(path: Path, body: str) -> None:
+    """Replace the template sections of a new standalone doc with the body."""
     lines = path.read_text(encoding="utf-8").split("\n")
     at = next((i for i, row in enumerate(lines) if row.rstrip() == "## Summary"), None)
     keep = lines if at is None else lines[:at]
     while keep and not keep[-1].strip():
         keep.pop()
-    path.write_text(
-        "\n".join([*keep, "", "## Summary", "", body, ""]), encoding="utf-8"
-    )
+    text = "\n".join([*keep, "", body.rstrip("\n"), ""])
+    path.write_text(text, encoding="utf-8")
+
+
+def _pairs(rows: tuple[tuple[str, str], ...]) -> str:
+    return "\n".join(f"- {_one(name)} — {_one(text)}" for name, text in rows)
+
+
+def _put_sections(path: Path, texts: dict[str, str]) -> None:
+    """Replace the template text of each named section of a new handoff."""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    out: list[str] = []
+    skip = False
+    for line, (_, head) in zip(lines, _scan(lines)):
+        if head and head.startswith("## "):
+            text = texts.get(head[3:])
+            skip = text is not None
+            out += [line, "", text, ""] if text is not None else [line]
+        elif not skip:
+            out.append(line)
+    path.write_text("\n".join(out).rstrip("\n") + "\n", encoding="utf-8")

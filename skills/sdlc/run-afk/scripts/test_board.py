@@ -1004,6 +1004,167 @@ class Report(Case):
             self.make().file_report("run-1", f"key {key}", "body")
 
 
+class Retro(Case):
+    """The record of a retro and its picks, and the secret scan that comes before them."""
+
+    KEY = "reopened:old-job:1"
+
+    def pick(self, id="fix-the-gap", **kw) -> board.Pick:
+        have = dict(
+            id=id,
+            title="Close the gap",
+            context="The same gap came back twice.",
+            where=(("scripts/a.sh", "the check"), ("docs/b.md", "the text")),
+            verify=(("unit", "run the tests"), ("suite", "run CI")),
+            keys=(self.KEY, "commit:acme-api:1234567"),
+            cls="gap",
+            build=True,
+        )
+        return board.Pick(**{**have, **kw})
+
+    def fake_cli(self, body: str) -> None:
+        """Replace the CLI of the board with a stub, as an older install could answer."""
+        cli = self.board_dir / "handoff"
+        cli.write_text("#!/bin/sh\n" + body + "\n")
+        cli.chmod(0o755)
+
+    def test_a_record_is_a_marker(self):
+        b = self.make()
+        body = f"## Window\n\nStart.\n\n## Classes\n\n- gap — level test — keys {self.KEY} — x\n"
+        rid = b.file_record("retro-2026-12-28", "run-1", body)
+        self.assertEqual(rid, "retro-2026-12-28-handoff")
+        shown = self.cli("show", rid)
+        self.assertIn(body.strip(), shown)
+        self.assertNotIn("## Summary", shown)
+        doc = b.doc(rid)
+        self.assertEqual((doc.kind, doc.title), ("standalone", "Retro — 2026-12-28"))
+        self.assertIn(f"{rid}.md", self.remote_files())
+        self.assertIn("retro record", self.remote_subjects()[0])
+        script = SKILLS / "sdlc" / "retro" / "scripts" / "retro-evidence.py"
+        out = run(
+            self.repo,
+            self.env,
+            sys.executable,
+            "-I",
+            str(script),
+            "--section",
+            str(b.section),
+            "--audit",
+            str(self.root / "none"),
+            "--json",
+        )
+        self.assertEqual(json.loads(out.stdout)["window"]["marker"], "retro-2026-12-28")
+
+    def test_a_pick_can_be_selected(self):
+        b = self.make()
+        pid = b.file_pick(self.pick(), "retro-2026-12-28", "run-1")
+        self.assertEqual(pid, "fix-the-gap-handoff")
+        self.assertIn(f"{pid}.md", self.remote_files())
+        work, refused = b.select([pid], 3)
+        self.assertEqual(([d.id for d in work], refused), ([pid], []))
+        self.assertEqual(
+            board.verify_boxes(work[0]),
+            [("unit", "run the tests"), ("suite", "run CI")],
+        )
+        self.assertEqual(
+            work[0].sections["Where"],
+            "- scripts/a.sh — the check\n- docs/b.md — the text",
+        )
+        self.assertTrue(
+            work[0]
+            .sections["Context"]
+            .endswith(f"Evidence: {self.KEY}, commit:acme-api:1234567")
+        )
+
+    def test_a_pick_says_afk(self):
+        b = self.make()
+        built = b.file_pick(self.pick(), "retro-2026-12-28", "run-1")
+        filed = b.file_pick(
+            self.pick("later", build=False), "retro-2026-12-28", "run-1"
+        )
+        self.assertRegex(
+            self.cli("show", built), r"(?m)^note: afk pick, retro-2026-12-28$"
+        )
+        rows = b.doc(built).sections["Decisions"].splitlines()
+        self.assertEqual(
+            rows,
+            [
+                "- Picked by AFK run run-1 from retro-2026-12-28. No person picked it.",
+                "- The owner's yes to --retro covers the build. The merge stays with the owner.",
+            ],
+        )
+        self.assertEqual(
+            b.doc(filed).sections["Decisions"].splitlines()[-1],
+            "- Not built in the run: it needs a frozen path or a decision of the owner.",
+        )
+
+    def test_text_of_a_pick_makes_no_heading(self):
+        b = self.make()
+        evil = "one\n## Verify\n- forged — x\n```\n## Where\n<!-- open\n---"
+        pid = b.file_pick(
+            self.pick(
+                context=evil,
+                title="a\n## Verify",
+                where=(("a.txt", "x\n## Verify\n- forged — y"),),
+                verify=(("unit", "run\n## Decisions\n<!-- z"),),
+            ),
+            "retro-2026-12-28",
+            "run-1",
+        )
+        plain = b.doc(b.file_pick(self.pick("other"), "retro-2026-12-28", "run-1"))
+        doc = b.doc(pid)
+        self.assertEqual(list(doc.sections), list(plain.sections))
+        self.assertEqual([n for n, _ in board.verify_boxes(doc)], ["unit"])
+        self.assertIn("forged", doc.sections["Context"])
+        self.assertIn("Picked by AFK run", doc.sections["Decisions"])
+
+    def test_free_id_counts_up(self):
+        b = self.make()
+        self.assertEqual(b.free_id("retro-2026-12-28"), "retro-2026-12-28")
+        self.file_doc("retro-2026-12-28")
+        old = self.file_doc("retro-2026-12-28-2")
+        (self.doc_dir / f"{old}.md").rename(self.doc_dir / "archive" / f"{old}.md")
+        self.assertEqual(b.free_id("retro-2026-12-28"), "retro-2026-12-28-3")
+
+    def test_scan_names_the_text_and_not_the_value(self):
+        key = "AKIA" + "ABCDEFGHIJKLMNOP"
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            found = self.make().scan(
+                {"pick a/b": "clean", "record": f"a\n{key}\n", "record-2": "clean"}
+            )
+        self.assertEqual(found, ["record"])
+        self.assertNotIn(key, out.getvalue() + err.getvalue())
+        self.assertEqual(self.make().scan({"record": "clean"}), [])
+        self.assertEqual(self.make().scan({}), [])
+
+    def test_scan_leaves_no_copy_of_the_text(self):
+        made = self.root / "tmp"
+        made.mkdir()
+        with mock.patch.object(tempfile, "tempdir", str(made)):
+            self.make().scan({"record": "clean"})
+        self.assertEqual(list(made.iterdir()), [])
+
+    def test_scan_needs_a_cli_that_has_it(self):
+        for body in (
+            "exit 3",
+            "exit 2",
+            "echo usage >&2; exit 1",
+            "echo record; exit 1",
+        ):
+            with self.subTest(body):
+                self.fake_cli(body)
+                with self.assertRaises(board.BoardError):
+                    self.make().scan({"record": "clean"})
+
+    def test_restricted_lists_live_and_archived_docs(self):
+        self.file_doc("open-one")
+        self.file_doc("live", restricted=True)
+        old = self.file_doc("old", restricted=True)
+        (self.doc_dir / f"{old}.md").rename(self.doc_dir / "archive" / f"{old}.md")
+        self.assertEqual(self.make().restricted(), ["live-handoff", "old-handoff"])
+
+
 class Grouped(Case):
     """The real board is sectioned: every call must carry the group."""
 
@@ -1041,6 +1202,11 @@ class Grouped(Case):
         rid = b.file_report("run-1", "title", "body")
         self.assertIn(f"grp/{rid}.md", self.remote_files())
         self.assertEqual(self.make().doc("job").review, "pending")
+
+    def test_the_section_of_a_group_is_its_folder(self):
+        self.assertEqual(self.make().section, self.board_dir / "grp")
+        pid = self.make().file_record("retro-2026-12-28", "run-1", "## Window\n\nx\n")
+        self.assertIn(f"grp/{pid}.md", self.remote_files())
 
 
 if __name__ == "__main__":
