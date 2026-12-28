@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """run-afk — build approved handoffs while the owner is away, one fresh claude session each.
 
-    run-afk.py [--repo PATH] plan [ID...] [--retro]   show the plan and start nothing
-    run-afk.py [--repo PATH] run [ID...] [--retro]    show the plan, ask for `yes`, then run
+    run-afk.py [--repo PATH] plan [ID...] [--retro] [--handoffs N]   show the plan, start nothing
+    run-afk.py [--repo PATH] run [ID...] [--retro] [--handoffs N]    plan, ask for `yes`, then run
     run-afk.py [--repo PATH] usage        show the plan limits now
     run-afk.py [--repo PATH] stop         end the run of this repository after the current session
     run-afk.py [--repo PATH] report RUN   write the report of a run again from its ledger
 
 --retro ends the run with a retro, and builds the fixes that it picks. A run needs an ID or --retro.
+--handoffs N lowers `limits.handoffs` for this command. It never raises it.
 --repo PATH comes before the command. Its default is the repository of the current folder. Exit
 codes: 0 the run finished, 1 it stopped early, 2 a usage error or a refused preflight.
 
@@ -26,6 +27,7 @@ never pushes the target repository and never deletes a worktree or a branch.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import shutil
 import sys
@@ -64,6 +66,12 @@ def prepare(args, env: Env) -> tuple[Plan, Lock]:
         cfg = afkconfig.load(repo, Path.home())
     except afkconfig.ConfigError as err:
         raise Refused(str(err))
+    if args.handoffs is not None:
+        if not 1 <= args.handoffs <= cfg.handoffs:
+            raise Refused(
+                f"--handoffs must be from 1 to limits.handoffs, which is {cfg.handoffs}"
+            )
+        cfg = dataclasses.replace(cfg, handoffs=args.handoffs)
     lock = Lock(afk_home() / "locks", repo)
     return make_plan(repo, cfg, env, list(args.ids), lock, args.retro), lock
 
@@ -193,6 +201,12 @@ def parser() -> argparse.ArgumentParser:
             "--retro",
             action="store_true",
             help="end the run with a retro, and build what it picks",
+        )
+        p.add_argument(
+            "--handoffs",
+            type=int,
+            metavar="N",
+            help="build at most N handoffs, not more than limits.handoffs",
         )
     sub.add_parser("usage", help="show the plan limits now")
     sub.add_parser("stop", help="end the run after the current session")
