@@ -96,6 +96,7 @@ One line per skill, by category. A skill is `beta` unless marked. The
   - `retro` — group repeated mistakes and propose a fix for each.
   - `swarm-handoff` (`experimental`) — build the ready slices of a bundle in parallel.
   - `run-afk` (`experimental`) — build approved handoffs while the owner is away.
+  - `run-rsi` (`experimental`) — alias that the owner types for a run that is a retro alone.
   - `ground` — read the knowledge vaults before a decision, and cite the pages.
   - `promote` — propose one page for a vault from finished work.
 - `productivity`
