@@ -478,6 +478,19 @@ printf '{\n  "handle": "@@dev-a",\n  "hostAccount": "dev-a"\n}\n' > "$HV/.agents
 chk_contains "only one leading @ is stripped" \
   "$(bash "$HERE/verify-setup-handoff.sh" "$HV" 2>&1)" "differs from hostAccount"
 
+printf '\nthe credential sweep reads bytes\n'
+# In a UTF-8 locale one invalid byte hides the rest of its line from grep. The token is built at run
+# time, so no credential-shaped text sits in this file.
+SW="$(mkparentrepo)"
+"$INSTALLER" "$SW" --tools claude --primary none > /dev/null 2>&1
+(cd "$SW" && HANDOFF_NONINTERACTIVE=1 bash .agents/handoff/handoff new sweep --title Sweep --audience x) > /dev/null 2>&1
+SW_TOKEN="ghp_$(printf 'a%.0s' $(seq 1 36))"
+SW_LOCALE="$(locale -a 2> /dev/null | awk 'tolower($0) ~ /^(c|en_us)[.]utf-?8$/ { print; exit }')"
+sweep() { LC_ALL="${SW_LOCALE:-C}" bash "$HERE/verify-setup-handoff.sh" "$SW" 2>&1 | grep -c 'credential pattern(s) github-token'; }
+chk "a clean doc passes the sweep" "0" "$(sweep)"
+printf '\nx \377 key %s\n' "$SW_TOKEN" >> "$SW/.agents/handoff/sweep-handoff.md"
+chk "a credential after an invalid byte is found" "1" "$(sweep)"
+
 printf '\nclaude command resolves without CLAUDE_PROJECT_DIR (ADR 0024)\n'
 # The claude command now opens with R="${CLAUDE_PROJECT_DIR:-<git root>}" and runs "$R/<board>/...".
 # The verifier recovers a single-repo board from that command when nothing declares it, and must
