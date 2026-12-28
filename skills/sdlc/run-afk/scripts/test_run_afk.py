@@ -24,6 +24,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -43,6 +44,7 @@ import guard  # noqa: E402
 import lock as afk_lock  # noqa: E402
 import plan as afk_plan  # noqa: E402
 import procs  # noqa: E402
+import retro  # noqa: E402
 import run as afk_run  # noqa: E402
 
 SCRIPT = HERE / "run-afk.py"
@@ -2185,6 +2187,106 @@ class Retros(RetroWorld, Fast):
         self.assertEqual(self.go("run", "job", "--retro").code, 0)
         digest = json.loads((self.runs()[-1] / "retro" / "digest.json").read_text())
         self.assertEqual({i["key"] for i in digest["items"]}, set(self.KEYS))
+
+
+class RetroPlans(RetroWorld, Fast):
+    """The plan and the preflight of a run with --retro."""
+
+    def setUp(self):
+        super().setUp()
+        self.mistakes()
+
+    def plan(self, *argv: str, **over) -> Result:
+        self.calls.unlink(missing_ok=True)
+        self.script(usage_entry())
+        return self.go("plan", *argv, **over)
+
+    def refused(self, why: str, *argv: str) -> None:
+        r = self.plan(*argv, "--retro")
+        self.assertEqual(r.code, 2, r.out)
+        self.assertIn(f"  - {why}", r.out)
+
+    def test_a_plan_with_a_retro_names_what_the_yes_covers(self):
+        self.ready("job")
+        self.config(
+            verify="true",
+            reviewPluginsOff=["mem@acme"],
+            models={"retro": {"model": "claude-fable-5-2", "effort": "low"}},
+        )
+        r = self.plan("job", "--retro")
+        self.assertEqual(r.code, 0, r.err)
+        for text in (
+            "Retro: yes, when the queue is empty. 2 evidence items, 0 open predictions, "
+            "repository name repo\n"
+            "     It may pick up to 2 fixes. Your yes also covers building them. "
+            "The merge stays with you\n",
+            "Sessions: at most 13.",  # three handoffs of four sessions, and the retro
+            "; retro claude-fable-5-2, effort low\n",
+            "(claude-fable-5-2)",
+            "Past retro sessions (median of the last 10): session unknown",
+            "Plugins off in a review and in the retro: mem@acme",
+        ):
+            self.assertIn(text, r.out)
+        # the plan starts no session, files nothing and makes no worktree
+        self.assertEqual(self.sessions_started(), [])
+        self.assertEqual(self.docs(), {"old-a", "old-b", "job"})
+        self.assertEqual(self.runs(), [])
+
+    def test_a_plan_without_a_retro_is_unchanged(self):
+        self.ready("job")
+        self.config(verify="true", reviewPluginsOff=["mem@acme"])
+        r = self.plan("job")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertNotIn("retro", r.out.lower())
+        self.assertIn("Sessions: at most 4. Each handoff gets", r.out)
+        self.assertIn("Plugins off in a review: mem@acme\n", r.out)
+
+    def test_no_id_and_no_retro_is_refused(self):
+        for command in ("plan", "run"):
+            r = self.go(command)
+            self.assertEqual((r.code, r.out), (2, ""))
+            self.assertIn("name a handoff, or use --retro", r.err)
+        self.assertFalse(self.calls.exists())
+
+    def test_a_retro_with_no_open_handoff_can_start(self):
+        r = self.plan("--retro")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertIn("Handoffs, in order (0 of at most 3):\n  none\n", r.out)
+        self.assertIn("Sessions: at most 13.", r.out)
+
+    def test_a_missing_retro_skill_is_refused(self):
+        with mock.patch.object(retro, "find_skill", return_value=None):
+            self.refused("--retro needs the skill x442-retro next to this one")
+
+    def test_a_board_with_no_scan_is_refused(self):
+        with mock.patch.object(
+            board.Board, "scan", side_effect=board.BoardError("exit 1")
+        ):
+            self.refused(
+                "the board CLI has no scan command: update the board with the "
+                "setup-handoff skill"
+            )
+
+    def test_no_free_slot_is_refused(self):
+        self.config(verify="true", limits={"handoffs": 1})
+        self.ready("job")
+        self.refused(
+            "--retro needs a free handoff slot, and limits.handoffs is 1", "job"
+        )
+        self.assertEqual(self.plan("--retro").code, 0)
+
+    def test_evidence_that_cannot_be_read_is_refused(self):
+        with mock.patch.object(
+            retro.Retro, "digest", side_effect=retro.RetroError("no section folder")
+        ):
+            self.refused("the retro evidence cannot be read: no section folder")
+
+    def test_the_plan_leaves_no_file_behind(self):
+        made = self.root / "tmp"
+        made.mkdir()
+        with mock.patch.object(tempfile, "tempdir", str(made)):
+            self.assertEqual(self.plan("--retro").code, 0)
+        self.assertEqual(list(made.iterdir()), [])
 
 
 # --- the guard -----------------------------------------------------------------------------------

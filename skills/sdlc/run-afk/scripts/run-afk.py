@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """run-afk — build approved handoffs while the owner is away, one fresh claude session each.
 
-    run-afk.py [--repo PATH] plan ID...   show the plan and start nothing
-    run-afk.py [--repo PATH] run ID...    show the plan, ask for `yes` at the terminal, then run
+    run-afk.py [--repo PATH] plan [ID...] [--retro]   show the plan and start nothing
+    run-afk.py [--repo PATH] run [ID...] [--retro]    show the plan, ask for `yes`, then run
     run-afk.py [--repo PATH] usage        show the plan limits now
     run-afk.py [--repo PATH] stop         end the run of this repository after the current session
     run-afk.py [--repo PATH] report RUN   write the report of a run again from its ledger
 
+--retro ends the run with a retro, and builds the fixes that it picks. A run needs an ID or --retro.
 --repo PATH comes before the command. Its default is the repository of the current folder. Exit
 codes: 0 the run finished, 1 it stopped early, 2 a usage error or a refused preflight.
 
@@ -56,6 +57,8 @@ def find_repo(args) -> Path:
 
 
 def prepare(args, env: Env) -> tuple[Plan, Lock]:
+    if not args.ids and not args.retro:
+        raise Refused("name a handoff, or use --retro")
     repo = find_repo(args)
     try:
         cfg = afkconfig.load(repo, Path.home())
@@ -68,7 +71,7 @@ def prepare(args, env: Env) -> tuple[Plan, Lock]:
 def cmd_plan(args, env: Env) -> int:
     plan, _ = prepare(args, env)
     print_plan(plan, env)
-    return 2 if plan.problems or not plan.work else 0
+    return 2 if plan.problems or not (plan.work or plan.retro) else 0
 
 
 def new_run(env: Env) -> tuple[str, Path]:
