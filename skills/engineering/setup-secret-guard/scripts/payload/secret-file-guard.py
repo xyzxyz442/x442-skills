@@ -1199,6 +1199,11 @@ def rewrite_reads(cmd: str, cwd: str = ""):
                     for rm in ANY_READ.finditer(line)
                     if SECRET_RE.search(rm.group(3) or rm.group("lpath"))
                 )
+                # ANY_READ takes the first operand only. `cat < .env` and `cat CLEAN .env`
+                # name a credential that it does not see. The per-stage check does.
+                embedded.extend(
+                    p for p in missed_reads(line, cwd) if SECRET_RE.search(p)
+                )
             out.append(line)
             continue
         if marker:

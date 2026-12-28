@@ -390,6 +390,11 @@ def read_gap_cases():
         "while read -r c; do bash -c \"$c\"; done <<'EOF'\ncat .env\nEOF",
         # After a rewrite, a credential the content probe finds still asks.
         "cat app.json; echo $(tail -n+2 app.json)",
+        # A quoted heredoc fed to a shell is a script. The runner runs each line of it, so a
+        # read there asks, as `cat .env` does. These two shapes named no credential to the
+        # first-operand match: an input redirection, and a clean file before the credential.
+        "bash <<'EOF'\ncat < .env\nEOF",
+        "bash <<'EOF'\ncat VERSION .env\nEOF",
     )
     # A rewrite runs without a prompt, so these must be rewritten, not only asked about.
     shapes = (
