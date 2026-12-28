@@ -23,11 +23,12 @@ for sharing later.
 > five _beta_. `skills/productivity/` holds
 > [`release-announcement`](skills/productivity/release-announcement/SKILL.md) _(beta)_ and
 > [`research`](skills/productivity/research/SKILL.md) _(beta)_,
-> `skills/sdlc/` holds seven phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
+> `skills/sdlc/` holds eight phase skills, [`debug`](skills/sdlc/debug/SKILL.md) _(beta)_,
 > [`review-handoff`](skills/sdlc/review-handoff/SKILL.md) _(beta)_,
 > [`retro`](skills/sdlc/retro/SKILL.md) _(beta)_,
 > [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md) _(experimental)_,
-> [`run-afk`](skills/sdlc/run-afk/SKILL.md) _(experimental)_,
+> [`run-afk`](skills/sdlc/run-afk/SKILL.md) _(experimental)_ and its alias
+> [`run-rsi`](skills/sdlc/run-rsi/SKILL.md) _(experimental)_,
 > [`ground`](skills/sdlc/ground/SKILL.md) _(beta)_ and
 > [`promote`](skills/sdlc/promote/SKILL.md) _(beta)_, and `skills/engineering/` also holds the _beta_ **delegate suite**
 > ([`register-delegate-agents`](skills/engineering/register-delegate-agents/SKILL.md),
@@ -99,6 +100,7 @@ The design these skills share — and what they wire into the repos they touch:
     │   ├── retro/                  # SKILL.md + scripts/  (beta)
     │   ├── swarm-handoff/          # SKILL.md + references/  (experimental)
     │   ├── run-afk/                # SKILL.md + references/ + scripts/  (experimental)
+    │   ├── run-rsi/                # SKILL.md only, an alias of run-afk  (experimental)
     │   ├── ground/                 # SKILL.md + scripts/  (beta)
     │   └── promote/                # SKILL.md  (beta)
     ├── productivity/               # category README + skills
@@ -238,6 +240,7 @@ promoted — install with `--personal`). The [skills catalog](skills/README.md) 
 | [`retro`](skills/sdlc/retro/SKILL.md)                   | `beta`         | Reads the handoff board and git history since the last retro, groups repeated mistakes into classes, and proposes the highest fix for each. The person picks.                                                      |
 | [`swarm-handoff`](skills/sdlc/swarm-handoff/SKILL.md)   | `experimental` | Builds the ready slices of a bundle in parallel, one worker for each, after the person approves the call count. Every slice goes back for review.                                                                  |
 | [`run-afk`](skills/sdlc/run-afk/SKILL.md)               | `experimental` | Builds approved handoffs while the owner is away, with a build session and a cold review for each one, and leaves a report on the board. The owner types one yes, and the run merges only into its own run branch. |
+| [`run-rsi`](skills/sdlc/run-rsi/SKILL.md)               | `experimental` | An alias that the owner types for a `run-afk` run with a retro and no handoffs. The retro scores the last fixes, picks new ones, and the run builds them. No session lists it.                                     |
 | [`ground`](skills/sdlc/ground/SKILL.md)                 | `beta`         | Finds pages in the knowledge vaults that a folder may read, and cites each one before a decision. A map outside every repo holds the vault names and the policy.                                                   |
 | [`promote`](skills/sdlc/promote/SKILL.md)               | `beta`         | Proposes at most one page for a vault from finished work, checks it for blocked terms and private links, and saves it after one yes.                                                                               |
 

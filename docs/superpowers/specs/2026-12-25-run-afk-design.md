@@ -60,7 +60,7 @@ library only). The skill has three parts: prepare a run, start it, and return fr
 ```text
 run-afk.py plan ID... [--retro]     show the plan, start nothing (the default)
 run-afk.py run ID... [--retro]      show the plan, ask for a yes in the terminal, then run
-run-afk.py run --retro              the self-improvement run: a retro, then its fixes
+run-afk.py plan|run --retro         the self-improvement run: a retro, then its fixes
 run-afk.py usage                    show the limits now
 run-afk.py stop                     end the run after the current session
 ```
@@ -104,6 +104,7 @@ looser than `handoff ready`, which refuses a handoff with no plan, so the runner
    8. The runner merges a PASS into the run branch and gives the handoff one word. Then it releases the
       handoff with `--for-review`. The merge comes after the board took the text (amended 2026-12-27).
 4. **Retro**, with `--retro`, when the queue is empty and a handoff slot is left. See "The retro".
+   The plan refuses `--retro` when the named handoffs use every slot (amended 2026-12-28).
 5. **Report.** The runner writes the report from the board and its ledger, with no LLM call.
 
 Maximum sessions are `handoffs × (2 + 2 × fixRounds) + 1` for the retro. With the defaults that is 13.
@@ -164,7 +165,7 @@ no skill: each session follows the installed one, as an attended session does.
 | Check the text  | `x442-check-skill`, at each commit                                                        |
 | Review          | `x442-review-handoff` with its own tiers, so a big diff gets its two axis sub-agents      |
 | Fix             | The build owner again, on the proven findings only                                        |
-| Learn           | `x442-retro` in AFK mode, with the newest `x442-audit-skills` diff as evidence            |
+| Learn           | `x442-retro` in AFK mode, on the board and git (amended 2026-12-28, no audit diff)        |
 | Return, close   | `x442-review-handoff` and `x442-run-handoff`, with the owner present                      |
 | Write a plan    | outside: `superpowers:writing-plans`, only when the handoff has no `plan:`                |
 | Build the plan  | outside: `superpowers:subagent-driven-development` (SDD), which also works test first     |
@@ -284,15 +285,23 @@ config one time, at the start, from outside the worktrees.
 - The mode picks the highest-ranked classes, up to the free handoff slots. The record marks each pick
   `afk`, so the owner can see that no person made it.
 - It applies nothing in place. A text pick becomes a handoff too.
+- The runner runs the evidence script and gives the session the digest as a file. An answer with one
+  defect files nothing, and no second session repairs it
+  (amended 2026-12-28, [ADR 0050](../../adr/0050-an-afk-retro-files-its-own-picks-and-the-owner-merges.md)).
+- Every text of the retro passes `handoff scan` before the first write. The record is filed before the
+  picks (amended 2026-12-28).
+- A pick that needs a frozen path is filed and not built. The runner decides it (amended 2026-12-28).
 - The retro session returns its picks as JSON. The runner files each pick as a handoff with `## Context`,
   `## Where` and `## Verify`, and then builds it like any other. The owner's yes to `--retro` and the
   merge gate stand in for the pick at Step 6 of the retro.
-- It leaves out the handoffs of the current run, because no person has reviewed them.
+- It leaves out the handoffs of the current run, because no person has reviewed them. It also leaves
+  out the restricted handoffs (amended 2026-12-28).
 - Each picked class gets a **prediction**: what must not happen again, and by which date. The default
-  is 30 days.
+  is 30 days. The clock starts when the fix is done on the board (amended 2026-12-28).
 - The retro starts with a **score** of each open prediction from earlier records: `held`, `failed`,
   `too early` or `not merged`. A failed fix moves up one fix level. A `not merged` class returns to the
-  evidence, because nothing fixed it.
+  evidence, because nothing fixed it. No second fix is filed while the first one is open. The script
+  gives each word but `failed`, which the session must prove with a key (amended 2026-12-28).
 - `retro-evidence.py` prints the earlier predictions, so the score does not depend on memory.
 - No class is a valid result. Then the run ends.
 

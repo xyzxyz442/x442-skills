@@ -65,6 +65,7 @@ Run branch: wip/afk-RUN (2 merged), started from COMMIT
 | ---- | ------- | ------ | ---- |
 | PASS | ID — TITLE | feature/ID | verify is green and the AFK review says ship; merged into the run branch |
 
+### Retro             only in a retro run: the record, each score and each pick
 ### Open calls        each call of a worker, with its handoff
 ### Denied            each call that the guard or a rule refused
 ### Branches          the work branch, its base commit, and `merged` or `not merged`
@@ -78,7 +79,7 @@ Run branch: wip/afk-RUN (2 merged), started from COMMIT
 - A part with nothing in it is left out, except `Denied`.
 - The note of a handoff gives the reason of its word.
 - `Stopped early` names the reason: a hard stop, the time limit, two GAP results in a row, a stop
-  request, an interrupt, or `BRANCH moved during the run`. The last one means that a protected
+  request, an interrupt, `the retro gave no usable answer`, or `BRANCH moved during the run`. The last one means that a protected
   branch or the run branch changed, and the owner must look at it first.
 - `THE LEASE IS STILL HELD` in a note means the runner could not hand the handoff back.
 - A line in `Notes` that says a board write did not reach the remote means the CLI kept that write
@@ -86,11 +87,43 @@ Run branch: wip/afk-RUN (2 merged), started from COMMIT
 - Worker text reaches the report only after the board accepted it. A longer detail stays in the
   ledger, in `~/.agents/afk/runs/RUN/`, a folder that only the owner can read.
 
+## The retro part
+
+```text
+### Retro
+
+Record: retro-2026-12-28-handoff
+2 items were not judged
+- prediction:retro-2026-11-20:1 — held
+- ID — TITLE — built, PASS
+- ID — TITLE — filed only
+```
+
+- A pick that the run built also has its row in the table of words.
+- `filed only` means that the pick needs a frozen path or a decision of the owner. Nobody holds a lease on
+  it. `filed, and the run ended before its build` means that a limit came first.
+- `No record and no pick: REASON` means that the retro filed nothing, and the run stopped there. These
+  are the reasons:
+  - The session did not end well, or it returned no answer.
+  - The session changed the worktree or a guard hook.
+  - The answer has a defect, or the secret scan matched a text.
+  - A script of the retro skill failed, or the board refused the record.
+  - A protected branch moved.
+- The defects themselves stay in the ledger, because the board has not scanned their text.
+- An item that was not judged is on the watch list of the record.
+- `the main checkout changed during the retro session` in `Notes` needs a look at `git status` there. The
+  retro may change nothing, but the owner or another session can cause this line too.
+- `ID is on the board and has no commit` in `Notes` means that the board refused the commit. Commit the
+  doc by hand. A pick with no commit is not built.
+
 ## Where a run leaves things
 
-- The board: the report doc, and each handoff handed back with `--for-review`, with its open calls.
+- The board: the report doc, and each handoff handed back with `--for-review`, with its open calls. A
+  retro run adds its record and its picks.
 - The repository: one branch `feature/ID` and one worktree `REPO-afk-ID` for each handoff that
   started. They stay after the run, because the review reads them. The run branch `wip/afk-RUN` exists
   only when a handoff passed.
-- `~/.agents/afk/runs/RUN/`: the ledger, `report.md` and, for each session, its log and settings.
+- `~/.agents/afk/runs/RUN/`: the ledger, `report.md` and, for each session, its log and settings. The
+  folder `retro/` holds the digest that the retro read and the answer that it gave.
+- One more worktree, `REPO-afk-retro-RUN`, when a retro session started. It holds no work.
 - `~/.agents/afk/locks/`: one lock for each repository. A stale lock is taken over.

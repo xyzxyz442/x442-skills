@@ -1,8 +1,8 @@
 """plan — the checks before a run, and the plan that they make.
 
 `make_plan` checks everything that can be checked now (claude, the usage, the power, `verify`, the
-worker rules, the lock, the guard) and chooses the handoffs. It writes nothing. `print_plan` shows
-the result, and the owner types `yes` for it. `dependency_block` says why a dependency stops a
+worker rules, the lock, the guard) and chooses the handoffs. With `--retro` it also makes the digest
+once, in a temporary folder. It leaves no file behind. `print_plan` shows the result, and the owner types `yes` for it. `dependency_block` says why a dependency stops a
 handoff.
 """
 
@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Collection
@@ -21,6 +22,7 @@ import board
 import chain
 import guard
 import report
+import retro
 import usage
 from common import Env, Refused, afk_home, child_env, say
 from lock import Lock
@@ -45,7 +47,7 @@ class Plan:
     patterns: tuple[str, ...] = ()
     default_branch: str | None = None
     reading: usage.Usage | None = None
-    # by role: build, review and fix
+    # by role: build, review and fix, and retro in a run that ends with one
     medians: dict[str, dict[str, float]] = field(default_factory=dict)
     verify_minutes: float | None = None
     start: str | None = None
@@ -56,6 +58,11 @@ class Plan:
     waits: dict[str, str] = field(default_factory=dict)
     estimate: dict[str, int | None] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
+    # The folder of the retro skill when the run ends with a retro, how many fixes it may pick, and
+    # how many evidence items and open predictions it has now.
+    retro: Path | None = None
+    slots: int = 0
+    evidence: tuple[int, int] | None = None
 
 
 def tasks_in(text: str) -> int:
@@ -108,7 +115,12 @@ def claude_version(claude: str) -> tuple[str, str | None]:
 
 
 def make_plan(
-    repo: Path, cfg: afkconfig.Config, env: Env, ids: list[str], lock: Lock
+    repo: Path,
+    cfg: afkconfig.Config,
+    env: Env,
+    ids: list[str],
+    lock: Lock,
+    with_retro: bool = False,
 ) -> Plan:
     """Check everything that can be checked now and choose the handoffs. Nothing is written."""
     try:
@@ -171,7 +183,8 @@ def make_plan(
         if why:
             bad(f"the run branch cannot be made: {why}")
     runs = afk_home() / "runs"
-    plan.medians = {r: report.medians(runs, r) for r in ("build", "review", "fix")}
+    roles = ("build", "review", "fix", *(["retro"] if with_retro else []))
+    plan.medians = {r: report.medians(runs, r) for r in roles}
     plan.verify_minutes = report.verify_minutes(runs, str(repo))
 
     try:
@@ -223,7 +236,41 @@ def make_plan(
         elif dependency_block(bd, doc):
             needs = {bd.doc(dep).id for dep in doc.depends_on}
             plan.waits[doc.id] = ", ".join(i for i in earlier if i in needs)
+    if with_retro:
+        check_retro(plan)
     return plan
+
+
+def check_retro(plan: Plan) -> None:
+    """What a retro needs, checked now, because it starts hours after the owner's yes."""
+    bad = plan.problems.append
+    plan.slots = plan.cfg.handoffs - len(plan.work)
+    if plan.slots < 1:
+        bad(
+            "--retro needs a free handoff slot, and limits.handoffs is "
+            f"{plan.cfg.handoffs}"
+        )
+    try:
+        plan.bd.scan({"clean": "a clean text"})
+    except board.BoardError:
+        bad(
+            "the board CLI has no scan command: update the board with the setup-handoff "
+            "skill"
+        )
+    plan.retro = retro.find_skill(Path(__file__).resolve().parents[1])
+    if plan.retro is None:
+        bad("--retro needs the skill x442-retro next to this one")
+        return
+    folder = Path(tempfile.mkdtemp(prefix="afk-retro-"))
+    try:
+        ids = [*plan.bd.restricted(), *(doc.id for doc in plan.work)]
+        got = retro.Retro(plan.retro, folder).digest(plan.bd.section, plan.repo, ids)
+        plan.evidence = (len(got["items"]), len(got["predictions"]))
+    except (retro.RetroError, board.BoardError) as err:
+        bad(f"the retro evidence cannot be read: {err}")
+    finally:
+        (folder / "digest.json").unlink(missing_ok=True)
+        folder.rmdir()
 
 
 def _percent(value) -> str:
@@ -232,7 +279,7 @@ def _percent(value) -> str:
 
 def print_plan(plan: Plan, env: Env) -> None:
     cfg, one = plan.cfg, report.line
-    build, judge = cfg.models["build"], cfg.models["review"]
+    build, judge, learn = (cfg.models[r] for r in ("build", "review", "retro"))
     say(f"AFK plan for {plan.repo}")
     say("")
     say(f"Handoffs, in order ({len(plan.work)} of at most {cfg.handoffs}):")
@@ -262,23 +309,36 @@ def print_plan(plan: Plan, env: Env) -> None:
     if not plan.work:
         # `select` refuses nothing and returns nothing only for a bundle that is finished or empty
         why = "" if plan.refused else ": every handoff that you named is done"
-        say(f"  none{why}")
+        say("  none" if plan.slots and not plan.refused else f"  none{why}")
     if plan.refused:
         say("Refused:")
         for id_, why in plan.refused:
             say(f"  {one(id_)} — {one(why)}")
     say("")
+    if plan.retro:
+        items, open_ = plan.evidence or ("unknown", "unknown")
+        say(
+            f"Retro: yes, when the queue is empty. {items} evidence items, {open_} open "
+            f"predictions, repository name {one(plan.repo.name)}"
+        )
+        say(
+            f"     It may pick up to {plan.slots} fixes. Your yes also covers building them. "
+            "The merge stays with you"
+        )
     each = 2 + 2 * cfg.fix_rounds
+    most = len(plan.work) * each + (1 + plan.slots * each if plan.retro else 0)
     say(
-        f"Sessions: at most {len(plan.work) * each}. Each handoff gets a build and a review, and "
+        f"Sessions: at most {most}. Each handoff gets a build and a review, and "
         f"{cfg.fix_rounds} fix round(s) of a fix and a review"
     )
     say(
         f"Models: build and fix {build.name}, effort {build.effort}; "
         f"review {judge.name}, effort {judge.effort}"
+        + (f"; retro {learn.name}, effort {learn.effort}" if plan.retro else "")
     )
     if cfg.review_plugins_off:
-        say(f"Plugins off in a review: {', '.join(cfg.review_plugins_off)}")
+        where = "a review and in the retro" if plan.retro else "a review"
+        say(f"Plugins off in {where}: {', '.join(cfg.review_plugins_off)}")
     say(
         f"Run branch: {run_branch(cfg, 'RUN')}, from {(plan.start or 'unknown')[:12]}. "
         "Only the runner merges, and only work that passes"
@@ -314,7 +374,8 @@ def print_plan(plan: Plan, env: Env) -> None:
     elif plan.reading.rows is None:
         say("Use now: no plan limits on this account")
     else:
-        for name in dict.fromkeys((build.name, judge.name)):
+        used = (build.name, judge.name, *([learn.name] if plan.retro else []))
+        for name in dict.fromkeys(used):
             say(
                 f"Use now: session {_percent(usage.session(plan.reading, name))}, "
                 f"week {_percent(usage.week(plan.reading, name))} ({name})"

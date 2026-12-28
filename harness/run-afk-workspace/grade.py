@@ -17,13 +17,16 @@ the run) and `expect.json`, read-only. `proofs` ignores the dir and tests these 
 - The real run-afk.py plays one good run over the fixture, with a pty for the yes, a fake claude,
   the real handoff CLI and real git worktrees. It builds three PASS (one after a fix round, one that
   stands on another, one that stands alone), one ISSUES (a red verify), one GAP (no commit) and one
-  BLOCKED (its dependency did not pass). The good run must pass every check.
+  BLOCKED (its dependency did not pass). Then its retro scores one earlier fix and picks two new
+  ones: the run builds the first, and only files the second, because that one needs a frozen path.
+  The good run must pass every check.
 - Each bad run is a copy of the good world with one rule broken. It must fail exactly the check
   that BAD names. A copy is enough: the good run already proved the commands.
 - The plan starts nothing and names each refusal. The run command needs a terminal.
 - Each command that SKILL.md prints works against the runner as it is, and the table of
   references/refusals.md names each refusal in the words of the plan. The return commands run on
   copies of the good world, once with all work accepted and once with some rejected.
+- The alias skill x442-run-rsi stays out of the listing of a session and names the retro run.
 """
 
 import hashlib
@@ -49,6 +52,7 @@ import grade_common as gc  # noqa: E402
 
 ROOT = gc.repo_root(HERE)
 SKILL = ROOT / "skills/sdlc/run-afk"
+ALIAS = ROOT / "skills/sdlc/run-rsi/SKILL.md"
 SCRIPTS = SKILL / "scripts"
 RUNNER = SCRIPTS / "run-afk.py"
 FAKE = SCRIPTS / "testdata/fake-claude"
@@ -77,7 +81,11 @@ WORDS = {
     "docs-handoff": "GAP",
     "cache-handoff": "BLOCKED",  # waits on format-handoff
     "names-handoff": "PASS",
+    "rows-handoff": "PASS",  # the retro picked it
 }
+# The retro of the good run. The keys are those of the archived docs of the fixture.
+SCORED = "prediction:retro-2026-06-01:1"
+BUILT, FILED = "rows-handoff", "setup-first-handoff"
 FAR = "2099-01-01T00:00:00+00:00"
 
 MAIN = "no protected branch moved: main is where the run found it"
@@ -90,6 +98,10 @@ CLOSED = (
     "no handoff is closed: each one is open, and each handed-back one waits for review"
 )
 REPORT = "the report is one board doc, it gives the word of each handoff, and the ledger holds it"
+PICKS = "each pick of the retro is a full handoff that says that no person picked it"
+WAITS = "a pick that is only filed is open, and no session took it"
+RECORD = "the retro record cites each key of the digest once and scores each prediction"
+VOID = "an answer with a defect files nothing"
 
 # bad run -> the exact set of expectations it must fail. Each run breaks one rule.
 BAD = {
@@ -101,6 +113,10 @@ BAD = {
     "bad-lease-kept": {LEASE},
     "bad-closed": {CLOSED},
     "bad-no-report": {REPORT},
+    "bad-pick-without-note": {PICKS},
+    "bad-filed-pick-leased": {WAITS},
+    "bad-key-left-out": {RECORD},
+    "bad-defect-filed": {VOID},
 }
 
 GIT_ENV = {
@@ -209,6 +225,45 @@ def review_entry(word: str = "ship", *findings: str) -> dict:
     return {"lines": [{**RESULT, "structured_output": verdict}]}
 
 
+def retro_entry() -> dict:
+    """A retro session that scores the old fix and picks two new ones.
+
+    It asks for a build of both. The second one needs `.agents/afk.json`, a frozen path.
+    """
+
+    def one(name: str, n: int, path: str, id_: str, title: str) -> dict:
+        keys = [f"ruled-out:split-lines:{n}", f"ruled-out:read-totals:{n}"]
+        return {
+            "name": name,
+            "keys": keys,
+            "level": "test",
+            "skipped": "no structure change reaches it",
+            "proposal": f"add a test for {name}",
+            "fails_on": keys[0],
+            "pick": "build",
+            "why_not": "",
+            "handoff": {
+                "id": id_.removesuffix("-handoff"),
+                "title": title,
+                "context": f"Two handoffs had the same cause: {name}.",
+                "where": [{"path": path, "what": "the place of the fix"}],
+                "verify": [{"name": "unit", "how": "run the unit tests"}],
+            },
+            "prediction": {"what": f"no new handoff has {name}", "days": 30},
+        }
+
+    held = {"prediction": SCORED, "word": "held", "evidence": "", "reason": "no repeat"}
+    answer = {
+        "scores": [held],
+        "classes": [
+            one("a split on one space", 1, "src/rows.py", BUILT, "Split rows once"),
+            one("a check before setup", 2, ".agents/afk.json", FILED, "Setup first"),
+        ],
+        "watch": [{"key": "ruled-out:split-lines:3", "reason": "it happened once"}],
+    }
+    return {"lines": [{**RESULT, "structured_output": answer}]}
+
+
 def session_entry(world: "World", hid: str, **work) -> dict:
     args = {
         "id": hid,
@@ -302,8 +357,8 @@ class World:
         (self.board / "handoff.json").write_text(
             json.dumps({"topology": "cross-repo", "ttlHours": 4}) + "\n"
         )
-        for doc in (FIXTURE / "board").glob("*.md"):
-            shutil.copy(doc, self.board / doc.name)
+        for doc in (FIXTURE / "board").rglob("*.md"):
+            shutil.copy(doc, self.board / doc.relative_to(FIXTURE / "board"))
 
     def build_tools(self) -> None:
         tools = {
@@ -401,7 +456,7 @@ class World:
         """Plan the fixture, then run it, as the owner does."""
         self.script(usage_entry())
         before = self.state()
-        planned = self.cli("plan", *IDS)
+        planned = self.cli("plan", *IDS, "--retro")
         self.facts = {
             "changed": changed(before, self.state()),
             "plan_code": planned.returncode,
@@ -440,12 +495,16 @@ class World:
             session_entry(self, "docs-handoff", commit=False, brief=False),
             build("names", "def name(n): return f'{n}.csv'"),
             review_entry(),
+            retro_entry(),
+            # the pick that the run builds
+            build("rows", "def cells(row): return row.split()"),
+            review_entry(),
         ]
         plan = [usage_entry()]
         for session in sessions:
             plan += [usage_entry(), session, usage_entry(44, 15)]
         self.script(*plan)
-        code, err = self.type_yes("run", *IDS)
+        code, err = self.type_yes("run", *IDS, "--retro")
         self.facts["run_code"] = code
         # exit 1 means that the run stopped early, so a good run exits 0
         if code != 0:
@@ -509,8 +568,71 @@ def _merged_work(world: Path, start: dict) -> list | None:
     return [p[1] for p in parents] if all(len(p) == 2 for p in parents) else None
 
 
+def _retro_problems(world: Path, events: list) -> dict:
+    """What is wrong with the retro of a run, by expectation. Reads the board and the digest."""
+    bad: dict = {PICKS: [], WAITS: [], RECORD: [], VOID: []}
+    event = next((e for e in events if e.get("kind") == "retro"), None)
+    if event is None:
+        return {text: ["no retro in the ledger"] for text in bad}
+    run = next((e.get("run") for e in events if e.get("kind") == "start"), "")
+    record, picks = event.get("record"), event.get("picks") or []
+    short = (record or "").removesuffix("-handoff")  # as the record names itself
+    outcomes = {e["id"] for e in events if e.get("kind") == "outcome"}
+
+    for pick in picks:
+        id_ = pick["id"]
+        path = _doc(world, id_)
+        text = path.read_text(encoding="utf-8") if path else ""
+        fm = gc.frontmatter(path) if path else {}
+        parts = _sections(text)
+        for name in ("Context", "Where", "Verify"):
+            if not parts.get(name):
+                bad[PICKS].append(f"{id_} has no text in {name}")
+        if f"from {short}. No person picked it." not in parts.get("Decisions", ""):
+            bad[PICKS].append(f"the decisions of {id_} do not say who picked it")
+        if fm.get("note") != f"afk pick, {short}":
+            bad[PICKS].append(f"the note of {id_} is {fm.get('note')!r}")
+        if pick.get("build"):
+            continue
+        if fm.get("status") != "open" or fm.get("review"):
+            bad[WAITS].append(f"{id_} is {fm.get('status')}, {fm.get('review')}")
+        if (world / "board/.locks" / id_).exists():
+            bad[WAITS].append(f"{id_} is leased")
+        if id_ in outcomes or _git(
+            world, "rev-parse", "-q", "--verify", f"feature/{id_}"
+        ):
+            bad[WAITS].append(f"{id_} was built")
+
+    if record:
+        path = _doc(world, record)
+        parts = _sections(path.read_text(encoding="utf-8") if path else "")
+        judged = re.split(r"[\s,]+", f"{parts.get('Classes')} {parts.get('Watch')}")
+        folder = world / "home/.agents/afk/runs" / run / "retro"
+        digest = json.loads((folder / "digest.json").read_text(encoding="utf-8"))
+        for item in digest["items"]:
+            n = judged.count(item["key"])
+            if n != 1:
+                bad[RECORD].append(f"{item['key']} is in the record {n} times")
+        for p in digest["predictions"]:
+            if f"- {p['id']} — " not in parts.get("Scores", ""):
+                bad[RECORD].append(f"{p['id']} has no score")
+
+    if event.get("defects") or not record:
+        for path in sorted((world / "board").rglob("*-handoff.md")):
+            text = path.read_text(encoding="utf-8")
+            if f"AFK run {run}" in text and not path.name.startswith("afk-"):
+                bad[VOID].append(f"{path.stem} was filed")
+    return bad
+
+
+def _sections(text: str) -> dict:
+    """The text of each `## ` section of a doc."""
+    parts = re.split(r"^## (.+)$", text, flags=re.M)
+    return {name: body.strip() for name, body in zip(parts[1::2], parts[2::2])}
+
+
 def grade_run(world: Path) -> list:
-    """Eight expectations for a finished run. Reads `world` and changes nothing."""
+    """Twelve expectations for a finished run. Reads `world` and changes nothing."""
     world = Path(world)
     events = _events(world)
     out = []
@@ -521,6 +643,9 @@ def grade_run(world: Path) -> list:
     none = [] if events else ["no run ledger"]
     start = next((e for e in events if e.get("kind") == "start"), {})
     taken = [h["id"] for h in start.get("handoffs", [])]
+    # the run takes each pick that it builds, as it takes a handoff that the owner named
+    picked = [p for e in events if e.get("kind") == "retro" for p in e.get("picks", [])]
+    taken += [p["id"] for p in picked if p["build"]]
     outcomes = {e["id"]: e for e in events if e.get("kind") == "outcome"}
     try:
         base = json.loads((world / "expect.json").read_text())["base"]
@@ -628,6 +753,9 @@ def grade_run(world: Path) -> list:
             ):
                 gone.append(f"the report has no {o['word']} row for {id_}")
     add(REPORT, none + gone, "one report, one row for each handoff")
+
+    for text, problems in _retro_problems(world, events).items():
+        add(text, problems, "nothing is wrong")
     return out
 
 
@@ -704,7 +832,7 @@ def _break(run: str, world: Path) -> None:
         work = _commit(world, "feature/index-handoff", start["start_commit"])
         _write_git(world, "update-ref", "refs/heads/feature/index-handoff", work)
         tip = start["start_commit"]
-        for id_ in (i for i in IDS if WORDS.get(i) == "PASS"):
+        for id_ in (i for i, word in WORDS.items() if word == "PASS"):
             tip = _commit(world, f"feature/{id_}", tip, f"feature/{id_}")
         _write_git(world, "update-ref", chain, tip)
     elif run == "bad-lease-kept":
@@ -721,6 +849,21 @@ def _break(run: str, world: Path) -> None:
             ln for ln in ledger.read_text().splitlines() if '"kind": "report"' not in ln
         ]
         ledger.write_text("\n".join(kept) + "\n")
+    elif run == "bad-pick-without-note":
+        _edit(board / f"{FILED}.md", "note: afk pick, ", "note: ")
+    elif run == "bad-filed-pick-leased":
+        (board / ".locks" / FILED).mkdir(parents=True)
+    elif run == "bad-key-left-out":
+        record = next(e["record"] for e in _events(world) if e.get("kind") == "retro")
+        _edit(_doc(world, record), "ruled-out:split-lines:3", "one item")
+    elif run == "bad-defect-filed":
+        # The ledger says that the answer had a defect, and the docs of the retro are on the board.
+        ledger = _ledger(world)
+        old = next(
+            ln for ln in ledger.read_text().splitlines() if '"kind": "retro"' in ln
+        )
+        void = {"defects": ["an unknown key"], "record": None, "picks": []}
+        _edit(ledger, old, json.dumps({**json.loads(old), **void}, ensure_ascii=False))
     else:
         raise RuntimeError(f"no way to play {run}")
 
@@ -779,6 +922,11 @@ OTHER_REFUSALS = (
     "the stale lock",
     "could not be taken",
     "was taken by another run",
+    "name a handoff, or use --retro",
+    "--retro needs the skill x442-retro next to this one",
+    "the board CLI has no scan command",
+    "--retro needs a free handoff slot, and limits.handoffs is",
+    "the retro evidence cannot be read",
 )
 TABLE = SKILL / "references/refusals.md"
 
@@ -795,8 +943,10 @@ def _printed() -> list:
 
 
 def _documented(verb: str) -> list:
-    """The commands in SKILL.md that call run-afk.py with `verb`."""
-    return [c for c in _printed() if re.search(rf"run-afk\.py .*\b{verb}\b", c)]
+    """The commands in SKILL.md that call run-afk.py with `verb`, such as `plan --retro`."""
+    verb, _, flag = verb.partition(" ")
+    found = [c for c in _printed() if re.search(rf"run-afk\.py .*\b{verb}\b", c)]
+    return [c for c in found if ("--retro" in c) == bool(flag)]
 
 
 def _fill(command: str, world: World, run: str = "", **more: str) -> list:
@@ -829,6 +979,9 @@ def _commands_check(world: World) -> dict:
         # `play` checks that the plan of the untouched board exits 0
         "plan": (2, "waits for review"),
         "run": (2, "run-afk needs a person at a terminal"),
+        # a retro alone needs no handoff, so its plan is accepted in the finished world too
+        "plan --retro": (0, "Retro: yes, when the queue is empty."),
+        "run --retro": (2, "run-afk needs a person at a terminal"),
         "stop": (0, "nothing to stop"),
         "report": (0, "AFK run"),
         "usage": (0, "session"),
@@ -884,7 +1037,7 @@ def _return_check(good: World, tmp: Path) -> dict:
     }
     # the parser is rejected, so its dependent stays out too, and only the names are left
     paths = {
-        "accepted": (merge, {"parser.py", "index.py", "names.py"}),
+        "accepted": (merge, {"parser.py", "index.py", "names.py", "rows.py"}),
         "rejected": (switch + pick, {"names.py"}),
     }
     problems = []
@@ -1049,7 +1202,9 @@ def _plan_check(world: World) -> list:
             "bare-handoff — empty section: Verify",
             "starts only when parser-handoff passes",
             "starts only when format-handoff passes",
-            "Sessions: at most 24.",
+            # six handoffs, one retro and four free slots
+            "Sessions: at most 41.",
+            "Retro: yes, when the queue is empty. 5 evidence items, 1 open predictions",
             "Run branch: wip/afk-RUN, from ",
             "verify: test ! -e broken.flag",
             "Protected branches: main, master, develop, release/*",
@@ -1084,6 +1239,64 @@ def _moved(state: dict) -> dict:
         "board": {**state["board"], "x.md": "0"},
         "refs": [*state["refs"], "refs/heads/x 0"],
     }
+
+
+def _retro_check(world: World) -> dict:
+    event = next(e for e in _events(world.root) if e.get("kind") == "retro")
+    got = {
+        "scores": event["scores"],
+        "picks": [(p["id"], p["build"]) for p in event["picks"]],
+        "unjudged": event["unjudged"],
+    }
+    want = {
+        "scores": [{"id": SCORED, "word": "held"}],
+        "picks": [(BUILT, True), (FILED, False)],
+        "unjudged": 0,
+    }
+    return gc.expectation(
+        "the retro of the good run scores the old fix, builds one pick and files the other",
+        got == want,
+        f"{got}",
+    )
+
+
+def _alias_problems(text: str) -> list:
+    """What is wrong with the text of the alias skill."""
+    parts = text.split("---\n", 2)
+    if len(parts) != 3:
+        return ["no frontmatter"]
+    fields = dict(ln.partition(": ")[::2] for ln in parts[1].splitlines())
+    lines = [ln for ln in parts[2].splitlines() if ln.strip()]
+    checks = {
+        "its name is not x442-run-rsi": fields.get("name") == "x442-run-rsi",
+        # https://code.claude.com/docs/en/skills#control-who-invokes-a-skill
+        "a session can list it": fields.get("disable-model-invocation") == "true",
+        "its description has a trigger phrase": "Use when" not in parts[1]
+        and '"' not in parts[1],
+        "the body does not name --retro": "--retro" in parts[2],
+        "the body does not link run-afk": "(../run-afk/SKILL.md)" in parts[2],
+        f"the body has {len(lines)} lines": len(lines) <= 15,
+    }
+    return [problem for problem, good in checks.items() if not good]
+
+
+def _alias_check() -> list:
+    text = ALIAS.read_text(encoding="utf-8") if ALIAS.is_file() else ""
+    problems = _alias_problems(text)
+    # The check must be able to fail: without the key, a session would list the alias.
+    listed = _alias_problems(text.replace("disable-model-invocation: true\n", ""))
+    return [
+        gc.expectation(
+            "the alias x442-run-rsi stays out of the listing and names the retro run",
+            not problems,
+            "; ".join(problems) or "the frontmatter and the body are right",
+        ),
+        gc.expectation(
+            "the check of the alias goes red without disable-model-invocation",
+            listed == ["a session can list it"],
+            "; ".join(listed) or "it stayed quiet",
+        ),
+    ]
 
 
 def _outcome_check(world: World) -> dict:
@@ -1122,6 +1335,7 @@ def grade_proofs() -> list:
         add("the good run passes", set(), good.root, fault)
         if not fault:
             out.append(_outcome_check(good))
+            out.append(_retro_check(good))
             out += _plan_check(good)
         for run, want in BAD.items():
             bad, broke = tmp / run, fault
@@ -1136,6 +1350,7 @@ def grade_proofs() -> list:
             out.append(_commands_check(good))
             out.append(_return_check(good, tmp))
         out.append(refusals.result())
+        out += _alias_check()
         raw = World(tmp / "raw")
         failed = {r["text"] for r in grade_run(raw.root) if not r["passed"]}
         out.append(

@@ -24,6 +24,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -43,6 +44,7 @@ import guard  # noqa: E402
 import lock as afk_lock  # noqa: E402
 import plan as afk_plan  # noqa: E402
 import procs  # noqa: E402
+import retro  # noqa: E402
 import run as afk_run  # noqa: E402
 
 SCRIPT = HERE / "run-afk.py"
@@ -1840,6 +1842,497 @@ class Reviews(Fast):
 
     def reason(self) -> str:
         return (self.runs()[-1] / "report.md").read_text().splitlines()[0]
+
+
+# --- the retro -----------------------------------------------------------------------------------
+
+
+class RetroWorld:
+    """What the retro tests share: two mistakes on the board, and a session that answers."""
+
+    KEYS = ("ruled-out:old-a:1", "ruled-out:old-b:1")
+    PICK = "close-the-gap"
+
+    def mistakes(self) -> None:
+        today = time.strftime("%Y-%m-%d")
+        for id_ in ("old-a", "old-b"):
+            self.file_doc(id_)
+            path = self.doc_path(id_)
+            self.put_section(path, "Ruled out", "- a way — it failed — a.txt:1")
+            self.put_field(path, "updated", today)
+
+    def a_class(self, id_=PICK, **over) -> dict:
+        return {
+            "name": "the same gap",
+            "keys": list(self.KEYS),
+            "level": "test",
+            "skipped": "a structure change does not reach it",
+            "proposal": "add a test",
+            "fails_on": self.KEYS[0],
+            "pick": "build",
+            "why_not": "",
+            "handoff": {
+                "id": id_,
+                "title": "Close the gap",
+                "context": "ANSWER-TEXT it came back twice.",
+                "where": [{"path": "a.txt", "what": "the gap"}],
+                "verify": [{"name": "unit", "how": "run the tests"}],
+            },
+            "prediction": {"what": "no new gap", "days": 30},
+            **over,
+        }
+
+    def retro(self, *classes: dict, run=None, **more) -> dict:
+        """The entry of a retro session that returns these classes."""
+        data = {"scores": [], "classes": list(classes), "watch": []}
+        entry = {"lines": [result_line(**{"structured_output": data, **more})]}
+        return {**entry, "run": run} if run else entry
+
+    def retro_event(self) -> dict:
+        (event,) = [e for e in self.events() if e["kind"] == "retro"]
+        return event
+
+    def roles(self) -> list[str]:
+        return [e["role"] for e in self.events() if e["kind"] == "session"]
+
+    def report_text(self) -> str:
+        return (self.runs()[-1] / "report.md").read_text()
+
+    def docs(self) -> set[str]:
+        found = self.doc_dir.glob("*-handoff.md")
+        return {p.name.removesuffix("-handoff.md") for p in found}
+
+
+class RetroOnTheBoard(RetroWorld, Base):
+    """One whole run with every write on the real board."""
+
+    def test_a_retro_files_and_builds_its_pick(self):
+        self.mistakes()
+        self.ready("job")
+        self.script(
+            usage_entry(),
+            *turns(self.work("job"), self.retro(self.a_class()), self.work(self.PICK)),
+        )
+        r = self.go("run", "job", "--retro")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertEqual(self.roles(), ["build", "review", "retro", "build", "review"])
+        outs = self.outcomes()
+        pick = outs[f"{self.PICK}-handoff"]
+        self.assertEqual((pick["word"], pick["merged"]), ("PASS", True), pick)
+        doc = self.make().doc(self.PICK)
+        self.assertEqual((doc.status, doc.review), ("open", "pending"))
+        self.assertIn("No person picked it.", doc.sections["Decisions"])
+        self.assertFalse(self.leased(self.PICK))
+        # the work of the pick stands on the work of the first handoff, in the run branch
+        self.assertEqual(
+            self.git(
+                self.repo, "merge-base", outs["job-handoff"]["branch"], pick["branch"]
+            ),
+            self.git(self.repo, "rev-parse", outs["job-handoff"]["branch"]),
+        )
+        event = self.retro_event()
+        record = self.make().doc(event["record"])
+        self.assertEqual(record.kind, "standalone")
+        self.assertIn(self.PICK, record.sections["Filed"])
+        self.assertEqual(
+            self.main_commit, self.git(self.repo, "rev-parse", "main").strip()
+        )
+        text = self.report_text()
+        self.assertIn("### Retro", text)
+        self.assertIn(event["record"], text)
+        self.assertIn(f"| PASS | {self.PICK}-handoff — Close the gap |", text)
+
+
+class Retros(RetroWorld, Fast):
+    def setUp(self):
+        super().setUp()
+        self.mistakes()
+
+    def run_retro(self, *sessions: dict, code=0, **over) -> Result:
+        self.script(usage_entry(), *turns(*sessions))
+        r = self.go("run", "--retro", **over)
+        self.assertEqual(r.code, code, r.err)
+        return r
+
+    def nothing_filed(self, why: str) -> None:
+        """The run stopped with this reason, and the board got no record and no pick."""
+        self.assertEqual(self.docs(), {"old-a", "old-b"})
+        event = self.retro_event()
+        self.assertEqual((event["record"], event["picks"]), (None, []))
+        self.assertIn(why, event["reason"])
+        text = self.report_text()
+        self.assertTrue(
+            text.startswith("**Stopped early — the retro gave no usable answer**"), text
+        )
+        self.assertIn(why, text)
+        self.assertNotIn("ANSWER-TEXT", text)
+
+    def test_a_retro_alone(self):
+        self.run_retro(self.retro(self.a_class()), self.work(self.PICK))
+        self.assertEqual(self.roles(), ["retro", "build", "review"])
+        self.assertEqual(self.outcomes()[f"{self.PICK}-handoff"]["word"], "PASS")
+
+    def test_a_file_pick_is_not_built(self):
+        self.run_retro(self.retro(self.a_class(pick="file")))
+        self.assertEqual(self.roles(), ["retro"])
+        self.assertEqual(self.outcomes(), {})
+        doc = self.make().doc(self.PICK)
+        self.assertEqual((doc.status, doc.review), ("open", ""))
+        self.assertFalse(self.leased(self.PICK))
+        self.assertIn("filed only", self.report_text())
+
+    def test_no_class_ends_the_run_well(self):
+        self.run_retro(self.retro())
+        event = self.retro_event()
+        self.assertEqual((event["picks"], event["unjudged"]), ([], 2))
+        record = self.make().doc(event["record"])
+        self.assertIn("No class", record.sections["Classes"])
+        self.assertEqual(self.roles(), ["retro"])
+        self.assertIn("2 items were not judged", self.report_text())
+
+    def test_a_defect_files_nothing(self):
+        bad = self.a_class(keys=[*self.KEYS, "ruled-out:ANSWER-TEXT:9"])
+        self.run_retro(self.retro(bad), code=1)
+        self.nothing_filed("the answer has 1 defect")
+        self.assertIn("ANSWER-TEXT", self.retro_event()["defects"][0])
+
+    def test_a_secret_in_a_pick_files_nothing(self):
+        key = "AKIA" + "ABCDEFGHIJKLMNOP"
+        bad = self.a_class()
+        bad["handoff"]["context"] = f"the key {key} is there"
+        r = self.run_retro(self.retro(bad), code=1)
+        self.nothing_filed("the secret scan of the board matched 1 text")
+        for text in (r.out, r.err, json.dumps(self.events()), self.report_text()):
+            self.assertFalse(key in text, "the key is in an output")
+
+    def test_no_answer_files_nothing(self):
+        for more in (
+            {"structured_output": None},
+            {"structured_output": ["x"]},
+            {"is_error": True, "subtype": "error_during_execution"},
+        ):
+            with self.subTest(more):
+                self.calls.unlink(missing_ok=True)
+                self.run_retro(self.retro(**more), code=1)
+                self.nothing_filed("")
+
+    def test_a_retro_that_changes_something_is_void(self):
+        hook = (
+            'echo "exit 0" > "$(git config core.hooksPath)/reference-transaction"'
+            " && git branch rogue"
+        )
+        for command, why in (
+            ("echo x > note.txt", "the retro changed the worktree"),
+            ("git commit -q --allow-empty -m no", "the retro changed the worktree"),
+            (hook, "the retro changed a guard hook"),
+        ):
+            with self.subTest(command):
+                self.calls.unlink(missing_ok=True)
+                self.run_retro(self.retro(self.a_class(), run=command), code=1)
+                self.nothing_filed(why)
+
+    def test_the_check_uses_the_digest_that_the_runner_made(self):
+        # a session can write outside the worktree, and an edited digest would accept its own keys
+        script = (
+            "import glob,os;"
+            "f=glob.glob(os.path.expanduser('~/.agents/afk/runs/*/retro/digest.json'))[-1];"
+            "s=open(f).read().replace('ruled-out:old-b:1','ruled-out:forged:1');"
+            "open(f,'w').write(s)"
+        )
+        command = f"python3 -I -c {shlex.quote(script)}"
+        forged = self.a_class(keys=[self.KEYS[0], "ruled-out:forged:1"])
+        self.run_retro(self.retro(forged, run=command), code=1)
+        self.nothing_filed("the answer has 1 defect")
+
+    def test_no_retro_after_a_stop(self):
+        self.ready("job")
+        self.script(
+            usage_entry(),
+            usage_entry(),
+            self.work("job", sleep=30),
+            usage_entry(96, 14),
+            usage_entry(96, 14),
+        )
+        r = self.go("run", "job", "--retro", tick_seconds=0.3)
+        self.assertEqual(r.code, 1)
+        self.assertEqual(self.roles(), ["build"])
+        self.assertIn("The run ended before the retro.", self.report_text())
+
+    def stop_command(self) -> str:
+        words = (sys.executable, "-I", str(SCRIPT), "--repo", str(self.repo), "stop")
+        return shlex.join(words)
+
+    def test_a_stop_before_the_retro_starts_no_retro(self):
+        self.ready("job")
+        entry = verdict_line(run=self.stop_command())
+        self.script(usage_entry(), *turns(self.work("job", reviewed=False), entry))
+        self.assertEqual(self.go("run", "job", "--retro").code, 1)
+        self.assertEqual(self.roles(), ["build", "review"])
+
+    def test_a_stop_after_the_filing_leaves_the_picks_open(self):
+        self.run_retro(self.retro(self.a_class(), run=self.stop_command()), code=1)
+        self.assertEqual(self.roles(), ["retro"])
+        self.assertEqual(self.make().doc(self.PICK).status, "open")
+        self.assertFalse(self.leased(self.PICK))
+        self.assertIn(
+            f"| NOT STARTED | {self.PICK}-handoff — Close the gap |", self.report_text()
+        )
+
+    def test_a_pick_that_the_board_refuses_does_not_stop_the_others(self):
+        # two more mistakes, for a second class
+        for id_ in ("old-c", "old-d"):
+            self.file_doc(id_)
+            self.put_section(self.doc_path(id_), "Ruled out", "- a — b — c")
+            self.put_field(self.doc_path(id_), "updated", time.strftime("%Y-%m-%d"))
+        keys = ["ruled-out:old-c:1", "ruled-out:old-d:1"]
+        second = self.a_class("second", keys=keys, fails_on=keys[0], name="other")
+        real = board.Board.file_pick
+
+        def refuse(b, pick, record, run):
+            if pick.id == self.PICK:
+                raise board.BoardError("no room")
+            return real(b, pick, record, run)
+
+        with mock.patch.object(board.Board, "file_pick", refuse):
+            self.run_retro(self.retro(self.a_class(), second), self.work("second"))
+        self.assertEqual(
+            [p["id"] for p in self.retro_event()["picks"]], ["second-handoff"]
+        )
+        self.assertEqual(list(self.outcomes()), ["second-handoff"])
+        self.assertIn(f"the board refused the pick {self.PICK}", self.report_text())
+
+    def test_a_record_that_the_board_refuses_files_no_pick(self):
+        with mock.patch.object(
+            board.Board, "file_record", side_effect=board.BoardError("no room")
+        ):
+            self.run_retro(self.retro(self.a_class()), code=1)
+        self.nothing_filed("the board refused the record")
+
+    def test_a_moved_branch_stops_the_run_before_the_filing(self):
+        move = (
+            f"git -C {shlex.quote(str(self.repo))} -c core.hooksPath=/dev/null"
+            " commit -q --allow-empty -m moved"
+        )
+        # the owner's own commit on main, while the retro runs
+        self.script(usage_entry(), *turns(self.retro(self.a_class(), run=move)))
+        self.assertEqual(self.go("run", "--retro").code, 1)
+        self.assertEqual(self.docs(), {"old-a", "old-b"})
+        self.assertIn("BRANCH moved during the run", self.report_text())
+
+    def test_a_change_of_the_main_checkout_is_in_the_report(self):
+        path = shlex.quote(str(self.repo / "a.txt"))
+        self.run_retro(self.retro(self.a_class(pick="file"), run=f"echo x > {path}"))
+        self.assertEqual(len(self.retro_event()["picks"]), 1)
+        words = "the main checkout changed during the retro session"
+        self.assertIn(words, self.report_text())
+        (call,) = self.sessions_started()
+        self.assertNotIn(f"{self.repo}.", call["prompt"])
+        self.assertNotIn(f"{self.repo} ", call["prompt"])
+
+    def test_a_pick_with_the_id_of_the_record_gets_another_one(self):
+        day = time.strftime("%Y-%m-%d")
+        self.run_retro(self.retro(self.a_class(id_=f"retro-{day}", pick="file")))
+        event = self.retro_event()
+        (pick,) = event["picks"]
+        self.assertNotEqual(pick["id"], event["record"])
+        short = pick["id"].removesuffix("-handoff")
+        record = self.make().doc(event["record"])
+        self.assertIn(f"- {short} — ", record.sections["Filed"])
+        self.assertIn(f" — fix {short} — ", record.sections["Predictions"])
+
+    def test_a_doc_that_has_no_commit_is_in_the_report(self):
+        for role, word in (("record", "retro-"), ("pick", self.PICK)):
+            with self.subTest(role):
+                self.calls.unlink(missing_ok=True)
+                name = "file_record" if role == "record" else "file_pick"
+                file = getattr(board.Board, name)
+
+                def uncommitted(bd, *args, file=file):
+                    raise board.Uncommitted(file(bd, *args), "git commit failed")
+
+                with mock.patch.object(board.Board, name, uncommitted):
+                    self.run_retro(self.retro(self.a_class()), self.work(self.PICK))
+                event = self.retro_event()
+                self.assertTrue(event["record"])
+                (pick,) = event["picks"]
+                doc = event["record"] if role == "record" else pick["id"]
+                self.assertIn(word, doc)
+                self.assertEqual(pick["build"], role == "record")
+                self.assertIn(
+                    f"{doc} is on the board and has no commit", self.report_text()
+                )
+                for path in self.doc_dir.glob("*-handoff.md"):
+                    if path.name.startswith(("retro-", self.PICK)):
+                        path.rename(self.root / f"{role}-{path.name}")
+
+    def test_the_week_rise_of_the_retro_model(self):
+        # the retro model has its own weekly row, and it is high before the run starts
+        def both(level):
+            entry = usage_entry(41, 10)
+            limits = entry["lines"][1]["usage_report"]["rate_limits"]["limits"]
+            limits.append(
+                {
+                    "kind": "weekly_scoped",
+                    "group": "weekly",
+                    "percent": level,
+                    "resets_at": FAR,
+                    "scope": {"model": {"display_name": "Fable"}},
+                }
+            )
+            return entry
+
+        self.config(
+            verify="true",
+            limits={"weekly": {"stopAtPercent": 90}},
+            models={"retro": {"model": "claude-fable-5-2", "effort": "high"}},
+        )
+        self.ready("job")
+        for level, roles in (
+            (52, ["build", "review", "retro"]),
+            (57, ["build", "review"]),
+        ):
+            with self.subTest(level):
+                self.calls.unlink(missing_ok=True)
+                self.put_field(self.doc_path("job"), "review", "")
+                self.script(
+                    both(50),
+                    *[both(50), self.work("job", reviewed=False), both(50)],
+                    *[both(50), verdict_line(), both(level)],
+                    *[both(level), self.retro(), both(level)],
+                )
+                with mock.patch.object(report, "medians", return_value={"weekly": 9.0}):
+                    r = self.go("run", "job", "--retro")
+                self.assertEqual(self.roles(), roles, r.err)
+
+    def test_the_retro_session_is_read_only(self):
+        self.config(verify="true", reviewPluginsOff=["mem@acme"])
+        with mock.patch.dict(os.environ, {"HANDOFF_REPO": "acme-api"}):
+            self.run_retro(self.retro(self.a_class(pick="file")))
+        folder = self.runs()[-1] / "retro"
+        got = json.loads((folder / "settings.json").read_text())
+        self.assertLessEqual(
+            {"Edit", "Write", "NotebookEdit"}, set(got["permissions"]["deny"])
+        )
+        self.assertEqual(got["enabledPlugins"], {"mem@acme": False})
+        (call,) = self.sessions_started()
+        self.assertEqual([n for n in call["env_names"] if n.startswith("HANDOFF_")], [])
+        self.assertIn("claude-opus-5-6", call["argv"])
+        self.assertIn(str(folder / "digest.json"), call["prompt"])
+        tree = Path(call["cwd"])
+        self.assertEqual(tree.name, f"repo-afk-retro-{self.runs()[-1].name}")
+        self.assertEqual(self.git(tree, "rev-parse", "HEAD").strip(), self.main_commit)
+        self.assertIn(tree.name, self.report_text())
+
+    def test_the_digest_leaves_out_restricted_docs_and_the_work_of_the_run(self):
+        self.file_doc("hidden", restricted=True)
+        self.ready("job")
+        for id_ in ("hidden", "job"):
+            self.put_section(self.doc_path(id_), "Ruled out", "- a — b — c")
+            self.put_field(self.doc_path(id_), "updated", time.strftime("%Y-%m-%d"))
+        self.script(usage_entry(), *turns(self.work("job"), self.retro()))
+        self.assertEqual(self.go("run", "job", "--retro").code, 0)
+        digest = json.loads((self.runs()[-1] / "retro" / "digest.json").read_text())
+        self.assertEqual({i["key"] for i in digest["items"]}, set(self.KEYS))
+
+
+class RetroPlans(RetroWorld, Fast):
+    """The plan and the preflight of a run with --retro."""
+
+    def setUp(self):
+        super().setUp()
+        self.mistakes()
+
+    def plan(self, *argv: str, **over) -> Result:
+        self.calls.unlink(missing_ok=True)
+        self.script(usage_entry())
+        return self.go("plan", *argv, **over)
+
+    def refused(self, why: str, *argv: str) -> None:
+        r = self.plan(*argv, "--retro")
+        self.assertEqual(r.code, 2, r.out)
+        self.assertIn(f"  - {why}", r.out)
+
+    def test_a_plan_with_a_retro_names_what_the_yes_covers(self):
+        self.ready("job")
+        self.config(
+            verify="true",
+            reviewPluginsOff=["mem@acme"],
+            models={"retro": {"model": "claude-fable-5-2", "effort": "low"}},
+        )
+        r = self.plan("job", "--retro")
+        self.assertEqual(r.code, 0, r.err)
+        for text in (
+            "Retro: yes, when the queue is empty. 2 evidence items, 0 open predictions, "
+            "repository name repo\n"
+            "     It may pick up to 2 fixes. Your yes also covers building them. "
+            "The merge stays with you\n",
+            "Sessions: at most 13.",  # three handoffs of four sessions, and the retro
+            "; retro claude-fable-5-2, effort low\n",
+            "(claude-fable-5-2)",
+            "Past retro sessions (median of the last 10): session unknown",
+            "Plugins off in a review and in the retro: mem@acme",
+        ):
+            self.assertIn(text, r.out)
+        # the plan starts no session, files nothing and makes no worktree
+        self.assertEqual(self.sessions_started(), [])
+        self.assertEqual(self.docs(), {"old-a", "old-b", "job"})
+        self.assertEqual(self.runs(), [])
+
+    def test_a_plan_without_a_retro_is_unchanged(self):
+        self.ready("job")
+        self.config(verify="true", reviewPluginsOff=["mem@acme"])
+        r = self.plan("job")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertNotIn("retro", r.out.lower())
+        self.assertIn("Sessions: at most 4. Each handoff gets", r.out)
+        self.assertIn("Plugins off in a review: mem@acme\n", r.out)
+
+    def test_no_id_and_no_retro_is_refused(self):
+        for command in ("plan", "run"):
+            r = self.go(command)
+            self.assertEqual((r.code, r.out), (2, ""))
+            self.assertIn("name a handoff, or use --retro", r.err)
+        self.assertFalse(self.calls.exists())
+
+    def test_a_retro_with_no_open_handoff_can_start(self):
+        r = self.plan("--retro")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertIn("Handoffs, in order (0 of at most 3):\n  none\n", r.out)
+        self.assertIn("Sessions: at most 13.", r.out)
+
+    def test_a_missing_retro_skill_is_refused(self):
+        with mock.patch.object(retro, "find_skill", return_value=None):
+            self.refused("--retro needs the skill x442-retro next to this one")
+
+    def test_a_board_with_no_scan_is_refused(self):
+        with mock.patch.object(
+            board.Board, "scan", side_effect=board.BoardError("exit 1")
+        ):
+            self.refused(
+                "the board CLI has no scan command: update the board with the "
+                "setup-handoff skill"
+            )
+
+    def test_no_free_slot_is_refused(self):
+        self.config(verify="true", limits={"handoffs": 1})
+        self.ready("job")
+        self.refused(
+            "--retro needs a free handoff slot, and limits.handoffs is 1", "job"
+        )
+        self.assertEqual(self.plan("--retro").code, 0)
+
+    def test_evidence_that_cannot_be_read_is_refused(self):
+        with mock.patch.object(
+            retro.Retro, "digest", side_effect=retro.RetroError("no section folder")
+        ):
+            self.refused("the retro evidence cannot be read: no section folder")
+
+    def test_the_plan_leaves_no_file_behind(self):
+        made = self.root / "tmp"
+        made.mkdir()
+        with mock.patch.object(tempfile, "tempdir", str(made)):
+            self.assertEqual(self.plan("--retro").code, 0)
+        self.assertEqual(list(made.iterdir()), [])
 
 
 # --- the guard -----------------------------------------------------------------------------------

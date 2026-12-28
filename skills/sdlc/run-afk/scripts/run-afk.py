@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """run-afk — build approved handoffs while the owner is away, one fresh claude session each.
 
-    run-afk.py [--repo PATH] plan ID...   show the plan and start nothing
-    run-afk.py [--repo PATH] run ID...    show the plan, ask for `yes` at the terminal, then run
+    run-afk.py [--repo PATH] plan [ID...] [--retro]   show the plan and start nothing
+    run-afk.py [--repo PATH] run [ID...] [--retro]    show the plan, ask for `yes`, then run
     run-afk.py [--repo PATH] usage        show the plan limits now
     run-afk.py [--repo PATH] stop         end the run of this repository after the current session
     run-afk.py [--repo PATH] report RUN   write the report of a run again from its ledger
 
+--retro ends the run with a retro, and builds the fixes that it picks. A run needs an ID or --retro.
 --repo PATH comes before the command. Its default is the repository of the current folder. Exit
 codes: 0 the run finished, 1 it stopped early, 2 a usage error or a refused preflight.
 
@@ -56,19 +57,21 @@ def find_repo(args) -> Path:
 
 
 def prepare(args, env: Env) -> tuple[Plan, Lock]:
+    if not args.ids and not args.retro:
+        raise Refused("name a handoff, or use --retro")
     repo = find_repo(args)
     try:
         cfg = afkconfig.load(repo, Path.home())
     except afkconfig.ConfigError as err:
         raise Refused(str(err))
     lock = Lock(afk_home() / "locks", repo)
-    return make_plan(repo, cfg, env, list(getattr(args, "ids", [])), lock), lock
+    return make_plan(repo, cfg, env, list(args.ids), lock, args.retro), lock
 
 
 def cmd_plan(args, env: Env) -> int:
     plan, _ = prepare(args, env)
     print_plan(plan, env)
-    return 2 if plan.problems or not plan.work else 0
+    return 2 if plan.problems or not (plan.work or plan.retro) else 0
 
 
 def new_run(env: Env) -> tuple[str, Path]:
@@ -95,7 +98,7 @@ def cmd_run(args, env: Env) -> int:
     print_plan(plan, env)
     if plan.problems:
         return 2
-    if not plan.work:
+    if not plan.work and plan.retro is None:
         raise Refused("no handoff is ready to build")
     try:
         answer = (ask or input)("\nType yes to start this run: ")
@@ -185,7 +188,12 @@ def parser() -> argparse.ArgumentParser:
         ("run", "plan, ask, run"),
     ):
         p = sub.add_parser(name, help=text)
-        p.add_argument("ids", nargs="+", metavar="ID", help="a handoff or a bundle")
+        p.add_argument("ids", nargs="*", metavar="ID", help="a handoff or a bundle")
+        p.add_argument(
+            "--retro",
+            action="store_true",
+            help="end the run with a retro, and build what it picks",
+        )
     sub.add_parser("usage", help="show the plan limits now")
     sub.add_parser("stop", help="end the run after the current session")
     p = sub.add_parser("report", help="write the report of a run again")
