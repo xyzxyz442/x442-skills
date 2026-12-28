@@ -44,8 +44,8 @@ Which open-source tools let a coding agent search the web in a headless run?
 QUESTION
 ```
 
-- Set the time limit of your shell tool to 10 minutes. A call takes 4 to 5 minutes, and the script
-  stops it after 8.
+- Set the time limit of your shell tool to 10 minutes. A call usually takes 1 to 5 minutes, and the
+  script stops it after 8.
 - `--minutes N` changes that limit, up to 15. Above 9, run it in the background, because a shell tool
   can stop a command after 10 minutes.
 - `--model NAME` picks a model. Without it, `agy` uses its own default.
