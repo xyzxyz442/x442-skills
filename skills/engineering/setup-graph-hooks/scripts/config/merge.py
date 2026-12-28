@@ -8,7 +8,8 @@
 #
 # "Owns" is the whole contract. The settings file belongs to the user, and on Gemini it is the
 # same file setup-handoff wires its enforcement hooks into. So a hook group is ours only if it
-# invokes our own dispatcher (see is_managed); everything else is carried through untouched.
+# invokes our own dispatcher (see is_managed); everything else is carried through untouched, a
+# hook that a person added inside a group of ours included (see refresh_group).
 # Ours is refreshed in the slot it already holds, so a re-run, or a --primary change, converges
 # instead of duplicating, reordering, or leaving a stale second refresh owner behind.
 #
@@ -42,6 +43,22 @@ def is_managed(entry) -> bool:
     return any(is_managed(h) for h in entry.get("hooks") or [])
 
 
+def refresh_group(group: dict, ours) -> list:
+    """What takes the slot of `group`, which holds a hook of ours: our new group, or None for none.
+
+    A person can add a hook to a group of ours. That hook is theirs, so it stays, under the matcher
+    they put it under: beside ours while the matcher is the same, in a group of its own when not.
+    """
+    old = group.get("hooks") or []
+    theirs = [h for h in old if not is_managed(h)]
+    if not theirs:
+        return [ours] if ours else []
+    if not ours or ours.get("matcher") != group.get("matcher"):
+        return ([ours] if ours else []) + [{**group, "hooks": theirs}]
+    at = next(i for i, h in enumerate(old) if is_managed(h))
+    return [{**group, "hooks": theirs[:at] + ours["hooks"] + theirs[at:]}]
+
+
 def replace_managed(entries, ours: list) -> list:
     """Swap our current groups into the slots our old ones occupy; leave every other entry put.
 
@@ -54,8 +71,8 @@ def replace_managed(entries, ours: list) -> list:
     for e in entries or []:
         if not is_managed(e):
             out.append(e)
-        elif queue:
-            out.append(queue.pop(0))  # our old group's slot, our new group's content
+        else:  # our old group's slot, our new group's content
+            out.extend(refresh_group(e, queue.pop(0) if queue else None))
     out.extend(
         queue
     )  # more than last time (a --primary handover) -> the rest go at the end
@@ -219,6 +236,54 @@ def _selftest() -> int:
         assert "endturn" not in json.dumps(
             after["hooks"]
         ), "our stale refresh group must go when we stop being primary"
+
+        # --- 3b. A user's hook INSIDE a group of ours --------------------------------------
+        # A group with the same matcher is a normal place to add a hook. We own our hook in it,
+        # not the group. See hook-merge-shared-group-handoff.
+        def neighbours(d: dict) -> list:
+            return [
+                (ev, g.get("matcher"), h["command"])
+                for ev, groups in d["hooks"].items()
+                for g in groups
+                for h in g["hooks"]
+                if h["command"].startswith("mine-")
+            ]
+
+        s = os.path.join(tmp, "shared.json")
+        _write(s, {})
+        data = _merge_into(s, "claude", "claude")
+        for ev, groups in data["hooks"].items():
+            for i, grp in enumerate(groups):
+                hook = {"type": "command", "command": f"mine-{ev}-{i}"}
+                grp["hooks"].insert(i % 2, hook)  # before ours, and after it
+        want = neighbours(data)
+        assert len(want) == 4, want
+        _write(s, data)
+        before_bytes = open(s).read()
+        after = _merge_into(s, "claude", "claude")
+        assert neighbours(after) == want, "a re-run must keep a neighbour hook"
+        _merge_into(s, "claude", "claude")
+        assert (
+            json.loads(before_bytes) == after == json.load(open(s))
+        ), "a re-run with nothing new must change nothing"
+
+        for groups in data["hooks"].values():
+            for grp in groups:
+                for h in grp["hooks"]:
+                    if is_managed(h):
+                        h["command"] += " --old"
+        _write(s, data)
+        after = _merge_into(s, "claude", "claude")
+        assert after == json.loads(
+            before_bytes
+        ), "a changed command must be refreshed in place, beside the neighbour"
+
+        after = _merge_into(s, "claude", "none")
+        assert neighbours(after) == want, "a primary handover must keep a neighbour"
+        assert "endturn" not in json.dumps(after["hooks"]), "and still drop our hook"
+        before_bytes = open(s).read()
+        _merge_into(s, "claude", "none")
+        assert open(s).read() == before_bytes, "and the next run is a fixed point"
 
         # --- 4. The reachable cross-skill case: setup-handoff's hooks, same Gemini file -----
         g = os.path.join(tmp, "gemini.json")
@@ -391,6 +456,13 @@ def _selftest() -> int:
         "junk",
         {"no": "hooks"},
     ], "malformed entries are skipped, never crashed on — humans hand-edit these files"
+
+    # A matcher of ours that changed must not change when the neighbour runs: the two part ways.
+    old = {"matcher": "Old", "hooks": ours["hooks"] + theirs["hooks"]}
+    new = {"matcher": "New", "hooks": ours["hooks"]}
+    split = [new, {"matcher": "Old", "hooks": theirs["hooks"]}]
+    assert replace_managed([old], [new]) == split, "a neighbour keeps its own matcher"
+    assert replace_managed(split, [new]) == split, "and a re-run keeps the order"
 
     print("merge (graph-hooks config) selftest OK")
     return 0

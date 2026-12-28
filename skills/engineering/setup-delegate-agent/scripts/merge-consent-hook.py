@@ -45,6 +45,10 @@ def command(tool: str) -> str:
     return f"bash .agents/bin/{MARKER} --tool {tool}"
 
 
+def hook_is_managed(h) -> bool:
+    return isinstance(h, dict) and MARKER in (h.get("command") or "")
+
+
 def is_managed(group) -> bool:
     """True iff `group` carries OUR consent-gate command, never another skill's hook.
 
@@ -54,11 +58,23 @@ def is_managed(group) -> bool:
     """
     if not isinstance(group, dict):
         return False
-    return any(
-        MARKER in (h.get("command") or "")
-        for h in group.get("hooks", []) or []
-        if isinstance(h, dict)
-    )
+    return any(hook_is_managed(h) for h in group.get("hooks", []) or [])
+
+
+def refresh_group(group: dict, ours) -> list:
+    """What takes the slot of `group`, which holds a hook of ours: our new group, or None for none.
+
+    A person can add a hook to a group of ours. That hook is theirs, so it stays, under the matcher
+    they put it under: beside ours while the matcher is the same, in a group of its own when not.
+    """
+    old = group.get("hooks") or []
+    theirs = [h for h in old if not hook_is_managed(h)]
+    if not theirs:
+        return [ours] if ours else []
+    if not ours or ours.get("matcher") != group.get("matcher"):
+        return ([ours] if ours else []) + [{**group, "hooks": theirs}]
+    at = next(i for i, h in enumerate(old) if hook_is_managed(h))
+    return [{**group, "hooks": theirs[:at] + ours["hooks"] + theirs[at:]}]
 
 
 def replace_managed(groups, ours: dict) -> list:
@@ -72,8 +88,8 @@ def replace_managed(groups, ours: dict) -> list:
     for g in groups or []:
         if not is_managed(g):
             out.append(g)
-        elif queued:
-            out.append(queued.pop(0))
+        else:
+            out.extend(refresh_group(g, queued.pop(0) if queued else None))
     return out + queued
 
 
@@ -169,6 +185,12 @@ def _selftest() -> int:
         mine,
     ], "malformed entries are skipped, never crashed on — humans hand-edit these files"
 
+    # A matcher of ours that changed must not change when the neighbour runs: the two part ways.
+    old = {"matcher": MATCHER, "hooks": mine["hooks"] + theirs["hooks"]}
+    split = [mine, {"matcher": MATCHER, "hooks": theirs["hooks"]}]
+    assert replace_managed([old], mine) == split, "a neighbour keeps its own matcher"
+    assert replace_managed(split, mine) == split, "and a re-run keeps the order"
+
     with tempfile.TemporaryDirectory() as tmp:
         repo = pathlib.Path(tmp)
         for tool in EVENT:
@@ -235,6 +257,26 @@ def _selftest() -> int:
         assert wire(repo, "claude").startswith("  +"), "an old matcher is rewritten"
         upgraded = json.loads(cpath.read_text())["hooks"]["PreToolUse"]
         assert [g["matcher"] for g in upgraded if is_managed(g)] == [matcher("claude")]
+
+        # A user's hook INSIDE our group. A group with the same matcher is a normal place to add
+        # one. We own our hook in it, not the group. See hook-merge-shared-group-handoff.
+        user_hook = {"type": "command", "command": "bash mine.sh"}
+        for tool in EVENT:
+            event, rel = EVENT[tool]
+            path = repo / rel
+            data = json.loads(path.read_text())
+            groups = (data["hooks"] if tool != "copilot" else data)[event]
+            gate = [g for g in groups if is_managed(g)][0]
+            gate["hooks"].append(user_hook)
+            shared = json.dumps(data, indent=2) + "\n"
+            path.write_text(shared)
+            assert wire(repo, tool).startswith("  ="), f"{tool}: nothing new to write"
+            assert path.read_text() == shared, f"{tool}: a re-run keeps a neighbour"
+
+            gate["hooks"][0]["command"] += " --old"
+            path.write_text(json.dumps(data, indent=2) + "\n")
+            wire(repo, tool)
+            assert path.read_text() == shared, f"{tool}: our hook refreshed in place"
 
         bad = repo / ".gemini/settings.json"
         bad.write_text("{not json")

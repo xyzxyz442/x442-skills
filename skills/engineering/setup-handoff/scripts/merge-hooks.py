@@ -335,9 +335,29 @@ def collect_managed_commands(data: dict, tool: str = "") -> list:
     return out
 
 
+def hook_is_managed(h) -> bool:
+    return isinstance(h, dict) and is_managed(h.get("command", ""))
+
+
 def group_is_managed(g) -> bool:
     hooks = g.get("hooks", []) if isinstance(g, dict) else []
-    return any(is_managed(h.get("command", "")) for h in hooks)
+    return any(hook_is_managed(h) for h in hooks)
+
+
+def refresh_group(group: dict, ours) -> list:
+    """What takes the slot of `group`, which holds a hook of ours: our new group, or None for none.
+
+    A person can add a hook to a group of ours. That hook is theirs, so it stays, under the matcher
+    they put it under: beside ours while the matcher is the same, in a group of its own when not.
+    """
+    old = group.get("hooks") or []
+    theirs = [h for h in old if not hook_is_managed(h)]
+    if not theirs:
+        return [ours] if ours else []
+    if not ours or ours.get("matcher") != group.get("matcher"):
+        return ([ours] if ours else []) + [{**group, "hooks": theirs}]
+    at = next(i for i, h in enumerate(old) if hook_is_managed(h))
+    return [{**group, "hooks": theirs[:at] + ours["hooks"] + theirs[at:]}]
 
 
 def replace_managed(groups: list, ours: list) -> list:
@@ -353,8 +373,8 @@ def replace_managed(groups: list, ours: list) -> list:
     for g in groups or []:
         if not group_is_managed(g):
             out.append(g)
-        elif queue:
-            out.append(queue.pop(0))
+        else:
+            out.extend(refresh_group(g, queue.pop(0) if queue else None))
     out.extend(
         queue
     )  # more groups than last time (a switch to primary) -> the rest go at the end
@@ -1010,6 +1030,57 @@ def _selftest() -> int:
         for ev in ("BeforeTool", "AfterTool"):
             got = [g.get("matcher", "") for g in hk[ev] if group_is_managed(g)]
             assert got == ["write_file|replace"], (ev, got)
+
+    # A user's hook INSIDE a group of ours. A group with the same matcher is a normal place to add
+    # one. We own our hook in it, not the group. See hook-merge-shared-group-handoff.
+    def neighbours(p: Path) -> list:
+        return sorted(
+            (ev, g.get("matcher", ""), h["command"])
+            for ev, groups in load(p)["hooks"].items()
+            for g in groups
+            for h in g["hooks"]
+            if h["command"].startswith("mine-")
+        )
+
+    with tempfile.TemporaryDirectory() as td:
+        for tool in ("claude", "gemini", "copilot"):
+            cfg = Path(td) / f"{tool}.json"
+            wire(cfg, ".agents/handoff", tool, True)
+            data = load(cfg)
+            for ev, groups in data["hooks"].items():
+                for i, g in enumerate(groups):
+                    hook = {"type": "command", "command": f"mine-{ev}-{i}"}
+                    g["hooks"].insert(i % 2, hook)  # before ours, and after it
+            dump(cfg, data)
+            want, before = neighbours(cfg), cfg.read_bytes()
+            assert len(want) == len(events_for(tool, True)), want
+            wire(cfg, ".agents/handoff", tool, True)
+            assert neighbours(cfg) == want, f"{tool}: a re-run must keep a neighbour"
+            assert cfg.read_bytes() == before, f"{tool}: a re-run must change nothing"
+
+            # The board moved, so every command of ours changed.
+            wire(cfg, "../.agents/handoff", tool, True)
+            assert neighbours(cfg) == want, f"{tool}: a new command, same neighbours"
+            assert check(cfg, "../.agents/handoff", tool, True) == 0, tool
+            wire(cfg, ".agents/handoff", tool, True)
+            assert load(cfg) == data, f"{tool}: refreshed in place, order kept"
+
+            # Another tool became the primary, and then this one again.
+            wire(cfg, ".agents/handoff", tool, False)
+            assert neighbours(cfg) == want, f"{tool}: a handover keeps a neighbour"
+            assert check(cfg, ".agents/handoff", tool, False) == 0, tool
+            wire(cfg, ".agents/handoff", tool, True)
+            assert neighbours(cfg) == want, f"{tool}: and so does the way back"
+            assert check(cfg, ".agents/handoff", tool, True) == 0, tool
+            before = cfg.read_bytes()
+            wire(cfg, ".agents/handoff", tool, True)
+            assert cfg.read_bytes() == before, f"{tool}: then a re-run is a fixed point"
+
+    # A matcher of ours that changed must not change when the neighbour runs: the two part ways.
+    old = {"matcher": "Old", "hooks": mine["hooks"] + theirs["hooks"]}
+    split = [mine, {"matcher": "Old", "hooks": theirs["hooks"]}]
+    assert replace_managed([old], [mine]) == split, "a neighbour keeps its own matcher"
+    assert replace_managed(split, [mine]) == split, "and a re-run keeps the order"
 
     # Antigravity (agy 1.4.7, probe 2026-12-08): .agents/hooks.json is an object of NAMED hooks.
     # This skill owns "handoff"; setup-graph-hooks owns "graph-hooks"; every other key is the
