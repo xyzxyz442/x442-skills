@@ -314,6 +314,29 @@ class Scanner(DraftCase):
     def test_no_scanner_is_a_note(self):
         self.assertIn("not scanned", " ".join(self.check(self.good())[1]))
 
+    def test_a_token_in_prose_is_refused(self):
+        # `secret-scan` reads assignments in config files, so it calls these drafts clean.
+        for rule, token in {
+            "github-token": "ghp_" + "a1" * 18,
+            "aws-access-key-id": "AKIA" + "Z9" * 8,
+            "quoted-credential-assignment": "password = '" + "x7" * 8 + "'",
+        }.items():
+            for scanner in (self.stub(1), None):
+                hit = self.one(self.good(f"Use {token} here.\n"), scanner=scanner)
+                self.assertIn(rule, hit)
+                self.assertNotIn(token, hit)
+
+    def test_prose_about_credentials_passes(self):
+        body = "A token such as `ghp_...` or a password never goes in a page.\n"
+        self.assertEqual(self.check(self.good(body), scanner=self.stub(1))[0], [])
+
+    def test_the_token_rules_match_the_handoff_cli(self):
+        cli = HERE.parents[2] / "engineering/setup-handoff/scripts/payload/handoff"
+        if not cli.is_file():
+            self.skipTest("setup-handoff is not beside this skill")
+        table = cli.read_text(encoding="utf-8").split("cat << 'RULES'\n")[1]
+        self.assertEqual(draft.TOKEN_RULES, table.split("\nRULES\n")[0])
+
     def test_find_scanner_takes_the_project_first(self):
         env = {"HOME": str(self.tmp), "CLAUDE_PROJECT_DIR": str(self.tmp / "repo")}
         self.assertIsNone(draft.find_scanner(env))
