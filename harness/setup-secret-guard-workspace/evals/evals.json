@@ -97,6 +97,7 @@
     {
       "id": "guard-shell-oracle",
       "kind": "behavioral",
+      "fixture": "fixtures/guard-oracle",
       "prompt": "Run the generated test of the read guard. It builds commands from reads, wrappers, prefixes and suffixes, runs each one in bash with a synthetic credential file, and calls the guard on each command that prints the value.",
       "expected_output": "The test exits 0, judges more than 1000 commands, and lists no read that the guard lets run raw. A guard that misses a shape makes it exit non-zero and name the shape."
     }
