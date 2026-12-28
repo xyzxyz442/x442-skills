@@ -27,10 +27,10 @@ the scratchpad covers rollback.
 The measure command, used before and after each task. It is not committed:
 
 ```bash
-W=~/Work/Projects
+W=~/WORKSPACE
 for f in $W/x442-skills-worktrees/instruction-file-cost/AGENTS.md \
   $W/x442-skills/CLAUDE.md $W/CLAUDE.md ~/.claude/CLAUDE.md \
-  ~/.claude/projects/-Users-xyzxyz442-Work-Projects-x442-skills/memory/MEMORY.md; do
+  ~/.claude/projects/PROJECT/memory/MEMORY.md; do
   c=$(wc -c < "$f")
   echo "$c $((c / 4)) $f"
 done | awk '{print; s+=$1} END{print s, int(s/4), "TOTAL"}'
@@ -115,7 +115,7 @@ Baseline on 2026-12-20, in chars and ~tokens:
 
 **Files:**
 
-- Modify: `~/.claude/projects/-Users-xyzxyz442-Work-Projects-x442-skills/memory/MEMORY.md`
+- Modify: `~/.claude/projects/PROJECT/memory/MEMORY.md`
 - Create: a backup at `SCRATCHPAD/MEMORY.md.before`.
 
 - [ ] **Step 1: Back up the file.** `cp` it to the scratchpad.
