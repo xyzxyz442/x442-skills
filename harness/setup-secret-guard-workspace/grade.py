@@ -216,6 +216,8 @@ def grade(target, eval_id):
         )
     if eval_id == "leak-jsonl-false-positive":
         return _grade_leak_false_positive(target, "session.jsonl")
+    if eval_id == "guard-shell-oracle":
+        return _grade_guard_shell_oracle()
     return [
         gc.expectation(
             f"eval id '{eval_id}' is recognized", False, "no grader for this id"
@@ -781,6 +783,53 @@ def _grade_leak_false_positive(target, filename="config.json"):
             )
         )
         return exps
+    finally:
+        cleanup()
+
+
+# ---------------------------------------------------------------- guard: shell oracle
+
+ORACLE = SKILL / "scripts/test-guard-shell-oracle.py"
+# The oracle must judge more than this many commands, or a green run proves little.
+ORACLE_FLOOR = 1000
+
+
+def _grade_guard_shell_oracle():
+    """Run the generated, shell-judged test of the guard once and report its summary.
+
+    The oracle builds commands from reads, wrappers, prefixes and suffixes, and lets bash
+    decide which ones print a synthetic value. The guard must ask, deny or rewrite each of
+    those. It needs no fixture: it makes its own temporary folder and sets HOME to it.
+    """
+    home, cleanup = _isolated_home(None)
+    try:
+        run = _run(["python3", "-I", str(ORACLE)], home)
+        counts = {}
+        for line in run.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0] in ("judged", "skipped", "failed"):
+                if parts[1].isdigit():
+                    counts[parts[0]] = int(parts[1])
+        summary = " / ".join(
+            f"{k} {counts[k]}" for k in ("judged", "skipped", "failed") if k in counts
+        )
+        failed = [ln.strip() for ln in run.stdout.splitlines() if "FAIL" in ln]
+        return [
+            gc.expectation(
+                "every command that prints a value in bash is asked, denied or rewritten",
+                run.returncode == 0,
+                (
+                    f"exit 0: {summary}"
+                    if run.returncode == 0
+                    else f"exit {run.returncode}: {summary}; {'; '.join(failed)[:300]}"
+                ),
+            ),
+            gc.expectation(
+                f"the test judged more than {ORACLE_FLOOR} commands",
+                counts.get("judged", 0) > ORACLE_FLOOR,
+                summary or "no summary printed",
+            ),
+        ]
     finally:
         cleanup()
 
