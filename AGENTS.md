@@ -94,8 +94,8 @@ One line per skill, by category. A skill is `beta` unless marked. The
   - `debug` — find a bug's cause and prove the fix.
   - `review-handoff` — review a change against its handoff as the spec.
   - `retro` — group repeated mistakes and propose a fix for each.
-  - `swarm-handoff` — build the ready slices of a bundle in parallel.
-  - `run-afk` — build approved handoffs while the owner is away.
+  - `swarm-handoff` (`experimental`) — build the ready slices of a bundle in parallel.
+  - `run-afk` (`experimental`) — build approved handoffs while the owner is away.
   - `ground` — read the knowledge vaults before a decision, and cite the pages.
   - `promote` — propose one page for a vault from finished work.
 - `productivity`
