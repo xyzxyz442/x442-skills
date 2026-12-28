@@ -7,6 +7,8 @@ date: 2026-12-25
 
 [ADR 0049](0049-an-unattended-run-merges-only-into-its-own-run-branch.md) amends the merge rule: a run
 merges work that passed into its own run branch, and never into a protected one.
+[ADR 0050](0050-an-afk-retro-files-its-own-picks-and-the-owner-merges.md) amends what the yes covers: with
+`--retro`, it also covers the fixes that the retro picks.
 
 The owner wants approved handoffs built while nobody is at the keyboard. `x442-run-afk` does this
 with a runner that starts one fresh `claude -p` session for each handoff and leaves a report on the

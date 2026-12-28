@@ -87,9 +87,9 @@ session thought of its own work, so it does not start cold. List such a plugin i
 
 - An entry is `NAME@MARKETPLACE`, as `enabledPlugins` in the Claude Code settings spells it. Claude Code
   ignores a name that it does not know, so check the spelling.
-- The plugin is off in a review session only. A build and a fix session keep it.
+- The plugin is off in a review session and in a retro session. A build and a fix session keep it.
 - Do not list a plugin that guards credentials or commands. The review runs without it.
-- The plan prints the list in the line `Plugins off in a review`.
+- The plan prints the list in the line that starts with `Plugins off in a review`.
 
 ## The keys
 
@@ -103,15 +103,16 @@ session thought of its own work, so it does not start cold. List such a plugin i
 | `limits.usdPerSession`         | 10                                       | Passed as `--max-budget-usd`. An estimate, not a bill. Claude Code checks it after each response, so a session can pass it by [one full call](https://github.com/anthropics/claude-code/issues/100111)                                                                     |
 | `limits.usdPerRun`             | none                                     | A ceiling on every account: no session starts when the spend plus `usdPerSession` is above it. Required when the account has no plan limits, such as an API key                                                                                                            |
 | `limits.agentsPerSession`      | 20                                       | Sub-agents that one session may start. A bigger plan is refused                                                                                                                                                                                                            |
-| `limits.handoffs`              | 3                                        | Handoffs that one run may start                                                                                                                                                                                                                                            |
+| `limits.handoffs`              | 3                                        | Handoffs that one run may start. The fixes that a retro picks count too                                                                                                                                                                                                    |
 | `limits.minutesPerSession`     | 180                                      | A longer session, `setup` or `verify` is ended                                                                                                                                                                                                                             |
 | `limits.hours`                 | 10                                       | No session starts after this                                                                                                                                                                                                                                               |
 | `limits.fixRounds`             | 1                                        | Rounds of a fix session and a new review for each handoff, 0 or more. A handoff uses at most `2 + 2 × fixRounds` sessions                                                                                                                                                  |
 | `models.build`                 | `claude-sonnet-5-5` high                 | The model and the effort of a build and of a fix session                                                                                                                                                                                                                   |
 | `models.review`                | `claude-opus-5-6` high                   | The model and the effort of a review session                                                                                                                                                                                                                               |
+| `models.retro`                 | `claude-opus-5-6` high                   | The model and the effort of the retro session. Only a run with `--retro` uses it                                                                                                                                                                                           |
 | `branches.run`                 | `wip/afk-{run}`                          | The name of the run branch. It must hold `{run}` and match no protected pattern                                                                                                                                                                                            |
 | `branches.protected`           | `main`, `master`, `develop`, `release/*` | Branches that a run never moves. The default branch of the remote is added when the clone records `origin/HEAD`. Run `git remote set-head origin --auto` to record it. Without it, that branch is protected only when a pattern matches it. The plan prints the final list |
-| `reviewPluginsOff`             | none                                     | Plugins that a review session starts without. A list in a workspace file adds to the one it finds. See above                                                                                                                                                               |
+| `reviewPluginsOff`             | none                                     | Plugins that a review or a retro session starts without. A list in a workspace file adds to the one it finds. See above                                                                                                                                                    |
 | `setup`, `verify`              | none                                     | See above                                                                                                                                                                                                                                                                  |
 
 **A list in the home file replaces the default.** This holds for `branches.protected`, `judges`,
@@ -121,8 +122,6 @@ and nothing else changes.
 
 A percent is a whole number from 1 to 95. A session does not start when the current use plus the
 median of past sessions passes a ceiling. The plan shows that median, or `unknown`.
-
-`models.retro` is read and not used yet.
 
 A weekly limit can belong to one model. The build and the review can use two models, so the runner checks
 each session against the rows of its own model.

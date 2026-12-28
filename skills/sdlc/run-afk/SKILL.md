@@ -11,12 +11,17 @@ runs `verify` itself, and starts a cold session to review it. A red `verify` or 
 fix round. Work that passes is merged into the **run branch**, `wip/afk-RUN`, so the next handoff can
 stand on it. The runner gives each handoff one word and files a **run report** on the board.
 
+A **retro run** ends with a retro, or is a retro alone. It scores the last fixes, picks new ones from
+repeated mistakes, files them on the board and builds them. [`x442-run-rsi`](../run-rsi/SKILL.md) is an
+alias that the owner types for a retro alone.
+
 The skill has three parts: prepare the run, start it, and return from it. The owner keeps two
 gates: the yes before the run, and the review and the merge after it.
 
 ## When to use
 
 - The owner names handoffs on the board and wants them built while nobody watches.
+- The owner wants the skills or the repository to improve from its own mistakes: use a retro run.
 - The owner comes back and asks what a run did.
 
 Do not use it for work with a person present: use [`run-handoff`](../../engineering/run-handoff/SKILL.md).
@@ -59,6 +64,18 @@ python3 -I SKILL_DIR/scripts/run-afk.py --repo REPO plan ID1 ID2
 ```
 
 6. Read the plan with the owner. Explain each refusal with the file below.
+
+For a retro run, add `--retro`. Put the ids before it when the run builds handoffs first. This is the plan
+of a retro alone, with no handoff to name:
+
+```bash
+python3 -I SKILL_DIR/scripts/run-afk.py --repo REPO plan --retro
+```
+
+Tell the owner what the yes to `--retro` covers. The retro may pick as many fixes as there are free
+slots, which is `limits.handoffs` less the handoffs of the run. The run then builds them, and no person
+has seen them before. The plan prints this number and the highest number of sessions. For a small first
+run, offer `limits.handoffs` 1 in `~/.agents/afk.json`.
 
 ### Add `.agents/afk.json` to a repository
 
@@ -106,6 +123,8 @@ The preflight REFUSES the whole run when a check fails. These are the checks:
 - `verify` is set, and `.agents/delegate/worker.md` holds `The AFK contract`.
 - No other run holds the lock, the guard can read the branches, and the repository has a commit.
 - The run branch can be made: its name matches no protected pattern, and no branch is in its way.
+- With `--retro`: the skill [`x442-retro`](../retro/SKILL.md) is installed beside this one, a slot is
+  free, the board CLI has `handoff scan`, and the evidence can be read.
 
 The plan also shows the highest number of sessions, the models, and how often `verify` runs. A handoff
 gets a build and a review, and each fix round adds a fix and a review.
@@ -128,6 +147,12 @@ Print the command. Do not run it:
 
 ```bash
 python3 -I SKILL_DIR/scripts/run-afk.py --repo REPO run ID1 ID2
+```
+
+For a retro alone, print this one. With handoffs, put `--retro` after their ids:
+
+```bash
+python3 -I SKILL_DIR/scripts/run-afk.py --repo REPO run --retro
 ```
 
 The yes needs a person at a terminal, and a session of an agent has none. The runner prints the plan
@@ -166,14 +191,31 @@ Do this with the owner present.
    `~/.agents/afk/runs/RUN/report.md`. Read the doc with `handoff show` on the board.
 2. Read the first line. A report that starts with `Stopped early` says why the run ended.
 3. Take the open calls and each BLOCKED handoff first. These need the owner's decision.
-4. Run [`x442-review-handoff`](../review-handoff/SKILL.md) for each handoff, a PASS too. The line
+4. After a retro run, read `### Retro`. See "Read the retro" below.
+5. Run [`x442-review-handoff`](../review-handoff/SKILL.md) for each handoff, a PASS too. The line
    `AFK review verdict` in `## Current state` is input. The owner decides.
-5. Bring back the work that the owner accepts, as the next section says. Merge only when the owner asks.
-6. Close each accepted handoff with evidence, as [`run-handoff`](../../engineering/run-handoff/SKILL.md)
+6. Bring back the work that the owner accepts, as the next section says. Merge only when the owner asks.
+7. Close each accepted handoff with evidence, as [`run-handoff`](../../engineering/run-handoff/SKILL.md)
    says.
-7. Hand each rejected handoff back with its findings.
+8. Hand each rejected handoff back with its findings.
 
 [references/report.md](references/report.md) says what each word means and how the report reads.
+
+### Read the retro
+
+The report names the **retro record** on the board. Open it with `handoff show`.
+
+- **Scores.** Check each `held` and each `failed` with the owner. A `failed` fix came back, so its class
+  should have a new pick at a higher level.
+- **Built picks.** Review them as the other handoffs. Ask one question more: is this class worth a fix?
+  No person picked it.
+- **Filed picks.** They hold no lease and wait for the owner, because each one needs a frozen path or a
+  decision. The owner keeps it, or closes it.
+- **Items that were not judged.** The next retro reads them again from the watch list.
+
+A retro that gave no usable answer files nothing and stops the run. The next retro reads the same
+evidence. The clock of a prediction starts when its fix is closed as done, so close each fix that the
+owner merges.
 
 ### Bring back the accepted work
 
@@ -246,7 +288,8 @@ Known gaps:
 ## What a run does not do
 
 - No merge into a branch of the owner, and no close of a handoff.
-- No retro: a run does not learn from its own mistakes yet.
+- No change to its own runner, config or guard. A retro files such a fix and does not build it.
+- No second try for a retro answer with a defect.
 
 ## Red flags
 

@@ -504,6 +504,12 @@ terminal. It merges only into its **run branch** and never closes a handoff. Dis
 **Swarm**, which a session starts and watches.
 _Avoid_: night run, batch
 
+**Retro run**:
+An **AFK run** with `--retro`. When its queue is empty, a retro scores the open **predictions** and picks
+new fixes. The runner files each pick on the board and builds those that need no frozen path. The owner's
+yes covers the picks, and the merge stays with the owner.
+_Avoid_: RSI run, self-improvement loop
+
 **Run branch**:
 The branch where an **AFK run** merges the work that passed, in order. Each work branch starts from its
 tip, so a dependent stands on the work below it. Only the runner moves it, and it is never a protected

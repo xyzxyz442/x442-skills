@@ -26,6 +26,15 @@ The plan prints `The preflight REFUSES this run:` and one line for each cause. T
 | `the repository has no commit`         | nothing to branch from                                          | make a first commit                                |
 | `the run branch cannot be made`        | the rest of the line gives the reason, see below                | change `branches.run`, or rename the other branch  |
 
+With `--retro`, the plan can also print these causes:
+
+| The plan prints                                             | The cause                                                       | The owner can                                                           |
+| ----------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `--retro needs the skill x442-retro next to this one`       | the retro skill is not installed in the same folder as this one | install `x442-retro` the same way as `x442-run-afk`                     |
+| `the board CLI has no scan command`                         | the board is older than `handoff scan`                          | update the board with `x442-setup-handoff`                              |
+| `--retro needs a free handoff slot, and limits.handoffs is` | the named handoffs use every slot                               | name fewer handoffs, or raise `limits.handoffs` in `~/.agents/afk.json` |
+| `the retro evidence cannot be read`                         | the evidence script failed, and the rest of the line says why   | repair what the line names, such as the board folder                    |
+
 `the run branch cannot be made` has one of these reasons:
 
 - `matches the protected pattern`: a run never merges into a protected branch.
@@ -40,6 +49,7 @@ A few causes end the command before the plan, with `run-afk:` and exit code 2:
 
 | The message holds                         | The cause                                              | The owner can                                     |
 | ----------------------------------------- | ------------------------------------------------------ | ------------------------------------------------- |
+| `name a handoff, or use --retro`          | the command has no id and no `--retro`                 | name a handoff, or add `--retro`                  |
 | `is not inside a git repository`          | `--repo` or the folder is not a repository             | pass the right `--repo`                           |
 | a path of an `afk.json` file and a reason | a bad file, an unknown key or a value out of range     | fix the file that the message names               |
 | `the board cannot be read`                | the board is missing, or its CLI failed                | run `x442-setup-handoff` or `x442-repair-handoff` |
@@ -65,7 +75,8 @@ A few causes end the command before the plan, with `run-afk:` and exit code 2:
 | `the plan file`                       | the file in `plan:` cannot be read                       | fix the path, or remove `plan:`                                            |
 | `no such handoff`                     | the id is not on the board                               | correct the id                                                             |
 
-When the plan refuses every handoff, `plan` exits 2. When at least one is ready, it exits 0. A bundle
+When the plan refuses every handoff, `plan` exits 2. With `--retro` it exits 0, because the retro can run
+alone. When at least one is ready, it exits 0. A bundle
 with no open child gives no refusal. The plan prints `none: every handoff that you named is done`, and
 `plan` exits 2.
 
