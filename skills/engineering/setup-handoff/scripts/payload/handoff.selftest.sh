@@ -4264,6 +4264,9 @@ chk_contains "a typo'd flag AFTER a valid one is refused too" \
 # The board path in hook messages, in its own file for the same reason.
 # shellcheck disable=SC1091
 . "$HERE/boardpath.selftest.sh"
+# One credential through every write path, in its own file for the same reason.
+# shellcheck disable=SC1091
+. "$HERE/writescan.selftest.sh"
 
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]
