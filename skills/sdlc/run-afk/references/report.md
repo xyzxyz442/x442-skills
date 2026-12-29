@@ -46,7 +46,9 @@ worktree before you discard the handoff.
 - **A denied call alone changes no word.** The report lists each denied call under `Denied`.
 - **A handoff that is not PASS does not stop the run.** Its dependents become BLOCKED. Two GAP
   results in a row stop the run.
-- **A gap is never a pass.**
+- **A gap is never a pass.** When a review does not count because it changed something, the note still
+  names its answer, such as `(fix, findings 1)`. The findings are in the `structured_output` of the last
+  `result` line of `session.jsonl`, in the review folder of the run. Read them before you decide.
 
 ## The report
 
