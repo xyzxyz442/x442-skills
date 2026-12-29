@@ -34,6 +34,16 @@ from pathlib import Path
 
 PRE_STATE = "pre-state"
 GRADED_KINDS = ("post-state", "precondition", "behavioral", PRE_STATE)
+# What no grader may inherit. HANDOFF_BOARD_PATH points the handoff CLI at a real board. A git config
+# in the environment beats the one of a scratch repo: `run-afk` sets core.hooksPath this way, and an
+# installer under test then writes into the guard folder of that run.
+NOT_INHERITED = (
+    "HANDOFF_",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_KEY_",
+    "GIT_CONFIG_VALUE_",
+    "GIT_CONFIG_PARAMETERS",
+)
 
 
 def scripted_cases(workspace: Path) -> list[dict]:
@@ -98,8 +108,7 @@ def grade_case(
         ],
         capture_output=True,
         text=True,
-        # A grader that drives the handoff CLI must never follow HANDOFF_BOARD_PATH to a real board.
-        env={k: v for k, v in os.environ.items() if not k.startswith("HANDOFF_")},
+        env={k: v for k, v in os.environ.items() if not k.startswith(NOT_INHERITED)},
     )
     try:
         result = json.loads(grading.read_text())

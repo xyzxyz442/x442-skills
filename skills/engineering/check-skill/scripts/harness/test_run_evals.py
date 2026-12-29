@@ -81,6 +81,35 @@ class RunEvals(unittest.TestCase):
             r = self.run_evals("--root", str(self.root))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_a_grader_writes_no_hook_into_the_folder_of_its_caller(self):
+        # An AFK run sets core.hooksPath through these variables. A grader that runs an
+        # installer in a scratch repo would then write into the guard of that run.
+        self.repo({"wired": ("post-state", "done.txt")})
+        (self.ws / "grade.py").write_text(
+            "import subprocess\n"
+            "found = subprocess.run(['git', 'config', 'core.hooksPath'], text=True,\n"
+            "    capture_output=True).stdout.strip()\n"
+            "if found:\n"
+            "    open(found + '/post-commit', 'a').write('x')\n" + GRADER
+        )
+        for name in ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
+            with self.subTest(name):
+                hooks = Path(self._tmp.name) / name
+                hooks.mkdir()
+                pair = {
+                    "GIT_CONFIG_PARAMETERS": f"'core.hooksPath'='{hooks}'",
+                    "GIT_CONFIG_COUNT": "1",
+                }
+                env = {
+                    name: pair[name],
+                    "GIT_CONFIG_KEY_0": "core.hooksPath",
+                    "GIT_CONFIG_VALUE_0": str(hooks),
+                }
+                with mock.patch.dict(os.environ, env):
+                    r = self.run_evals("--root", str(self.root))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(list(hooks.iterdir()), [])
+
     def test_pre_state_case_that_passes_untouched_is_a_problem(self):
         self.repo({"wrong": ("pre-state", "done.txt")})
         r = self.run_evals("--root", str(self.root))
