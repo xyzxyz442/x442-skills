@@ -745,11 +745,11 @@ class Run:
         if res.end != "ok":
             return
         if guard.altered(folder / "hooks"):
-            rec.review_gap = "the review changed a guard hook"
+            rec.review_gap = self.void("the review changed a guard hook", res)
             return
         after = self.state_of(rec)
         if after != before:
-            rec.review_gap = "the review changed the worktree"
+            rec.review_gap = self.void("the review changed the worktree", res)
             files = [f for f in after[2].splitlines() if f not in before[2]]
             self.note(
                 f"the review of {rec.doc.id} changed the worktree",
@@ -759,6 +759,18 @@ class Run:
         rec.verdict = review.read(res.data)
         if rec.verdict is not None:
             rec.verdicts.append(rec.verdict)
+
+    @staticmethod
+    def void(why: str, res) -> str:
+        """The gap of a review that does not count, with its answer if it gave one.
+
+        Only the word and a count: the board has not scanned the text of a finding.
+        """
+        said = review.read(res.data)
+        if said is None:
+            return why
+        count = len(said.findings)
+        return f"{why}, so its answer does not count ({said.word}, findings {count})"
 
     def state_of(self, rec: Rec) -> tuple:
         """What a review must leave as it was: the commit, the branch, the files and the result."""

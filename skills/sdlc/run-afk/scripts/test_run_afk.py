@@ -1684,7 +1684,12 @@ class Reviews(Fast):
                 out = self.outcomes()[f"job{n}-handoff"]
                 self.assertEqual(
                     (out["word"], out["reason"], out["verdict"]),
-                    ("GAP", "the review changed the worktree", None),
+                    (
+                        "GAP",
+                        "the review changed the worktree, so its answer does not count"
+                        " (ship, findings 0)",
+                        None,
+                    ),
                 )
 
     def test_a_review_that_changes_a_guard_hook_is_void(self):
@@ -1695,8 +1700,26 @@ class Reviews(Fast):
         out = self.run_one(self.build(), verdict_line(run=run))
         self.assertEqual(
             (out["word"], out["reason"], out["merged"]),
-            ("GAP", "the review changed a guard hook", False),
+            (
+                "GAP",
+                "the review changed a guard hook, so its answer does not count"
+                " (ship, findings 0)",
+                False,
+            ),
         )
+
+    def test_the_report_names_the_answer_of_a_void_review(self):
+        run = 'echo "# x" >> "$(git config core.hooksPath)/post-commit"'
+        out = self.run_one(self.build(), verdict_line("fix", 1, run=run))
+        self.assertEqual(
+            (out["word"], out["verdict"], out["findings"]), ("GAP", None, 0)
+        )
+        self.assertIn("(fix, findings 1)", (self.runs()[-1] / "report.md").read_text())
+
+    def test_a_void_review_with_no_usable_answer_names_none(self):
+        run = 'echo "# x" >> "$(git config core.hooksPath)/post-commit"'
+        out = self.run_one(self.build(), verdict_line("fix", 0, run=run))
+        self.assertEqual(out["reason"], "the review changed a guard hook")
 
     def test_a_file_that_git_ignores_does_not_void_the_review(self):
         build = self.build(pre=("echo 'cache/' > .gitignore",))
