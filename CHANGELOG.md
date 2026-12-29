@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.28.0](https://github.com/xyzxyz442/x442-skills/compare/v0.27.0...v0.28.0) (2026-12-29)
+
+### 🚀 Features
+
+- **feature:** add the retro option to the afk command ([d112cad](https://github.com/xyzxyz442/x442-skills/commit/d112cad72d793d164bc8352fa98a0ebc8f669254))
+- **feature:** add the x442-run-rsi alias ([bb69e2d](https://github.com/xyzxyz442/x442-skills/commit/bb69e2d02499ea2e7b6ca56b26574d9405b45b63))
+- **feature:** file a retro record and its picks from an afk run ([a8981a9](https://github.com/xyzxyz442/x442-skills/commit/a8981a9ef3ef2fce1b284a35b43a0a069a7763e4))
+- **feature:** lower the handoffs of one afk run and retry its usage read ([f0f4ce0](https://github.com/xyzxyz442/x442-skills/commit/f0f4ce011dc67993149e47253979419b7558cbed))
+- **feature:** prepare and check the retro of an afk run ([1047f17](https://github.com/xyzxyz442/x442-skills/commit/1047f175272db6723c6be78f727f77fff8f7869b))
+- **feature:** run a retro after the queue of an afk run ([623d2ff](https://github.com/xyzxyz442/x442-skills/commit/623d2ff1b0751c672e0a3d00177e7ff25e39db5c))
+
+### 🐞 Bug Fixes
+
+- **bug:** ask on two reads in a quoted heredoc that feeds a shell ([0de9261](https://github.com/xyzxyz442/x442-skills/commit/0de926102527e796b0075c0e807f91b957490e70))
+- **bug:** check each operand only in a heredoc that a shell runs ([d0d762a](https://github.com/xyzxyz442/x442-skills/commit/d0d762a526c59cd0a9f0551931f6a41031f90fc4))
+- **bug:** give the generated guard case the fixture folder that the runner needs ([58c61ff](https://github.com/xyzxyz442/x442-skills/commit/58c61ffae4a18bcdb43033bac741ac25c298964b))
+- **bug:** judge each script that a shell runs inside a command ([86f50e4](https://github.com/xyzxyz442/x442-skills/commit/86f50e48a4ca0979f7d67ac7a76161b183bcf33b))
+- **bug:** keep a neighbour hook in a group that holds ours ([60c11e3](https://github.com/xyzxyz442/x442-skills/commit/60c11e3e649ce7ee5aa0d102b58a43a2e5db9f78))
+- **bug:** keep the git settings of the caller out of the harness graders ([237b447](https://github.com/xyzxyz442/x442-skills/commit/237b4478d1e54fa90e5d99fc8429013f2143c075))
+- **bug:** keep the matcher of a neighbour hook in the secret guard ([d425c9a](https://github.com/xyzxyz442/x442-skills/commit/d425c9a47d145e7ae31cd877c05015dd0d983f84))
+- **bug:** name the answer of an afk review that does not count ([0c5d133](https://github.com/xyzxyz442/x442-skills/commit/0c5d1339ebeeb5615377bda1e7d7e3ffbe4a2220))
+- **bug:** resolve the review findings of the retro loop ([d7f6ec0](https://github.com/xyzxyz442/x442-skills/commit/d7f6ec06a9181274c57969f0969e258c55b31ce0))
+- **bug:** send every handoff write path through the one credential scanner ([f1960d1](https://github.com/xyzxyz442/x442-skills/commit/f1960d12412e454ff0586f4b105b06e0d86b6c35))
+
+### 📚 Documentation
+
+- **docs:** correct the call time in the research skill ([888d6bb](https://github.com/xyzxyz442/x442-skills/commit/888d6bb4b029f912502b8c9ce3e06105c6bb07d1))
+- **docs:** describe the retro run ([17b5840](https://github.com/xyzxyz442/x442-skills/commit/17b58402daec3187d51b388b1de2353f74ded815))
+- **docs:** plan the secret guard shell oracle test ([3658af5](https://github.com/xyzxyz442/x442-skills/commit/3658af5223cb33602f4d9bd9e9124ef7bf1b3805))
+
+### 🧪 Tests
+
+- **test:** add a generated shell-judged test of the secret guard ([678076b](https://github.com/xyzxyz442/x442-skills/commit/678076b55eac9ea1e5fc10a2bf03b6e2e3391d33))
+- **test:** grade the generated guard test in the secret guard harness ([6f3d024](https://github.com/xyzxyz442/x442-skills/commit/6f3d0249dc136cf17d847c292f83319951196276))
+
 ## [0.27.0](https://github.com/xyzxyz442/x442-skills/compare/v0.26.0...v0.27.0) (2026-12-28)
 
 ### 🚀 Features
