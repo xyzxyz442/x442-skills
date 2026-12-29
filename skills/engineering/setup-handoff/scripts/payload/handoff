@@ -1731,13 +1731,18 @@ log_secret_override() { # doc-path label hits reason
 # The override is a FLAG WITH A REASON, not a bare bypass: a scanner on the write path will produce
 # false positives (see the two shapeless rules above), and the honest answer to that is a recorded
 # decision rather than a silent hole. Callers log the reason onto the doc's Activity log.
-die_on_secret() { # where hits
+#
+# A command with no `--force-secret` passes `no-override`, so the message does not name a flag that
+# the command refuses.
+die_on_secret() { # where hits [no-override]
+  local way_out="re-run with: --force-secret \"<why this is safe>\""
+  [ "${3:-}" != no-override ] || way_out="reword the text; this command has no override."
   die "$1 looks like it contains a credential — matched: $(printf '%s' "$2" | tr '\n' ' ' | sed 's/ $//').
        Nothing was written. Redact it and re-run, recording the credential's NAME (env var or
        secret-manager reference) rather than its value.
        If this value has already been in a file on this board, redacting it now does NOT remove
        it from that file's history — treat it as disclosed and rotate it.
-       If this is a false positive, re-run with: --force-secret \"<why this is safe>\""
+       If this is a false positive, $way_out"
 }
 
 # Ask the write-path scanner about files that are not on the board. A tool that files a doc can check
@@ -2254,6 +2259,17 @@ cmd_new() {
         ;;
     esac
   done
+  # The values as given, before any check below can print one or change its shape: --env and the id
+  # are lowercased, and --reviewer, --home and --ref are written after the scan of the rendered doc.
+  local fields
+  fields="$(printf '%s\n' "$id" "$title" "$audience" "$severity" "$environment" "$note" "$children" \
+    "$depends" "$reviewer" "$home" "$ext_ref")"
+  if [ -z "$force_secret" ]; then
+    local field_hits
+    if field_hits="$(scan_secrets <<< "$fields")"; then
+      die_on_secret "a value given to 'handoff new'" "$field_hits"
+    fi
+  fi
   case " $VALID_SENSITIVITY " in *" $sensitivity "*) ;; *) die "bad --sensitivity: $sensitivity (use ${VALID_SENSITIVITY// /|})" ;; esac
   # ADR 0017 — the repository whose tracker owns this handoff's issue. Pinned here and never changed:
   # `audience` moves with whoever acts next, the issue does not. Resolved before --ref, because the
@@ -2520,10 +2536,11 @@ cmd_new() {
   # The write path's scanner (ADR 0005). Everything above rendered into $staged; the board is still
   # untouched, so a refusal here leaves no half-created doc, no index entry, and nothing to clean up.
   local hits=""
-  # `spec:` and `plan:` are written after this scan, so the values are scanned here with the
-  # rendered doc.
+  # `spec:`, `plan:` and some of the fields are written after this scan, so the values are scanned
+  # here with the rendered doc.
   if hits="$({
     cat "$staged"
+    printf '%s\n' "$fields"
     [ -z "$spec" ] || printf 'spec: %s\n' "$spec"
     [ -z "$plan" ] || printf 'plan: %s\n' "$plan"
   } | scan_secrets)"; then
@@ -2989,6 +3006,12 @@ cmd_export() {
       *) die "unknown flag: $1" ;;
     esac
   done
+  # The recipient goes into the doc and the lease, and not into the brief that is scanned below. No
+  # override: a name that looks like a credential is a mistake.
+  local to_hits
+  if to_hits="$(scan_secrets <<< "$to")"; then
+    die_on_secret "the --to value" "$to_hits" no-override
+  fi
 
   local f
   f="$(doc_of "$id")" || no_such "$id"
@@ -3564,6 +3587,22 @@ export_bundle() { # id doc to outdir do_claim force-secret-reason
   [ -z "$restricted" ] \
     || die "cannot export bundle $id — restricted child(ren):$restricted. A restricted unit is never handed to an external executor. Nothing was written; split it out of the bundle, or do the whole bundle in a session with board access."
 
+  # The cover leaves the board like a brief does, so it gets the same scan, and in this pre-flight:
+  # a refusal after the first child would leave half the bundle out.
+  local hits=""
+  if hits="$({
+    meta "$f" title
+    doc_section "$f" Bundle
+    doc_section "$f" Sequencing
+    while IFS= read -r kid; do
+      [ -n "$kid" ] || continue
+      kf="$(doc_of "$kid" 2> /dev/null || true)"
+      [ -n "$kf" ] && [ -f "$kf" ] && meta "$kf" title
+    done <<< "$kids"
+  } | scan_secrets)"; then
+    [ -n "$force_secret" ] || die_on_secret "the bundle cover for $id" "$hits"
+  fi
+
   if [ "$do_claim" -eq 1 ]; then
     local busy=""
     while IFS= read -r kid; do
@@ -3625,6 +3664,10 @@ export_bundle() { # id doc to outdir do_claim force-secret-reason
   fi
   set_field "$f" delegated_to "${to:-unassigned}"
   set_field "$f" delegated_at "$(today)"
+  if [ -n "$force_secret" ] && [ -n "$hits" ]; then
+    log_secret_override "$f" "outbound secret-scan OVERRIDDEN on export" "$hits" "$force_secret"
+    echo "⚠️  Outbound secret scan overridden — recorded on $id's activity log." >&2
+  fi
   log_activity "$f" "exported as a bundle cover for ${to:-an external executor} ($n child brief(s))"
 
   echo "Wrote $cover and $n child brief(s) in $dest_dir"
@@ -4098,6 +4141,12 @@ cmd_claim() {
   local _a
   for _a in "$@"; do reject_unknown_flag "$_a" "the note is a trailing positional, not a flag"; done
   local note="${*:-}"
+  # The note goes into the lease, which a shared board commits and pushes, so it reaches git history
+  # as a doc does. Before anything prints or writes it.
+  local note_hits
+  if note_hits="$(scan_secrets <<< "$note")"; then
+    die_on_secret "the claim note" "$note_hits" no-override
+  fi
   # Resolve the doc BEFORE deriving the lock key. The key is a pure function of the id, so an
   # unresolvable id would otherwise mint a lease for a doc that does not exist.
   local f doc_path
@@ -6408,7 +6457,7 @@ cmd_approve() { # <id> --decision approve|approve-with-changes|reject [--note TE
   if hits="$(printf '%s\n' "$note" | scan_secrets)"; then
     [ -n "$keytmp" ] && rm -f "$keytmp"
     rm -f "$base"
-    die_on_secret "the approval note on $id" "$hits"
+    die_on_secret "the approval note on $id" "$hits" no-override
   fi
 
   local hash when msg sig block t
@@ -6740,6 +6789,11 @@ cmd_release() {
   if [ "$reviewer_set" = 1 ] && [ "$for_review" != 1 ]; then
     die "--reviewer names who reviews the work you are handing back, so it needs --for-review. To retarget a doc you are not handing back, edit its reviewer under your lease."
   fi
+  # Before validate_reviewer, whose message prints the value. The scan further down records an override.
+  local reviewer_hits
+  if [ -z "$force_secret" ] && reviewer_hits="$(scan_secrets <<< "$reviewer")"; then
+    die_on_secret "the --reviewer value" "$reviewer_hits"
+  fi
   [ "$reviewer_set" = 1 ] && { reviewer="$(validate_reviewer "$reviewer")" || exit 3; }
 
   local f
@@ -6774,9 +6828,9 @@ cmd_release() {
   # touches a lease. `release` is the command that most often carries pasted output — an evidence
   # line is frequently a copied terminal session, and terminal sessions are where credentials
   # appear. Everything a release can put into the permanently-committed doc goes through here:
-  # the evidence, the blocker, and the free-text note.
+  # the evidence, the blocker, the reviewer, and the free-text note.
   local rel_hits=""
-  if rel_hits="$(printf '%s\n%s\n%s\n%s\n' "$verified_by" "$blocked_on" "$ruled_out" "$note" | scan_secrets)"; then
+  if rel_hits="$(printf '%s\n' "$verified_by" "$blocked_on" "$ruled_out" "$reviewer" "$note" | scan_secrets)"; then
     if [ -z "$force_secret" ]; then
       die_on_secret "the release of $id" "$rel_hits"
     fi

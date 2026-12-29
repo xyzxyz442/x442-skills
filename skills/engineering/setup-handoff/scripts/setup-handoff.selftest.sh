@@ -491,6 +491,36 @@ chk "a clean doc passes the sweep" "0" "$(sweep)"
 printf '\nx \377 key %s\n' "$SW_TOKEN" >> "$SW/.agents/handoff/sweep-handoff.md"
 chk "a credential after an invalid byte is found" "1" "$(sweep)"
 
+printf '\nthe credential sweep reads a recorded override as the CLI wrote it\n'
+OV="$(mkparentrepo)"
+"$INSTALLER" "$OV" --tools claude --primary none > /dev/null 2>&1
+OV_KEY="AKIA$(printf 'D%.0s' $(seq 1 16))"
+ov_new() { # id text reason
+  (cd "$OV" && HANDOFF_NONINTERACTIVE=1 bash .agents/handoff/handoff new "$1" --title T --audience x --note "$2" --force-secret "$3") > /dev/null 2>&1
+}
+ov_new two "$OV_KEY and $SW_TOKEN" "vendor samples"
+# The reason is free text. It names a rule, and the doc gets a match of that rule by hand later.
+ov_new one "$OV_KEY" "not the same as (github-token) here"
+printf '\nkey %s\n' "$SW_TOKEN" >> "$OV/.agents/handoff/one-handoff.md"
+OV_OUT="$(bash "$HERE/verify-setup-handoff.sh" "$OV" 2>&1)"
+chk "an override of two rules waives both" "0" \
+  "$(printf '%s\n' "$OV_OUT" | grep -c 'FAIL.*two-handoff.md: matches credential')"
+chk_contains "and both stay visible" "$OV_OUT" \
+  "two-handoff.md: matches credential pattern(s) aws-access-key-id, github-token, with a recorded"
+chk_contains "a rule that only the reason names is not waived" "$OV_OUT" \
+  "[FAIL] one-handoff.md: matches credential pattern(s) github-token —"
+
+# A sweep that cannot run must say so. Silence reads as a clean board.
+NS="$(mktemp -d)"
+cp -R "$HERE/." "$NS/"
+# 1 is also the exit code of a match, and a match always has output.
+for ns_rc in 1 3; do
+  printf '#!/usr/bin/env bash\nexit %s\n' "$ns_rc" > "$NS/payload/handoff"
+  chk_contains "a sweep that ends with $ns_rc and no output is reported" \
+    "$(bash "$NS/verify-setup-handoff.sh" "$OV" 2>&1)" "the credential sweep did not run"
+done
+chk "and one that did run is not" "0" "$(printf '%s\n' "$OV_OUT" | grep -c 'sweep did not run')"
+
 printf '\nclaude command resolves without CLAUDE_PROJECT_DIR (ADR 0024)\n'
 # The claude command now opens with R="${CLAUDE_PROJECT_DIR:-<git root>}" and runs "$R/<board>/...".
 # The verifier recovers a single-repo board from that command when nothing declares it, and must

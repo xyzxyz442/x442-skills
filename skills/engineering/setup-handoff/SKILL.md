@@ -735,11 +735,11 @@ shell in its siblings' sessions. Reading it needs `python3`; a board still on th
   with the document.
 - **A secret scanner sits on the CLI write path, not in a pre-commit hook (ADR 0005)** — a
   pre-commit hook has nothing to attach to on a board with no repository, which is the board most
-  likely to need it. `new`, `release`, `import --result`, and `export` all scan before writing
-  (`export` scans the RENDERED brief, closing the gap where the outbound path used to be
-  unchecked) and die naming the matched rule, never the value. `--force-secret "<reason>"`
-  overrides it on all four commands; the reason is required and recorded on the doc's Activity
-  log.
+  likely to need it. `new`, `import`, `claim`, `checkpoint`, `release`, `approve`, `move`, and
+  `export` all scan before writing (`export` scans the RENDERED brief and the cover of a bundle)
+  and die naming the matched rule, never the value. `--force-secret "<reason>"` overrides it; the
+  reason is required and recorded on the doc's Activity log. `claim`, `approve`, and the `--to` of
+  `export` have no override, so reword the text there.
 - **Three handoff types.** Each doc carries a `type:` — `coordination` (default; the lease-gated work
   item) or `standalone` (a self-contained reference/knowledge doc: porting guide, eval report,
   compaction brief). A **standalone** doc is **gate-exempt** — the `pretool-edit` hook allows editing

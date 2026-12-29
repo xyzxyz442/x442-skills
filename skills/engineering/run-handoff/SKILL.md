@@ -86,9 +86,10 @@ delegate is the judgment [`delegate-handoff`](../delegate-handoff/SKILL.md) carr
 handoff never reaches that judgment — it is a gate above it. A `sensitivity` value that the CLI does
 not know, such as a typo, is handled as `restricted`.
 
-Keep credential VALUES out of every doc regardless of sensitivity. The write path scans `new`,
-`release`, `import`, and `import --result` for anything shaped like a credential and refuses to write it,
-naming the rule that matched, never the value. Record a credential's NAME — an env var or
+Keep credential VALUES out of every doc regardless of sensitivity. Every command that writes your
+text to the board, or sends it off the board, scans it for anything shaped like a credential. That
+includes the note of `claim`, because a shared board commits the lease. A match is refused by the
+name of its rule, never the value. Record a credential's NAME — an env var or
 secret-manager reference — never its value.
 
 ## 3. File a new handoff when work crosses a boundary

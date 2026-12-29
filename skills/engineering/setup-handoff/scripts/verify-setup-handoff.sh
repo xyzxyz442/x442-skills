@@ -935,15 +935,28 @@ for name, r in sorted(rules.items()):
   fi
 fi
 
-# The audit half of the write-path scanner (ADR 0005). The rules are LIFTED OUT OF THE SHIPPED CLI
-# rather than restated here: two copies of a credential-pattern list is two copies that drift, and
-# the one that drifts is always the one nobody runs interactively. The CLI cannot simply be sourced
-# — the board's own copy may be an older payload that has no scanner at all, which is precisely the
-# board this sweep is for — so its rules table is read as data.
+# The audit half of the write-path scanner (ADR 0005). It ASKS the shipped CLI, `handoff scan`, and
+# holds no matching code: a second copy of the loop missed a fix that the first one had. It asks the
+# payload beside this script and not the board's own copy, which may be too old to have `scan` —
+# precisely the board this sweep is for. One call for every doc, because each call starts a CLI.
 #
 # The sweep catches what the write path cannot: a secret pasted into a doc by hand, or committed
 # before this payload was installed. It never prints what it matched, only which rule fired.
-SECRET_RULES="$(awk "/cat << 'RULES'/{f=1;next} f&&/^RULES\$/{exit} f" "$SCRIPT_DIR/payload/handoff" 2> /dev/null)"
+BOARD_DOCS="$(find "$HD" -maxdepth 3 -name '*-handoff.md' 2> /dev/null)"
+SECRET_HITS="" # "<doc path>: rule, rule" on each line
+if [ -n "$BOARD_DOCS" ]; then
+  scan_args=()
+  while IFS= read -r doc; do scan_args+=("$doc"); done <<< "$BOARD_DOCS"
+  # The caller's board settings must not reach a call that is about files.
+  SECRET_HITS="$(env -u HANDOFF_GROUP HANDOFF_BOARD_PATH="$SCRIPT_DIR/payload" \
+    bash "$SCRIPT_DIR/payload/handoff" scan "${scan_args[@]}" 2> /dev/null)"
+  # 0 is clean, and 1 with output is a match. Anything else means that no doc was checked, which is
+  # not a pass.
+  case "$?:${SECRET_HITS:+hits}" in
+    0: | 1:hits) ;;
+    *) bad doc.secret.scan "the credential sweep did not run — $SCRIPT_DIR/payload/handoff scan failed, so no doc was checked" ;;
+  esac
+fi
 # The CLI's own reader of the sensitivity field, taken from the payload, so the two cannot disagree.
 eval "$(sed -n '/^# sensitivity-read:begin/,/^# sensitivity-read:end/p' "$SCRIPT_DIR/payload/handoff")"
 NOW_S="$(date +%s)"
@@ -1041,24 +1054,23 @@ while IFS= read -r doc; do
   # Credential sweep. A FAIL, not a warning, and the only one in this advisory section: everything
   # else here describes a board that is merely hard to work with, and this one describes material
   # that is already in git history and needs rotating, not editing.
-  if [ -n "$SECRET_RULES" ]; then
+  dfound="$(DOC="$doc: " awk 'index($0, ENVIRON["DOC"]) == 1 { print substr($0, length(ENVIRON["DOC"]) + 1); exit }' <<< "$SECRET_HITS")"
+  if [ -n "$dfound" ]; then
     dhits="" dwaived=""
-    while IFS="$(printf '\t')" read -r srule sre; do
-      [ -n "$srule" ] || continue
-      # Bytes, not characters, as the CLI's scan_secrets reads: one invalid byte hides the rest of its
-      # line from grep in a UTF-8 locale.
-      LC_ALL=C grep -Eq -- "$sre" "$doc" 2> /dev/null || continue
+    # Every rule that a recorded override names: the list in the first brackets after its label. The
+    # reason that follows is free text and waives nothing.
+    dover=" $(LC_ALL=C sed -n 's/^- [0-9-]* — [a-z ]*secret-scan OVERRIDDEN[a-z ]*(\([^)]*\)) — .*/\1/p' "$doc" 2> /dev/null | tr '\n' ' ') "
+    for srule in ${dfound//,/}; do
       # An override the CLI recorded on this doc's own activity log, naming this same rule, is a
       # decision somebody made and signed. Reporting it as a FAIL forever would mean a board with
       # one legitimate vendor example key can never come back clean, and a check that can never
       # pass gets ignored wholesale. It stays visible as a warning — never silent — because the
       # decision is auditable, not because it is right.
-      if grep -q "secret-scan OVERRIDDEN.*($srule" "$doc" 2> /dev/null; then
-        dwaived="${dwaived:+$dwaived, }$srule"
-      else
-        dhits="${dhits:+$dhits, }$srule"
-      fi
-    done <<< "$SECRET_RULES"
+      case "$dover" in
+        *" $srule "*) dwaived="${dwaived:+$dwaived, }$srule" ;;
+        *) dhits="${dhits:+$dhits, }$srule" ;;
+      esac
+    done
     [ -n "$dhits" ] \
       && bad doc.secret.detected "$dname: matches credential pattern(s) $dhits — this doc is in git history, so redact it AND rotate the credential. (Never paste the value into a handoff; record its name.)"
     [ -n "$dwaived" ] \
@@ -1185,7 +1197,7 @@ while IFS= read -r doc; do
     upd_s="$(date -j -f '%Y-%m-%d' "$upd" +%s 2> /dev/null || date -d "$upd" +%s 2> /dev/null || echo "")"
     [ -n "$upd_s" ] && [ "$(((NOW_S - upd_s) / 86400))" -gt 30 ] && SCHEMA_STALE=$((SCHEMA_STALE + 1))
   fi
-done <<< "$(find "$HD" -maxdepth 3 -name '*-handoff.md' 2> /dev/null)"
+done <<< "$BOARD_DOCS"
 
 if [ "$SCHEMA_DOCS" -eq 0 ]; then
   ok board.docs.none "no handoff docs on this board yet — nothing to check"
