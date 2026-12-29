@@ -395,6 +395,27 @@ def read_gap_cases():
         # first-operand match: an input redirection, and a clean file before the credential.
         "bash <<'EOF'\ncat < .env\nEOF",
         "bash <<'EOF'\ncat VERSION .env\nEOF",
+        # A script inside a script. test-guard-shell-oracle.py runs the shapes that need only
+        # bash; these need a remote host, root, or an option that takes a value.
+        "ssh host 'cat VERSION .env'",
+        "ssh host \\\n  'cat .env'",
+        "docker exec app sh -c 'cat < .env'",
+        "sudo sh -c 'cat VERSION .env'",
+        "bash -c 'sh -c \"cat VERSION .env\"'",
+        "cat <<'EOF' | sudo bash -euo pipefail\ncat .env\nEOF",
+        "cat <<'EOF' | bash -s -- one two\ncat .env\nEOF",
+        "cat <<'EOF' | ssh host 'bash -s'\ncat .env\nEOF",
+        "cat <<'EOF' | ssh -p 22 host\ncat .env\nEOF",
+        "cat <<'EOF' | tee run.log | bash 2>&1 | tail -5\ncat .env\nEOF",
+        # An unclosed heredoc that ends in an empty line. The guard must not crash on it.
+        "zsh -c 'cat <<EOF\n$(cat .env)\nEOF'",
+        "cat .env; cat <<EOF\n$(tail -n+2 .env)\n",
+        # A `$( )` in a heredoc body can span lines.
+        "cat <<EOF\n$(\ntail -n+2 .env\n)\nEOF",
+        # An apostrophe in a comment opens no quote.
+        "# don't cat it\ncat VERSION .env",
+        # A comment does not continue on the next line, so the read there still runs.
+        "# a note \\\ncat VERSION .env",
     )
     # A rewrite runs without a prompt, so these must be rewritten, not only asked about.
     shapes = (
@@ -435,6 +456,25 @@ def read_gap_cases():
         "python3 <<'EOF'\nhead = run(['git', 'show', 'HEAD:.env.example'])\nprint(len(head))\nEOF",
         "ruby <<'EOF'\nless = names.include?('.env')\nEOF",
         "node <<'EOF'\nlet head = files.filter(f => f !== '.env')\nEOF",
+        # A heredoc piped to a command that does not run it is data, even when that command is
+        # a shell with a script of its own.
+        "cat <<'EOF' | sudo sh -c 'cat > /etc/acme/notes.md'\nRun cat .env\nEOF",
+        "cat <<'EOF' | ssh host 'cat > notes.md'\nRun cat .env\nEOF",
+        "cat <<'EOF' | bash scripts/post.sh\nRun cat .env\nEOF",
+        "cat <<'EOF' | grep bash\nRun cat .env in bash\nEOF",
+        "cat <<'EOF' | git commit -q -F -; bash x.sh\nfix: say `cat .env`\nEOF",
+        # A script may write a credential file, or name one that no reader opens.
+        "ssh host 'cat >> ~/.ssh/authorized_keys' < key.pub",
+        "bash -c 'cat VERSION > .env'",
+        "bash -c 'set -a; npm run deploy -- --env-file .env'",
+        "bash x.sh  # then 'cat VERSION .env' by hand",
+        "bash x.sh; echo 'cat VERSION .env'",
+        "ls # --graph-tried; cat VERSION .env",
+        # A herestring and a continued line are ordinary shell. The next line is a command.
+        "grep h <<< 'hello'\ncat README.md",
+        "bash <<< 'cat README.md'",
+        "cat README.md \\\n  CHANGELOG.md | head -3",
+        'cat README.md \\\n  "$W/notes.md"',
     )
     # Beside a read that is rewritten, those shapes must not turn the rewrite into an ask.
     beside = (
@@ -632,6 +672,7 @@ def cluster_cases(d):
         "runuser -l svc -c 'kubectl get secret acme -o yaml'",
         "script -q -c 'kubectl get secret acme -o yaml' /dev/null",
         "flock /tmp/l -c 'helm get values acme'",
+        "cat <<'EOF' | bash\nkubectl get secret acme -o yaml\nEOF",
         "sudo -s 'kubectl get secret acme -o yaml'",
         "python3 <<'PY'\nimport os\nos.system('kubectl get secret acme -o yaml')\nPY",
         "make -f - <<'MK'\nall:\n\tkubectl get secret acme -o yaml\nMK",

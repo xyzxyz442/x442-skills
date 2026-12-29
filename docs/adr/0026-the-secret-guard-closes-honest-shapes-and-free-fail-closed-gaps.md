@@ -29,6 +29,8 @@ prompts on honest commands that ADR 0009 warns get a guard switched off.
 - a binary reached through a variable, an alias or a wrapper script (`k=kubectl; $k get …`);
 - an interpreter one-liner (`python3 -c "os.system('kubectl …')"`, `perl -e 'system(…)'`);
 - a script file written and then run;
+- a script written inside a group that is piped to a shell (`{ cat <<'EOF' … } | bash`), because
+  the guard does not pair a group with its pipe;
 - quoting or encoding games whose only fix would add prompts to honest commands.
 
 A test pins the interpreter one-liner as not asked about, so the limit is a decision, not an
@@ -74,6 +76,18 @@ exception below.
   redacts no less than before. A differential over 2,242 generated documents showed no regression.
   One more undescribed "redaction regression" finding could not be reproduced and was not
   guessed at. The user shipped with it open.
+
+## Applied in payload 44
+
+- **A script inside a script:** the guard collects each text that a shell runs. That is a heredoc
+  body, a runner's quoted argument, a herestring, or text piped to a shell. It judges each one with
+  the same per-stage check, at any depth. Before, `bash -c 'cat VERSION .env'` ran raw, because only
+  the first operand was read.
+- **Lines read as the shell reads them:** a herestring (`<<<`) has no body, a backslash joins two
+  lines, and a comment runs nothing. A continued read asks only for a file known to hold a
+  credential, so an honest continued command gets no new prompt.
+- **Evidence for test 2:** a replay of 69,982 real commands gave no new prompt. Two commands that
+  asked before now run, because the read was in a comment.
 
 ## Considered options
 
