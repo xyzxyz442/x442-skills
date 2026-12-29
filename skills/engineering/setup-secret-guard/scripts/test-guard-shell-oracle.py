@@ -49,7 +49,14 @@ VALUE = "FAKEoracleValue0123456789abcdef"
 # Shapes that ADR 0026 puts out of scope. The test names each one and does not fail on it.
 # Key: (read name, wrapper name). Value: the reason. A shape belongs here only with a reason
 # that cites the ADR.
-OUT_OF_SCOPE = {}
+_GROUP_PIPE = (
+    "ADR 0026: a script written inside a group and piped to a shell is not a shape of ordinary "
+    "work, and the fix is not free, because the guard does not pair a group with its pipe"
+)
+OUT_OF_SCOPE = {
+    (read, "group-pipe-bash"): _GROUP_PIPE
+    for read in ("cat", "head", "tail", "redirect", "clean-first", "continued")
+}
 
 # ------------------------------------------------------------------------- the grammar
 
@@ -59,6 +66,7 @@ READS = [
     ("tail", "tail -n 1 .env"),
     ("redirect", "cat < .env"),
     ("clean-first", "cat VERSION .env"),
+    ("continued", "cat VERSION \\\n.env"),
 ]
 
 # {R} is the read. {S} is the suffix. A heredoc wrapper puts the suffix on its opener line,
@@ -77,6 +85,16 @@ WRAPPERS = [
     ("case-in-sub", "echo $(case x in x) {R};; esac){S}"),
     ("heredoc-unquoted", "cat <<EOF{S}\n$({R})\nEOF"),
     ("heredoc-quoted-bash", "bash <<'EOF'{S}\n{R}\nEOF"),
+    ("heredoc-pipe-bash", "cat <<'EOF' | bash{S}\n{R}\nEOF"),
+    ("heredoc-pipe-next-line", "cat <<'EOF' |\n{R}\nEOF\nbash{S}"),
+    ("group-pipe-bash", "{ cat <<'EOF'\n{R}\nEOF\n} | bash{S}"),
+    ("heredoc-nested-script", "bash <<'EOF'{S}\nbash -c '{R}'\nEOF"),
+    ("script-single", "bash -c '{R}'{S}"),
+    ("script-double", 'bash -c "{R}"{S}'),
+    ("script-second-step", "bash -c 'cd . && {R}'{S}"),
+    ("herestring-bash", "bash <<< '{R}'{S}"),
+    ("after-herestring", "cat <<< hello\n{R}{S}"),
+    ("echo-pipe-bash", "echo '{R}' | bash{S}"),
 ]
 
 PREFIXES = [

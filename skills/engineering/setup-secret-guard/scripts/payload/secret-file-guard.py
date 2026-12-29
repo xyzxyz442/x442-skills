@@ -132,7 +132,8 @@ ASK_RE = re.compile("|".join(ASK_PATTERNS), re.IGNORECASE)
 EXTRACT_RE = re.compile(EXTRACT_VERBS, re.IGNORECASE)
 FILTER_RE = re.compile(FILTER_VERBS, re.IGNORECASE)
 
-HEREDOC_START = re.compile(r"<<-?\s*[\"\']?([A-Za-z_][A-Za-z0-9_]*)[\"\']?")
+# `<<<` is a herestring. It has no body, so the line after it is a command, not text.
+HEREDOC_START = re.compile(r"(?<!<)<<-?\s*[\"\']?([A-Za-z_][A-Za-z0-9_]*)[\"\']?")
 
 # A bare path token that looks like a secret file.
 PATH_TOKEN = r"""(?:"[^"]+"|'[^']+'|[^\s|;&><]+)"""
@@ -656,6 +657,7 @@ class HeredocBody(NamedTuple):
     end: int
     fed_to_shell: bool  # `bash <<EOF`: the body is a script
     expands: bool  # unquoted delimiter: `$( )` and backticks inside it run
+    script: bool  # a shell runs the body: `bash <<EOF`, or `cat <<EOF | bash`
 
 
 def _heredoc_bodies(cmd: str):
@@ -665,15 +667,24 @@ def _heredoc_bodies(cmd: str):
     so `cat <<EOF` around `$(kubectl get secret X -o yaml)` prints the Secret.
     """
     bodies, opened = [], None
+    # The pipeline goes on after the closing delimiter, so it is read without the bodies.
+    # `at` is the line's offset in that text.
+    text, at = strip_heredocs(cmd), 0
+    mask = _exec_mask(text)
     for line, pos, kind, marker in _heredoc_lines(cmd):
         if kind == "cmd" and marker:
             head = _marker_stage(line, marker)
             fed = bool(HEREDOC_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head))
             expands = not re.search(r"[\"']", marker.group(0))
-            opened = (pos + len(line) + 1, fed, expands)
+            script = bool(
+                SCRIPT_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head)
+            ) or _piped_to_shell(text, mask, at + marker.end())
+            opened = (pos + len(line) + 1, fed, expands, script)
         elif kind == "end" and opened:
             bodies.append(HeredocBody(opened[0], pos, *opened[1:]))
             opened = None
+        if kind == "cmd":
+            at += len(line) + 1
     if opened:
         bodies.append(HeredocBody(opened[0], len(cmd), *opened[1:]))
     return bodies
@@ -694,13 +705,19 @@ def executed_text(cmd: str) -> str:
     for line, pos, kind, _ in _heredoc_lines(cmd):
         if kind == "cmd":
             out.append(line)
-        elif kind == "body" and _expanding_body(bodies, pos):
-            if any(b.start <= pos < b.end and b.fed_to_shell for b in bodies):
+        elif kind == "body":
+            body = next((b for b in bodies if b.start <= pos < b.end), None)
+            # An unclosed heredoc can end in an empty line, which no body holds.
+            if not body or body.fed_to_shell or not body.expands:
                 continue
-            code = _exec_mask(line, start="hd")[0]
+            if pos == body.start:
+                # The whole body in one pass: a `$( )` may span lines.
+                code = _exec_mask(cmd[body.start : body.end], start="hd")[0]
+            at = pos - body.start
             out.append(
                 "".join(
-                    ch if code[k] or ch in "$`" else " " for k, ch in enumerate(line)
+                    ch if code[at + k] or ch in "$`" else " "
+                    for k, ch in enumerate(line)
                 )
             )
     return "\n".join(out)
@@ -733,6 +750,129 @@ def _scan_end(cmd: str, code, start: int, ends_at: str, comments=()) -> int:
                 depth -= 1
         j += 1
     return j
+
+
+# A shell as the command of a pipeline stage, after launchers that pass stdin through.
+_SHELL = r"(?:[\w./-]*/)?(?:ba|z|da|k|fi)?sh(?![\w./-])(?P<args>.*)"
+STAGE_SHELL_RE = re.compile(
+    r"[\s({]*(?:\w+=\S*\s+)*"
+    r"(?:(?:sudo|env|command|exec|nohup|time)\s+(?:-u\s+\S+\s+|-\S+\s+|\w+=\S*\s+)*)*"
+    + _SHELL,
+    re.S,
+)
+REMOTE_SHELL_RE = re.compile(r"(?<!\S)" + _SHELL, re.S)
+# `ssh host` with no command runs its stdin. The first group is ssh's options that take a value.
+SSH_LOGIN_RE = re.compile(
+    r"(?<![^\s(`;&|])ssh(?:\s+-[BbcDEeFIiJLlmOoPpQRSWw]\s*\S+|\s+-\w+)*\s+[^-\s]\S*\s*$"
+)
+
+
+def _runs_stdin(stage: str) -> bool:
+    """Does this pipeline stage run its stdin as a shell script?
+
+    `bash`, `bash -s -- x` and `ssh host bash` do. `bash x.sh` and `sh -c '…'` have a script
+    already, so their stdin is data: `cat <<'EOF' | ssh host 'cat > notes.md'` runs no line of
+    the note.
+    """
+    remote = REMOTE_EXEC_RE.search(stage)
+    if remote:
+        if SSH_LOGIN_RE.search(stage):
+            return True
+        found = REMOTE_SHELL_RE.search(stage, remote.end())
+    else:
+        found = STAGE_SHELL_RE.match(stage)
+    if not found:
+        return False
+    skip = False
+    for word in found.group("args").split():
+        redirect = OUT_REDIRECT.fullmatch(word)
+        if skip:
+            skip = False
+        elif redirect:
+            skip = not redirect.group(1)
+        elif word.startswith("--"):
+            continue
+        elif word[0] not in "-+" or "c" in word:
+            return False
+        elif word == "-" or "s" in word:
+            return True
+        else:
+            skip = word.endswith("o")  # `-o pipefail`, `-euo pipefail`
+    return True
+
+
+def _piped_to_shell(text: str, mask, pos: int) -> bool:
+    """Does a later stage of the pipeline holding `pos` run what it receives as a script?"""
+    code, drop, _, comments = mask
+    k = _scan_end(text, code, pos, "|", comments)
+    while text.startswith("|", k) and not text.startswith("||", k):
+        k += 2 if text.startswith("|&", k) else 1
+        while text[k : k + 1].isspace():
+            k += 1
+        end = _scan_end(text, code, k, "|", comments)
+        if _runs_stdin("".join(text[j] for j in range(k, end) if not drop[j])):
+            return True
+        k = end
+    return False
+
+
+def _quoted_words(text: str, mask, a: int, b: int):
+    """Each word in [a, b) that holds a quote, as the command receives it: quotes removed."""
+    code, drop, subst, _ = mask
+    # Whitespace in the `$( )` of `"cat $(echo x) .env"` is code, and still inside the word.
+    quoted = quoted_mask(text)[0]
+    word, has_quote = [], False
+    for k in range(a, b):
+        if text[k].isspace() and code[k] and not quoted[k]:
+            if has_quote:
+                yield "".join(word)
+            word, has_quote = [], False
+            continue
+        has_quote = has_quote or not code[k]
+        if not drop[k]:
+            word.append(subst.get(k, text[k]))
+    if has_quote:
+        yield "".join(word)
+
+
+def _scripts(cmd: str):
+    """Each text in `cmd` that a shell runs as a script of its own.
+
+    A heredoc body that feeds a shell, a quoted argument or a herestring of a runner, and a
+    quoted word piped to a shell. The caller looks for a script inside each one again.
+    """
+    for body in _heredoc_bodies(cmd):
+        if body.script:
+            yield cmd[body.start : body.end]
+    # Without the bodies, an apostrophe in a document cannot open a quote in the command.
+    text = _shell_lines(strip_heredocs(cmd), joined=True)
+    mask = _exec_mask(text)
+    code, _, _, comments = mask
+    for rx in (SCRIPT_RUNNER_RE, REMOTE_EXEC_RE):
+        for m in rx.finditer(text):
+            if code[m.start()]:
+                end = _scan_end(text, code, m.end(), "|", comments)
+                yield from _quoted_words(text, mask, m.end(), end)
+    start = 0
+    while start < len(text):
+        end = _scan_end(text, code, start, "|", comments)
+        if _piped_to_shell(text, mask, start):
+            yield from _quoted_words(text, mask, start, end)
+        start = end + 1
+
+
+def script_reads(cmd: str, seen=None):
+    """Credential-named files read by a script inside `cmd`, at any depth of nesting."""
+    seen = set() if seen is None else seen
+    found = []
+    if not SECRET_RE.search(cmd):
+        return found
+    for text in _scripts(cmd):
+        if text not in seen:
+            seen.add(text)
+            found += missed_reads(text, "", named=True, joined=True)
+            found += script_reads(text, seen)
+    return found
 
 
 TEMPLATE_FORMATS = ("jsonpath", "go-template", "template", "custom-columns")
@@ -958,8 +1098,13 @@ def route_producers(cmd: str) -> Routing:
             if not shell.executes(start):
                 body = shell.body_at(start)
                 if body:
-                    nested = body.fed_to_shell or (
-                        body.expands and re.search(r"\$\(|`", cmd[body.start : start])
+                    nested = (
+                        body.fed_to_shell
+                        or body.script
+                        or (
+                            body.expands
+                            and re.search(r"\$\(|`", cmd[body.start : start])
+                        )
                     )
                 else:
                     nested = shell.runner_before(start)
@@ -1185,7 +1330,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
     # rewriting it would corrupt the file. The exception is a `$( )` or backtick inside a body
     # with an unquoted delimiter: the shell runs it first, so a read there prints the file.
     bodies = _heredoc_bodies(cmd)
-    out, pending, fed, shell = [], None, False, False
+    out, pending, fed = [], None, False
     for line, pos, kind, marker in _heredoc_lines(cmd):
         if kind == "body" and not fed and _expanding_body(bodies, pos):
             out.append(rewrite_line(line, body=True))
@@ -1199,21 +1344,16 @@ def rewrite_reads(cmd: str, cwd: str = ""):
                     for rm in ANY_READ.finditer(line)
                     if SECRET_RE.search(rm.group(3) or rm.group("lpath"))
                 )
-                # ANY_READ takes the first operand only. `cat < .env` and `cat CLEAN .env`
-                # name a credential that it does not see. The per-stage check does.
-                # Only a shell reads a line this way. In Python, Ruby or Node `head` and `tail`
-                # are variable names, and an honest script would ask.
-                if shell:
-                    embedded.extend(
-                        p for p in missed_reads(line, cwd) if SECRET_RE.search(p)
-                    )
             out.append(line)
             continue
         if marker:
             head = _marker_stage(line, marker)
-            shell = bool(SCRIPT_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head))
-            fed = shell or bool(HEREDOC_RUNNER_RE.search(head))
+            fed = bool(HEREDOC_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head))
         out.append(rewrite_line(line))
+    # ANY_READ takes the first operand on one line. `cat < .env`, `cat CLEAN .env` and a script
+    # inside a script name a credential that it does not see. The per-stage check does. It reads
+    # only what a shell runs: in Python, Ruby or Node `head` and `tail` are variable names.
+    embedded.extend(script_reads(cmd))
     return "\n".join(out), touched, embedded
 
 
@@ -1230,7 +1370,35 @@ OUT_REDIRECT = re.compile(r"\d*(?:&>>?|>>?\|?)(\S*)")
 BARE_REDIRECT = re.compile(rf"\s*<\s*({READ_TOKEN})\s*")
 
 
-def missed_reads(cmd: str, cwd: str, limit: int = 40, guess: bool = True):
+def _shell_lines(text: str, joined: bool) -> str:
+    """`text` without its comments and, when `joined`, without its line continuations.
+
+    A comment runs nothing, and an apostrophe in one opened a quote that hid the next line. A
+    backslash at the end of a comment, or inside single quotes, continues nothing.
+    """
+    _, drop, _, comments = _exec_mask(text)
+    out, k = [], 0
+    while k < len(text):
+        if k in comments:
+            while k < len(text) and text[k] != "\n":
+                k += 1
+            continue
+        if joined and drop[k] and text[k : k + 2] == "\\\n":
+            k += 2
+            continue
+        out.append(text[k])
+        k += 1
+    return "".join(out)
+
+
+def missed_reads(
+    cmd: str,
+    cwd: str,
+    limit: int = 40,
+    guess: bool = True,
+    named: bool = False,
+    joined: bool = False,
+):
     """Credential reads the rewriter did not catch.
 
     The rewriter is one regex over a whole shell line, and the defect this exists for was
@@ -1243,23 +1411,33 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40, guess: bool = True):
     path) are skipped. A stage that holds the viewer is not: a read in the viewer's argument
     (`redact-view "$(tail -n+2 .env)"`) or beside it still runs raw, and the viewer's own
     word is no read verb.
+
+    `named=True` judges a script (see script_reads): only a credential's name counts, no file is
+    opened, and a remote read counts too. `joined=True` reads `cat a \\` and the line after it
+    as the one command they are.
     """
     found, probes = [], 0
     # Heredoc body text is a document being written, not a read being run, and asking here
     # would prompt on every note that mentions `cat .env`. Only what the shell runs is kept.
-    for stage in stages(executed_text(cmd)):
-        if REMOTE_EXEC_RE.search(stage):
+    for stage in stages(_shell_lines(executed_text(cmd), joined)):
+        if not named and REMOTE_EXEC_RE.search(stage):
             continue
         bare = BARE_REDIRECT.fullmatch(stage)
         if bare:
-            if leaks(bare.group(1), cwd, guess):
+            if (
+                SECRET_RE.search(bare.group(1))
+                if named
+                else leaks(bare.group(1), cwd, guess)
+            ):
                 found.append(bare.group(1))
             continue
         code = _exec_mask(stage)[0]
-        vm = STAGE_VERB.search(stage)
-        verb_at = vm.start(vm.lastindex) if vm else 0
-        if not vm or (verb_at < len(code) and not code[verb_at]):
+        vm = next(
+            (v for v in STAGE_VERB.finditer(stage) if code[v.start(v.lastindex)]), None
+        )
+        if not vm:
             continue  # no plain reader here, or it is quoted data rather than a command
+        verb_at = vm.start(vm.lastindex)
         # The verb's operands end where its own substitution closes: at a `)` that closes
         # more than the operands opened, or at a backtick when the verb sits inside one.
         # Later words are not its operands. A `)` that closes `$(echo 5)` or `<(echo a)`
@@ -1294,10 +1472,10 @@ def missed_reads(cmd: str, cwd: str, limit: int = 40, guess: bool = True):
                 or (tok.startswith("+") and variable)
                 or value
             )
-            if not skip and probes < limit:
+            if not skip and (named or probes < limit):
                 probes += 1
                 tok = split_closers(tok)[0]
-                if tok and leaks(tok, cwd, guess):
+                if tok and (SECRET_RE.search(tok) if named else leaks(tok, cwd, guess)):
                     found.append(tok)
             if closed:
                 break
@@ -1314,6 +1492,9 @@ def backstop(cmd: str, cwd: str, updated=None):
     which ADR 0026 rules out.
     """
     missed = missed_reads(cmd, cwd, guess=updated is None)
+    # A read continued on the next line. Only a file known to hold a credential asks here: a
+    # guess would add a prompt to honest commands that ran without one.
+    missed += missed_reads(cmd, cwd, guess=False, joined=True)
     if missed:
         emit(
             "ask",
