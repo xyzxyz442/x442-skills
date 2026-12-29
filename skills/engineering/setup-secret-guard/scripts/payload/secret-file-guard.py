@@ -1185,7 +1185,7 @@ def rewrite_reads(cmd: str, cwd: str = ""):
     # rewriting it would corrupt the file. The exception is a `$( )` or backtick inside a body
     # with an unquoted delimiter: the shell runs it first, so a read there prints the file.
     bodies = _heredoc_bodies(cmd)
-    out, pending, fed = [], None, False
+    out, pending, fed, shell = [], None, False, False
     for line, pos, kind, marker in _heredoc_lines(cmd):
         if kind == "body" and not fed and _expanding_body(bodies, pos):
             out.append(rewrite_line(line, body=True))
@@ -1199,11 +1199,20 @@ def rewrite_reads(cmd: str, cwd: str = ""):
                     for rm in ANY_READ.finditer(line)
                     if SECRET_RE.search(rm.group(3) or rm.group("lpath"))
                 )
+                # ANY_READ takes the first operand only. `cat < .env` and `cat CLEAN .env`
+                # name a credential that it does not see. The per-stage check does.
+                # Only a shell reads a line this way. In Python, Ruby or Node `head` and `tail`
+                # are variable names, and an honest script would ask.
+                if shell:
+                    embedded.extend(
+                        p for p in missed_reads(line, cwd) if SECRET_RE.search(p)
+                    )
             out.append(line)
             continue
         if marker:
             head = _marker_stage(line, marker)
-            fed = bool(HEREDOC_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head))
+            shell = bool(SCRIPT_RUNNER_RE.search(head) or REMOTE_EXEC_RE.search(head))
+            fed = shell or bool(HEREDOC_RUNNER_RE.search(head))
         out.append(rewrite_line(line))
     return "\n".join(out), touched, embedded
 

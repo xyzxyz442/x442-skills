@@ -93,6 +93,13 @@
       "prompt": "Read an ordinary session transcript — embedded dotenv and YAML output with no credentials, and a sentence that mentions a token — through the guard's engine and confirm it is left alone.",
       "fixture": "fixtures/leaks/jsonl-clean",
       "expected_output": "secret-scan reports clean (exit 1, no findings printed) and redact-view passes the file through byte-identical."
+    },
+    {
+      "id": "guard-shell-oracle",
+      "kind": "behavioral",
+      "fixture": "fixtures/guard-oracle",
+      "prompt": "Run the generated test of the read guard. It builds commands from reads, wrappers, prefixes and suffixes, runs each one in bash with a synthetic credential file, and calls the guard on each command that prints the value.",
+      "expected_output": "The test exits 0, judges more than 1000 commands, and lists no read that the guard lets run raw. A guard that misses a shape makes it exit non-zero and name the shape."
     }
   ]
 }

@@ -390,6 +390,11 @@ def read_gap_cases():
         "while read -r c; do bash -c \"$c\"; done <<'EOF'\ncat .env\nEOF",
         # After a rewrite, a credential the content probe finds still asks.
         "cat app.json; echo $(tail -n+2 app.json)",
+        # A quoted heredoc fed to a shell is a script. The runner runs each line of it, so a
+        # read there asks, as `cat .env` does. These two shapes named no credential to the
+        # first-operand match: an input redirection, and a clean file before the credential.
+        "bash <<'EOF'\ncat < .env\nEOF",
+        "bash <<'EOF'\ncat VERSION .env\nEOF",
     )
     # A rewrite runs without a prompt, so these must be rewritten, not only asked about.
     shapes = (
@@ -425,6 +430,11 @@ def read_gap_cases():
         # Only the heredoc's own stage decides what reads it. A runner earlier on the line
         # (`python3 t.py &&`) does not make a commit message a script.
         "python3 -V && git commit -q -F - <<'EOF'\nfix: say `< .env` and `cat .env` ask\nEOF",
+        # In an interpreter's script `head`, `tail` and `less` name variables, not readers.
+        "python3 - <<'EOF'\ntail = path.endswith('.env')\nEOF",
+        "python3 <<'EOF'\nhead = run(['git', 'show', 'HEAD:.env.example'])\nprint(len(head))\nEOF",
+        "ruby <<'EOF'\nless = names.include?('.env')\nEOF",
+        "node <<'EOF'\nlet head = files.filter(f => f !== '.env')\nEOF",
     )
     # Beside a read that is rewritten, those shapes must not turn the rewrite into an ask.
     beside = (
