@@ -14,6 +14,9 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
+# The leak cases below need the traps. With CI_TRAPS=off inherited, they have no trap to write to.
+unset CI_TRAPS
+
 PASS=0
 FAIL=0
 chk() { # description expected actual
@@ -119,13 +122,16 @@ else
 fi
 
 # Each job runs with traps in its environment. The fake `bash`, first on PATH, stands for a suite: it
-# prints the settings that it inherits, then runs the leak that the case names in $LEAK.
+# prints the settings that it inherits, then runs the leak that the case names in $LEAK. A leak takes
+# its folder from a trap variable with `:?`, so that with no trap it stops and writes nothing. Do not
+# ask `git config` for the folder: with no trap, it answers with the real hooks of this checkout.
 mkdir -p "$T/envbin" "$T/home" "$T/board" "$T/callerbin"
 cat > "$T/envbin/bash" << 'STUB'
 #!/bin/sh
 echo "suite ran"
 echo "board=${HANDOFF_BOARD_PATH:-none} group=${HANDOFF_GROUP:-none}"
 echo "home=$HOME entries=$(ls -A "$HOME" | wc -l | tr -d ' ') xdg=${XDG_CONFIG_HOME:-none}"
+[ "$(git config core.hooksPath)" = "${GIT_CONFIG_VALUE_0:-none}" ] && echo "git uses the trap hooks"
 eval "${LEAK:-:}"
 STUB
 printf '#!/bin/sh\necho "the real agy ran"\n' > "$T/callerbin/agy"
@@ -143,20 +149,21 @@ chk "a suite with no leak passes" 0 "$RC"
 chk "the fake suite ran" yes "$(has "$OUT" "suite ran")"
 chk "a suite does not get the board of the caller" no "$(has "$OUT" "board=$T/board")"
 chk "a suite gets a trap board" no "$(has "$OUT" "board=none")"
+chk "git in a suite uses the trap hooks folder" yes "$(has "$OUT" "git uses the trap hooks")"
 chk "a suite gets no other handoff setting" yes "$(has "$OUT" "group=none")"
 chk "a suite does not get the HOME of the caller" no "$(has "$OUT" "home=$T/home ")"
 chk "a suite gets an empty HOME" yes "$(has "$OUT" "entries=0 xdg=none")"
 
-suite 'echo x > "$HANDOFF_BOARD_PATH/leak.md"'
+suite 'echo x > "${HANDOFF_BOARD_PATH:?}/leak.md"'
 chk "a write to the board of the environment fails the job" 1 "$RC"
 chk "the report names the suite and the trap board" yes "$(has "$OUT" "TRAP verify-no-rm changed the board folder")"
 chk "the report names the file" yes "$(has "$OUT" "leak.md")"
 
 # A leak that the suite cleans up again, such as a claim and a release.
-suite 'sleep 1; echo x > "$HANDOFF_BOARD_PATH/leak.md"; rm -f "$HANDOFF_BOARD_PATH/leak.md"'
+suite 'sleep 1; echo x > "${HANDOFF_BOARD_PATH:?}/leak.md"; rm -f "${HANDOFF_BOARD_PATH:?}/leak.md"'
 chk "a write that the suite removes again fails the job" 1 "$RC"
 
-suite 'echo x > "$(git config core.hooksPath)/post-commit"'
+suite 'echo x > "${GIT_CONFIG_VALUE_0:?}/post-commit"'
 chk "a write to the hooks folder of the environment fails the job" 1 "$RC"
 chk "the report names the trap hooks folder" yes "$(has "$OUT" "TRAP verify-no-rm changed the hooks folder")"
 
