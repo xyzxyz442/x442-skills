@@ -657,7 +657,8 @@ INNER="$(printf '%s' "$NORM" | jq -r '.result // empty')"
 # the most expensive shape of failure, because it looks like an answer. There are two causes and
 # they are easy to confuse: the model genuinely lacks native function calling, or the adapter
 # exposed it no tools at all. Observed here as the latter, so the message names both.
-if printf '%s' "$INNER" | grep -qE '<tool_call>|<function='; then
+# A count, not `grep -q`: a result larger than the pipe makes that miss the match under pipefail.
+if [ "$(printf '%s' "$INNER" | grep -cE '<tool_call>|<function=')" -gt 0 ]; then
   emit --arg id "$ID" --arg a "$AGENT" --arg ad "$ADAPTER" --argjson d "$DURATION" --arg l "$LOG" \
     '{status:"blocked", id:$id, agent:$a, adapter:$ad, duration_s:$d, log:$l,
       reason:"the model emitted a tool call as text, so no tool ran. Either the model lacks native function calling, or no tools were exposed to it — check the adapter\u0027s tool scoping before blaming the model."}'
@@ -670,7 +671,7 @@ case "$STATUS" in
     Q="$(printf '%s' "$INNER" | jq -r '.question // empty')"
     # A question that is really a permissions request is not a question. Forwarding it would let the
     # sub-agent negotiate its own scope through the orchestrator, making the allowlist advisory.
-    if printf '%s' "$Q" | grep -qiE 'bypasspermissions|--allow|allowedtools|grant me|wider (access|scope|permission)|unscoped bash'; then
+    if [ "$(printf '%s' "$Q" | grep -ciE 'bypasspermissions|--allow|allowedtools|grant me|wider (access|scope|permission)|unscoped bash')" -gt 0 ]; then
       emit --arg id "$ID" --arg q "$Q" '{status:"misrouted", id:$id, question:$q,
         reason:"sub-agent asked to widen its own scope — scope changes are a re-brief, not a question"}'
       exit 77

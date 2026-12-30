@@ -2005,6 +2005,19 @@ def _grade_dispatch(target, eval_id):
         )
     )
 
+    for mode, want, why in (
+        (
+            "escalate-large",
+            "misrouted",
+            "a request for wider scope in a large question",
+        ),
+        ("toolcall-large", "blocked", "a tool call as text in a large result"),
+    ):
+        out, _, line = d(["--prompt", "refactor", "--approved", "t1"], mode=mode)
+        exps.append(
+            gc.expectation(f"{why} is {want}", out.get("status") == want, line[:160])
+        )
+
     out, _, line = d(["--prompt", "x", "--approved", "t1"], mode="prose")
     exps.append(
         gc.expectation(
