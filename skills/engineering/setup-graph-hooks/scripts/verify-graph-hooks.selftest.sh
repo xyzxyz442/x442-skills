@@ -76,5 +76,18 @@ new_repo "$R" .git/hooks
 git -C "$R" config core.hooksPath "$(cd "$R" && pwd -P)/.husky"
 chk "absolute .husky, hook only in .git/hooks: never run" warn "$(unreached "$R")"
 
+# An ignore file that no pipe can hold: `tr | grep -q` loses the match under pipefail, because grep
+# exits at the match and tr gets SIGPIPE.
+R="$SCRATCH/large-ignore"
+new_repo "$R" .husky
+mkdir -p "$R/Assets" "$R/ProjectSettings"
+printf 'm_EditorVersion: 6000.0.1f1\n' > "$R/ProjectSettings/ProjectVersion.txt"
+FILLER="$(awk 'BEGIN { for (i = 0; i < 24000; i++) print "filler-entry/" }')"
+printf '%s\n' .code-review-graph/ graphify-out/ "$FILLER" > "$R/.gitignore"
+printf '%s\n' Library/ "$FILLER" > "$R/.graphifyignore"
+OUT="$(bash "$VERIFY" "$R" 2>&1)"
+chk "both graph folders are found in a large .gitignore" 2 "$(grep -c '\.gitignore excludes' <<< "$OUT")"
+chk "Library/ is found in a large graph ignore file" 1 "$(grep -c "graphifyignore excludes Unity's" <<< "$OUT")"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

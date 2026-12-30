@@ -30,10 +30,12 @@ eval_id, only the verifier-wrap assertion runs. Exits 0 iff nothing failed.
 """
 
 import hashlib
+import itertools
 import json
 import os
 import shutil
 import sqlite3
+import string
 import subprocess
 import sys
 import tempfile
@@ -790,6 +792,38 @@ def grade_vscode_hook_source(target: Path) -> list[gc.Expectation]:
             )
         )
 
+        # A list that no pipe can hold. Through a pipe into `grep -q` the verifier loses the match.
+        claude = json.loads((repo / CLAUDE_CONFIG).read_text())
+        kinds = " ".join(
+            "--kind zz-extra-" + "".join(n)
+            for n in itertools.islice(
+                itertools.product(string.ascii_lowercase, repeat=4), 12000
+            )
+        )
+        claude["hooks"]["Stop"].append(
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": f".graph-hooks/hook.sh --tool claude {kinds}",
+                    }
+                ]
+            }
+        )
+        before = (repo / CLAUDE_CONFIG).read_text()
+        (repo / CLAUDE_CONFIG).write_text(json.dumps(claude, indent=2))
+        exps.append(
+            gc.finding(
+                gc.verify_findings(VERIFY, repo),
+                "vscode.hook_source",
+                "pass",
+                label="verifier finds each kind in a list that no pipe can hold",
+            )
+        )
+        (repo / CLAUDE_CONFIG).write_text(before)
+        ignore = repo / ".gitignore"
+        ignore.write_text(ignore.read_text() + "filler-entry/\n" * 24000)
+
         _install(repo, "claude,copilot", "copilot")
         s = _vscode(repo)
         exps.append(
@@ -797,6 +831,14 @@ def grade_vscode_hook_source(target: Path) -> list[gc.Expectation]:
                 "copilot primary: graph.json stays on in VS Code (it carries the refresh)",
                 COPILOT_CONFIG not in s.get("chat.hookFilesLocations", {}),
                 f"settings={s}",
+            )
+        )
+        count = ignore.read_text().splitlines().count(".code-review-graph/")
+        exps.append(
+            gc.expectation(
+                "a re-run adds no second entry to a large .gitignore",
+                count == 1,
+                f"{count} entries",
             )
         )
 

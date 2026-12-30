@@ -259,14 +259,16 @@ if [ -n "$GH" ] && [ -n "$HP" ] && [ "$(phys_dir "$(dirname "$GH")")" != "$(phys
 fi
 # tr -d '\r' first: a CRLF .gitignore stores ".code-review-graph/\r", which no whole-line match
 # equals, so this warned "missing" on repos that excluded it correctly.
-for e in ".code-review-graph/" "graphify-out/"; do tr -d '\r' < .gitignore 2> /dev/null | grep -qxF "$e" && ok gitignore.excludes ".gitignore excludes $e" || warn gitignore.excludes ".gitignore missing $e"; done
+# Under pipefail, `| grep -q` can report a match as a miss: grep exits first and the writer gets
+# SIGPIPE. So the checks below count, or read a here-string.
+for e in ".code-review-graph/" "graphify-out/"; do [ "$(tr -d '\r' < .gitignore 2> /dev/null | grep -cxF "$e")" -gt 0 ] && ok gitignore.excludes ".gitignore excludes $e" || warn gitignore.excludes ".gitignore missing $e"; done
 # Unity: before the first commit code-review-graph walks the whole tree, Library/ included, so the
 # graph ignore files must carry the Unity block (scripts/graphignore-unity). Any spelling that
 # names Library/ counts; a hand-written rule is as good as the installer's.
 if [ -f ProjectSettings/ProjectVersion.txt ] && [ -d Assets ]; then
   for ig in .code-review-graphignore .graphifyignore; do
     [ -f "$ig" ] || continue
-    if tr -d '\r' < "$ig" | grep -qxE '/?Library/?(\*\*)?'; then
+    if [ "$(tr -d '\r' < "$ig" | grep -cxE '/?Library/?(\*\*)?')" -gt 0 ]; then
       ok graphignore.unity "$ig excludes Unity's generated folders"
     else
       warn graphignore.unity "$ig does not exclude Library/ on a Unity project — the graph indexes thousands of package .cs files before the first commit; re-run setup-graph-hooks"
@@ -334,7 +336,7 @@ if [ "$CSET" = .claude/settings.json ] && is_json .claude/settings.json; then
   VC_COVERED=yes
   CLAUDE_KINDS=$(grep -E "$GRAPH_CLAUDE_RE" .claude/settings.json | grep -oE -- '--kind [a-z-]+' | sed 's/--kind //' | sort -u)
   for k in $(grep -oE '\.graph-hooks/copilot/[a-z-]+\.sh' .github/hooks/graph.json 2> /dev/null | sed 's#.*/##; s#\.sh$##' | sort -u); do
-    printf '%s\n' "$CLAUDE_KINDS" | grep -qx "$k" || VC_COVERED=no
+    grep -qx "$k" <<< "$CLAUDE_KINDS" || VC_COVERED=no
   done
 fi
 if [ -f "$SCRIPT_DIR/config/vscode-hooks.py" ]; then

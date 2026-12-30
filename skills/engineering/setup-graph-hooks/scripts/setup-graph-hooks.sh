@@ -183,7 +183,8 @@ touch .gitignore
 # entries always worked; the bug is accretion, not a broken ignore.) A .vscode/settings.json with
 # "files.eol": "\r\n" is enough to produce one.
 for entry in ".code-review-graph/" "graphify-out/" ".claude/settings.local.json"; do
-  tr -d '\r' < .gitignore 2> /dev/null | grep -qxF "$entry" || printf '%s\n' "$entry" >> .gitignore
+  # A count, not `grep -q`: under pipefail that can miss an entry of a large file, and add it again.
+  [ "$(tr -d '\r' < .gitignore 2> /dev/null | grep -cxF "$entry")" -gt 0 ] || printf '%s\n' "$entry" >> .gitignore
 done
 echo "  = .gitignore ensured"
 
