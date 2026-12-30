@@ -220,6 +220,26 @@ def query_gfy(pattern):
 # ---- grep steer --------------------------------------------------------------------------------
 
 
+def words(cmd):
+    """What shlex.split returns, but only up to a quote that never closes.
+
+    A valid command can hold one, such as the apostrophe in a trailing comment. The words before it
+    are still read correctly.
+    """
+    import shlex
+
+    lexer = shlex.shlex(cmd, posix=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    found = []
+    try:
+        for word in lexer:
+            found.append(word)
+    except ValueError:
+        pass
+    return found
+
+
 def search_term(parts):
     """The first word after the search command that is not a flag, a path or very short."""
     start = next(
@@ -302,12 +322,7 @@ def grep_steer(cmd):
     if not (have_crg or have_gfy or siblings):
         return None
 
-    import shlex
-
-    try:
-        parts = shlex.split(cmd)
-    except ValueError:  # unbalanced quote
-        return None
+    parts = words(cmd)
     pattern = search_term(parts)
     if not pattern:
         return None
