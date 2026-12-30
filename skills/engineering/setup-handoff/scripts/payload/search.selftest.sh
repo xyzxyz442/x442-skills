@@ -83,6 +83,7 @@ chk "--limit 2" "2" "$(se papaya --limit 2 | grep -c '^se-many')"
 chk "no rest line when all are shown" "0" "$(se papaya --limit 25 | grep -c ' more — ')"
 chk_contains "--limit 0 is refused" "$(se x --limit 0)" "--limit"
 chk_contains "--limit x is refused" "$(se x --limit x)" "--limit"
+chk_contains "a --limit that no shell can compare is refused" "$(se papaya --limit 99999999999999999999)" "--limit takes a number"
 se_doc "$SEA/se-long-handoff.md" "Long" "guava $(printf 'é%.0s' $(seq 1 400))" "status: done" "verified_at: 2026-07-01"
 SE_LEN="$(se guava | sed -n '/^    /s/^    //p' | python3 -I -c 'import sys; print(len(sys.stdin.buffer.read().decode("utf-8", "replace").rstrip("\n")))')"
 # A C locale counts bytes, so the lower bound allows for two bytes in each character.
@@ -99,6 +100,8 @@ se_doc "$SEA/se-blank-handoff.md" "Blank first" "A fifth durian detail." "status
   cat "$SEA/se-blank-handoff.md"
 } > "$SRC/se-blank" && cat "$SRC/se-blank" > "$SEA/se-blank-handoff.md"
 se_doc "$SEA/se-ok-handoff.md" "Open one" "An open durian detail." "status: done" "sensitivity: normal" "verified_at: 2026-07-01"
+# The rows are split at U+001F, so one in a title could name another doc as the one to check.
+se_doc "$SEA/se-split-handoff.md" "Split"$'\037'"1"$'\037'"$SEB/se-live-handoff.md" "A sixth durian detail." "status: done" "sensitivity: restricted" "verified_at: 2026-12-02"
 chk "the text of a restricted handoff does not match, whatever the spelling" "se-ok" "$(se_ids durian)"
 chk "its title does, with no line of text" "se-hide 0" "$(se_ids lychee) $(se lychee | grep -c '^    ')"
 chk_contains "and it is marked" "$(se lychee)" "[restricted]"

@@ -501,7 +501,8 @@ month_index() { # month [group] -> the month file's path; month '*' gives the pa
 # awk source that reads the frontmatter of many files in one process. `frontmatter(path)` fills v[]
 # with the keys named in `want` (a string with a space around each key) and leaves the file open after
 # the closing ---, so a caller can read the body next; the caller closes it. It parses a value exactly
-# as `meta` does, and it also drops a CR and turns a tab into a space.
+# as `meta` does, and it also drops a CR and turns a tab or a U+001F into a space: both separate the
+# fields of the rows built from it, and is_restricted is asked about the path that a row names.
 # shellcheck disable=SC2016
 FRONTMATTER_AWK='
     function store() {
@@ -509,7 +510,7 @@ FRONTMATTER_AWK='
         if (n) val = "[" items "]"
         if (length(val) > 1 && val ~ /^".*"$/) val = substr(val, 2, length(val) - 2)
         else if (length(val) > 1 && val ~ /^\047.*\047$/) val = substr(val, 2, length(val) - 2)
-        gsub(/\t/, " ", val)
+        gsub(/[\t\037]/, " ", val)
         v[key] = val
       }
       key = ""; val = ""; items = ""; n = 0
@@ -8527,7 +8528,7 @@ cmd_search() { # WORD... [--month YYYY-MM] [--repo NAME] [--status STATUS] [--li
     *) die "--month takes a month as YYYY-MM, not '$month'" ;;
   esac
   case "$limit" in
-    '' | *[!0-9]* | 0*) die "--limit takes a number from 1, not '$limit'" ;;
+    '' | *[!0-9]* | 0* | ??????????*) die "--limit takes a number from 1 to 999999999, not '$limit'" ;;
   esac
 
   local rows total=0 group id st archived mon title restricted path match

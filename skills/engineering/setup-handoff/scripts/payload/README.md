@@ -799,7 +799,7 @@ Like the text forms, it is read-only and offline.
 - `lease` is `null`, or an object with `state` (`held` or `expired`), `owner` and `expires`. The deadline
   is in seconds since 1970.
 - `children` is `null`, or `{"done": 1, "total": 3}` on a bundle.
-- `month` is the month index that lists a closed handoff. It is `null` on a live one.
+- `month` is the month a closed handoff is listed in, as `YYYY-MM` or `undated`. It is `null` on a live one.
 - `show` adds `verified_by` and `body`, the text after the frontmatter.
 - `total` counts every match, also those that `--limit` leaves out.
 - With no section set, `list --json` covers every section, and `group` names the section.
