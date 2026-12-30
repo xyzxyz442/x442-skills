@@ -9,6 +9,11 @@
 #   scripts/ci.sh --linux         # the ubuntu jobs in containers through act (bash 5.x)
 #   scripts/ci.sh cli fixtures    # named jobs only
 #   scripts/ci.sh --list          # the job names
+#   CI_TRAPS=off scripts/ci.sh cli                    # a red job without the traps, to find the cause
+#   scripts/ci.sh --linux -j cli --env CI_TRAPS=off   # the same in a container
+#
+# Each step runs with traps in its environment: a board, a git hooks folder and an `agy` that no
+# suite may touch, and an empty HOME. A step that touches one fails.
 #
 # Read-only on the repository. Runs every named job, reports each, and exits non-zero if any
 # failed.
@@ -26,11 +31,76 @@ export GIT_TERMINAL_PROMPT=0
 # documents of the suites and the graders to that board, and push them.
 for name in $(compgen -v HANDOFF_); do unset "$name"; done
 
+# A suite or a grader must build every setting that it uses. When it takes one from the shell of its
+# caller, it can write to a real board or into the hooks folder of another run. So each step starts
+# with settings that point at traps, and a step that touches one fails:
+#
+#   HANDOFF_BOARD_PATH  a scratch board that works, so a leaked write lands there
+#   GIT_CONFIG_COUNT    one entry, core.hooksPath, that names a scratch folder
+#   PATH                a stub `agy` stands first and records each call
+#   HOME                a new empty folder for each step. A write there is not a leak
+#
+# A suite that needs one of these settings must clear it or set its own.
+TRAPS="" # the folder of the traps; empty when they are off
+TRAPS_BOARD="harness/run-handoff-workspace/fixtures/board-wired/.agents/handoff"
+
+set_traps() {
+  TRAPS="$(mktemp -d)" || return 1
+  mkdir "$TRAPS/hooks" "$TRAPS/bin" || return 1
+  cp -R "$ROOT/$TRAPS_BOARD" "$TRAPS/board" || return 1
+  printf '#!/bin/sh\necho "agy $*" >> "%s/calls"\nexit 1\n' "$TRAPS" > "$TRAPS/bin/agy"
+  chmod +x "$TRAPS/bin/agy" || return 1
+  # The clock of a file system has ticks. Without the wait, a first write can carry the same time.
+  sleep 0.1
+  touch "$TRAPS/set"
+}
+
+# With an empty HOME, uv would download its cache and its Python again. Name the real folders.
+keep_uv() {
+  command -v uv > /dev/null 2>&1 || return 0
+  UV_CACHE_DIR="$(uv cache dir)" UV_PYTHON_INSTALL_DIR="$(uv python dir)" UV_TOOL_DIR="$(uv tool dir)"
+  export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR UV_TOOL_DIR
+}
+
+# A folder is newer than the mark when a file in it was added or removed, so a write that the suite
+# cleaned up again shows too.
+check_traps() { # label
+  local name found bad=0
+  for name in board hooks; do
+    found="$(find "$TRAPS/$name" -newer "$TRAPS/set")"
+    [ -n "$found" ] || continue
+    echo "TRAP $1 changed the $name folder of its environment:"
+    echo "$found"
+    bad=1
+  done
+  if [ -e "$TRAPS/calls" ]; then
+    sed "s|^|TRAP $1 called |" "$TRAPS/calls"
+    bad=1
+  fi
+  [ "$bad" -eq 0 ] && return 0
+  set_traps # new traps, so that the next step does not get the blame
+  return 1
+}
+
 step() { # label dir command...
-  local label="$1" dir="$2"
+  local label="$1" dir="$2" rc=0
   shift 2
   echo "--- $label"
-  (cd "$ROOT/$dir" && "$@")
+  if [ -z "$TRAPS" ]; then
+    (cd "$ROOT/$dir" && "$@")
+    return
+  fi
+  (
+    cd "$ROOT/$dir" || exit 1
+    HOME="$(mktemp -d "$TRAPS/home.XXXXXX")" || exit 1
+    # These name folders in the real HOME.
+    unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
+    export HOME PATH="$TRAPS/bin:$PATH" HANDOFF_BOARD_PATH="$TRAPS/board"
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$TRAPS/hooks"
+    "$@"
+  ) || rc=$?
+  check_traps "$label" || rc=1
+  return $rc
 }
 
 job_standalone() {
@@ -222,7 +292,7 @@ run_linux() {
 
 case "${1:-}" in
   "" | -h | --help)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
   --list)
@@ -235,6 +305,21 @@ case "${1:-}" in
     exit
     ;;
   all) set -- $JOBS ;;
+esac
+
+case "${CI_TRAPS:-on}" in
+  on)
+    keep_uv
+    set_traps || {
+      echo "cannot set the traps" >&2
+      exit 1
+    }
+    ;;
+  off) echo "--- the traps are off (CI_TRAPS=off): this run finds no leak" ;;
+  *)
+    echo "CI_TRAPS is on or off, not: $CI_TRAPS" >&2
+    exit 2
+    ;;
 esac
 
 failed=""
