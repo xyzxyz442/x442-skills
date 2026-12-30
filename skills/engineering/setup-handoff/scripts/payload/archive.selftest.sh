@@ -164,14 +164,25 @@ git -C "$AS" pull -q --ff-only
 chk "after a pull the month file lists both" "yes yes" \
   "$(ax_has "$AS/alpha/archive/INDEX-$AYM.md" "[Alpha work]") $(ax_has "$AS/alpha/archive/INDEX-$AYM.md" "[More alpha work]")"
 
+# A claim drops a local change to a committed index file, so only a month file that was never committed
+# is still dirty when the claim commits.
+ax_dirty() { # group -> a new month file of that group, not committed
+  ax_doc "$AS/$1/archive/ax-stray-handoff.md" "Stray" "type: coordination" "verified_at: 2026-01-05"
+  HANDOFF_GROUP="$1" "$AS/handoff" index > /dev/null 2>&1
+  git -C "$AS" status --porcelain --untracked-files=all | grep -cF "$1/archive/INDEX-2026-01.md"
+}
+chk "a month file of alpha is dirty" "1" "$(ax_dirty alpha)"
 HANDOFF_GROUP=beta "$AS/handoff" claim b-work "working" > /dev/null 2>&1
+chk_contains "the claim in beta made a commit" "$(ax_names "$AS")" ".locks/"
 chk "a claim in another group carries no month file" "no" "$(ax_names "$AS" | grep -q 'archive/INDEX-' && echo yes || echo no)"
 HANDOFF_GROUP=alpha "$AS/handoff" new a-third --title "Third" --audience acme-api > /dev/null 2>&1
 git -C "$AS" add -A && git -C "$AS" commit -qm "third" && git -C "$AS" push -q
+chk "a month file of beta is dirty" "1" "$(ax_dirty beta)"
 printf 'edited by hand\n' >> "$AS/alpha/archive/INDEX-$AYM.md"
 AS_CL="$(HANDOFF_GROUP=alpha "$AS/handoff" claim a-third "working" 2>&1)"
 chk_contains "a hand edit of a month file does not stop a claim" "$AS_CL" "Claimed a-third-handoff"
 chk "the hand edit is gone" "no" "$(ax_has "$AS/alpha/archive/INDEX-$AYM.md" "edited by hand")"
+chk_contains "the claim in alpha made a commit" "$(ax_names "$AS")" ".locks/"
 chk "a claim carries no month file" "no" "$(ax_names "$AS" | grep -q 'archive/INDEX-' && echo yes || echo no)"
 
 printf '\nother readers know a month file\n'
