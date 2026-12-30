@@ -569,7 +569,7 @@ else
 fi
 
 printf '\nevery free-text INDEX.md cell is escaped, not only the title\n'
-# A hand edit puts a pipe in a frontmatter value. The doc keeps it. Every INDEX.md table drops it,
+# A hand edit puts a pipe in a frontmatter value. The doc keeps it. Every generated table drops it,
 # so the row keeps its column count. `environment` is slugified on read, so it never held one.
 IX="$(mkboard)"
 IXB="$IX/.agents/handoff"
@@ -595,7 +595,9 @@ hb "$IX" release ix-d --status done --verified-by "ran it — file.sh:1" > /dev/
 set_field "$IXB/archive/ix-d-handoff.md" status "x|y"
 set_field "$IXB/archive/ix-d-handoff.md" verified_at "x|y"
 hb "$IX" index > /dev/null
-chk "an Archive row with a pipe in its status and date keeps the column count" "4" "$(ix_pipes ix-d-handoff.md "$IXB/INDEX.md")"
+# A closed doc has its row in a month file. Its date is not a date here, so `updated` gives the month.
+IXM="$IXB/archive/INDEX-$(meta "$IXB/archive/ix-d-handoff.md" updated | cut -c1-7).md"
+chk "a month file row with a pipe in its status and date keeps the column count" "4" "$(ix_pipes ix-d-handoff.md "$IXM")"
 # The roll-up of a grouped board has its own table.
 IR="$(mkboard)"
 IRB="$IR/.agents/handoff"
