@@ -63,6 +63,10 @@ chk "repos is a list of names" '["acme-api", "acme-lib"]' "$(js_get "$JL" 'h["js
 chk "a review and its reviewer" '["pending", "alice", 1]' \
   "$(js_get "$JL" '[h["js-review-handoff"][k] for k in ("review", "reviewer", "open_calls")]')"
 chk "restricted is a flag" "[true, false]" "$(js_get "$JL" '[h["js-secret-handoff"]["restricted"], h["js-free-handoff"]["restricted"]]')"
+printf -- '---\nid: js-cont-handoff\ntitle: Continued\nstatus: open\nsensitivity: normal\n  restricted\nschema: %s\n---\n\nmangosteen\n' "$CUR_SCHEMA" > "$JSB/js-cont-handoff.md"
+chk "restricted is read as the CLI reads it, not by its first line" "true" "$(js_get "$(js_run list --json)" 'h["js-cont-handoff"]["restricted"]')"
+chk "and its text is not in a search" '{"schema": 1, "total": 0, "handoffs": []}' "$(js_get "$(js_run search mangosteen --json)" d)"
+mv "$JSB/js-cont-handoff.md" "$SRC/lint/"
 chk "the path is relative to the board" "js-free-handoff.md" "$(js_get "$JL" 'h["js-free-handoff"]["path"]')"
 chk "--ref narrows it" '["js-review-handoff"]' "$(js_get "$(js_run list --json --ref ABC-1)" 'list(h)')"
 chk_contains "--tracker is a separate read" "$(hb "$JS" list --json --tracker)" "separate reads"

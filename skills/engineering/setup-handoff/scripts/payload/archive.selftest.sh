@@ -120,6 +120,16 @@ chk "the section index drops the month" "" "$(ax_months "$AYB/INDEX.md")"
 chk "the month file says that it is empty" "yes no" \
   "$(ax_has "$AYB/archive/INDEX-$AYM.md" "No closed handoffs in this month.") $(ax_has "$AYB/archive/INDEX-$AYM.md" ay-only)"
 
+printf '\na board path with glob characters\n'
+AG="$(mktemp -d)/w *x [y] z"
+mkdir -p "$AG"
+mv "$(mkboard)" "$AG/repo"
+ax_doc "$AG/repo/.agents/handoff/archive/ag-one-handoff.md" "Glob path" "type: coordination" "verified_at: 2026-11-05"
+hb "$AG/repo" index > /dev/null
+chk "the month file is inside the board" "yes" "$(ax_has "$AG/repo/.agents/handoff/archive/INDEX-2026-11.md" "[Glob path]")"
+chk "the index links it" "2026-11 ./archive/INDEX-2026-11.md 1" "$(ax_months "$AG/repo/.agents/handoff/INDEX.md")"
+chk "nothing is written beside the board" "w *x [y] z" "$(ls "$(dirname "$AG")")"
+
 printf '\nmonth files in the prefix layout\n'
 AP="$(mkboard)"
 APB="$AP/.agents/handoff"

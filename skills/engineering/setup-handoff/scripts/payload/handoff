@@ -516,13 +516,10 @@ FRONTMATTER_AWK='
     }
     function frontmatter(path,   l, k, nr) {
       split("", v)
-      guarded = 0
       while ((getline l < path) > 0) {
         sub(/\r$/, "", l)
         if (++nr == 1) continue
         if (l == "---") break
-        # Anything but the one plain line that `new` writes needs the careful reader, is_restricted.
-        if (tolower(l) ~ /sensitivity/ && l != "sensitivity: normal") guarded = 1
         if (l ~ /^[ \t]/) {
           if (key == "") continue
           sub(/^[ \t]+/, "", l); sub(/[ \t]+$/, "", l)
@@ -619,13 +616,14 @@ archive_rows() { # [group]
 write_archive_indexes() {
   local pfx="" f have=""
   [ "$LAYOUT" = "prefix" ] && [ -n "$GROUP" ] && pfx="$GROUP--"
-  # The pattern is split on purpose at the `*`: only that part may expand, never the board's path.
-  local pattern
-  pattern="$(month_index '*')"
-  for f in "${pattern%%\**}"*.md; do
+  # Cut from the end: the board's own path can hold a glob character, and it must never expand.
+  local head
+  head="$(month_index @)"
+  head="${head%@.md}"
+  for f in "$head"*.md; do
     [ -f "$f" ] && have="$have$f"$'\n'
   done
-  archive_rows | ARCHIVE_PFX="$pfx" MONTH_HEAD="${pattern%%\**}" MONTH_FILES="$have" awk -F '\t' '
+  archive_rows | ARCHIVE_PFX="$pfx" MONTH_HEAD="$head" MONTH_FILES="$have" awk -F '\t' '
     function cell(s) { gsub(/\|/, "", s); return s }
     function flush(m, rows,   path, text, old, l) {
       path = head m ".md"
@@ -4013,7 +4011,7 @@ need_python_for_json() { command -v python3 > /dev/null 2>&1 || die "--json need
 # and LOCKS to the section of the docs. One awk reads every frontmatter; only what the board derives,
 # such as a lease or the progress of a bundle, is asked for each doc.
 json_records() { # archived(0|1)
-  local archived="$1" path type title status audience repos env sev updated vat vby ref bon rev rvw deleg guarded
+  local archived="$1" path type title status audience repos env sev updated vat vby ref bon rev rvw deleg
   local id restricted month kind owner exp prog children months=""
   [ "$archived" = 1 ] && months="$(archive_rows)"
   awk "$FRONTMATTER_AWK"'
@@ -4027,14 +4025,14 @@ json_records() { # archived(0|1)
       close(path)
       line = path
       for (i = 1; i <= c; i++) line = line "\037" v[name[i]]
-      print line "\037" guarded
-    }' | while IFS=$'\037' read -r path type title status audience repos env sev updated vat vby ref bon rev rvw deleg guarded; do
+      print line
+    }' | while IFS=$'\037' read -r path type title status audience repos env sev updated vat vby ref bon rev rvw deleg; do
     id="$(basename "$path" .md)"
     IFS='|' read -r kind owner exp <<< "$(lock_state "$id")"
     [ "$kind" = free ] && kind=""
     [ "$LAYOUT" = prefix ] && [ -n "$GROUP" ] && id="${id#"$GROUP--"}"
     restricted=0
-    [ "$guarded" = 1 ] && is_restricted "$path" && restricted=1
+    is_restricted "$path" && restricted=1
     month=""
     [ "$archived" = 1 ] && month="$(awk -F '\t' -v id="$id" '$3 == id { print $1; exit }' <<< "$months")"
     children=""
@@ -8385,7 +8383,7 @@ cmd_show() { # <id> [--section NAME] [--path] [--json]
 # $1 holds one literal word on each line. The month of a closed handoff comes from archive_rows, so
 # --month and the month index cannot disagree about a child of a bundle.
 search_rows() { # words month repo status
-  local g key group id status archived month title guarded path match in_title restricted
+  local g key group id status archived month title path match in_title restricted
   while IFS= read -r g; do
     {
       each_doc "$g" | sed 's/^/L	/'
@@ -8431,9 +8429,12 @@ search_rows() { # words month repo status
         in_title = all()
         hit(v["note"]); hit(v["external_ref"]); hit(v["blocked_on"]); hit(v["verified_by"])
         first = ""; comment = 0; fence = ""
-        # The comments of the doc template are not text: they name passwords and tokens in every doc.
+        # The comments of the doc template are not text: they name passwords and tokens in every doc. A
+        # block starts only at the start of a line, so a mark quoted in a sentence hides nothing, and
+        # a block that never closes ends at the next heading, as open_calls reads it.
         while (words && (getline l < path) > 0) {
           sub(/\r$/, "", l)
+          if (comment && l ~ /^## /) comment = 0
           if (!comment && match(l, /^ ? ? ?(```|~~~)/)) {
             mark = substr(l, RLENGTH, 1)
             if (fence == "") fence = mark; else if (fence == mark) fence = ""
@@ -8445,7 +8446,10 @@ search_rows() { # words month repo status
             }
             while ((s = index(l, "<!--")) > 0) {
               rest = substr(l, s + 4)
-              if (!(e = index(rest, "-->"))) { l = substr(l, 1, s - 1); comment = 1; break }
+              if (!(e = index(rest, "-->"))) {
+                if (substr(l, 1, s - 1) ~ /^[ \t]*$/) { l = ""; comment = 1 }
+                break
+              }
               l = substr(l, 1, s - 1) substr(rest, e + 3)
             }
           }
@@ -8455,15 +8459,16 @@ search_rows() { # words month repo status
         if (!all()) next
         gsub(/\t/, " ", first); sub(/^ +/, "", first); sub(/ +$/, "", first)
         date = closed ? $3 : substr(v["updated"], 1, 10)
-        print closed "\t" date "\t" ENVIRON["GROUP_NAME"] "\t" id "\t" v["status"] "\t" (closed ? $2 : "") "\t" v["title"] "\t" guarded "\t" in_title "\t" path "\t" first
+        print closed "\t" date "\t" ENVIRON["GROUP_NAME"] "\t" id "\t" v["status"] "\t" (closed ? $2 : "") "\t" v["title"] "\t" in_title "\t" path "\t" first
       }'
   done < <(search_groups) \
     | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2r -k3,4 | tr '\t' '\037' \
-    | while IFS=$'\037' read -r archived key group id status month title guarded in_title path match; do
+    | while IFS=$'\037' read -r archived key group id status month title in_title path match; do
       restricted=0
-      # The scanner above only says "look closer". A handoff that cannot be read as normal is
-      # restricted, so its text neither matches nor shows. The title is on the board anyway (ADR 0005).
-      if [ "$guarded" = 1 ] && is_restricted "$path"; then
+      # Asked for every hit, and only of is_restricted: a second, faster reader of the field would
+      # disagree with it on some hand-written spelling and show text that must stay hidden. The title
+      # is on the board anyway (ADR 0005).
+      if is_restricted "$path"; then
         [ "$in_title" = 1 ] || continue
         restricted=1
         match=""
