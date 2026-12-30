@@ -378,6 +378,8 @@ handoff search --month 2026-12 --repo acme-api   # filters work with or without 
 
 To browse instead, open `INDEX.md` and follow a month to its list of closed handoffs.
 
+`list`, `show` and `search` also take `--json`, for a dashboard or a script that reads the board.
+
 Ask a bundle which of its children can start now, and what each one would cost in LLM calls. The
 command only reads:
 

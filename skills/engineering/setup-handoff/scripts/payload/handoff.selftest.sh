@@ -4275,6 +4275,9 @@ chk_contains "a typo'd flag AFTER a valid one is refused too" \
 # `handoff search`, in its own file for the same reason.
 # shellcheck disable=SC1091
 . "$HERE/search.selftest.sh"
+# `--json`, in its own file for the same reason.
+# shellcheck disable=SC1091
+. "$HERE/json.selftest.sh"
 
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]

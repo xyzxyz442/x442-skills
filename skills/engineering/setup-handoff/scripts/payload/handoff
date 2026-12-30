@@ -3862,11 +3862,12 @@ cmd_list() {
   # ignored outright — and one in second position stayed invisible even when the first was valid.
   # `list` only reads, so the cost was a wrong VIEW rather than a damaged doc, but it is the same
   # rule as the four write commands and it is applied here for the same reason.
-  local VERBOSE=0 want_ref="" want_tracker=0
+  local VERBOSE=0 want_ref="" want_tracker=0 json=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --verbose | -v) VERBOSE=1 ;;
       --tracker) want_tracker=1 ;;
+      --json) json=1 ;;
       --ref)
         require_value --ref "$#" "${2:-}"
         want_ref="$(fold_colons "$2")"
@@ -3876,6 +3877,11 @@ cmd_list() {
     esac
     shift
   done
+  [ "$json$want_tracker" != 11 ] || die "--json and --tracker are separate reads — pick one"
+  [ "$json" = 0 ] || {
+    list_json "$want_ref"
+    return
+  }
   # A grouped board with no section in scope lists NOTHING: every doc lives under its section, so
   # each_doc's glob matches nothing. An empty table at exit 0 makes "there is no work" and "you
   # cannot see the work" indistinguishable — and this is the reachable case, not a corner one,
@@ -3995,6 +4001,106 @@ cmd_list() {
     printf '%-44s %-9s %s\n' ID STATUS TITLE
     printf '%s' "$standalone"
   fi
+}
+
+# --- the board as JSON ---------------------------------------------------------------------
+# What `list --json` and `show --json` print, so another program can read a board without parsing the
+# tables. The shape is public: a change that breaks a reader moves JSON_SCHEMA.
+JSON_SCHEMA=1
+need_python_for_json() { command -v python3 > /dev/null 2>&1 || die "--json needs python3"; }
+
+# One record for each doc path on stdin, as the 24 lines that json_print reads. The caller sets GROUP
+# and LOCKS to the section of the docs. One awk reads every frontmatter; only what the board derives,
+# such as a lease or the progress of a bundle, is asked for each doc.
+json_records() { # archived(0|1)
+  local archived="$1" path type title status audience repos env sev updated vat vby ref bon rev rvw deleg guarded
+  local id restricted month kind owner exp prog children months=""
+  [ "$archived" = 1 ] && months="$(archive_rows)"
+  awk "$FRONTMATTER_AWK"'
+    BEGIN {
+      want = " type title status audience repos environment severity updated verified_at verified_by external_ref blocked_on review reviewer delegated_to "
+      c = split("type title status audience repos environment severity updated verified_at verified_by external_ref blocked_on review reviewer delegated_to", name, " ")
+    }
+    {
+      path = $0
+      frontmatter(path)
+      close(path)
+      line = path
+      for (i = 1; i <= c; i++) line = line "\037" v[name[i]]
+      print line "\037" guarded
+    }' | while IFS=$'\037' read -r path type title status audience repos env sev updated vat vby ref bon rev rvw deleg guarded; do
+    id="$(basename "$path" .md)"
+    IFS='|' read -r kind owner exp <<< "$(lock_state "$id")"
+    [ "$kind" = free ] && kind=""
+    [ "$LAYOUT" = prefix ] && [ -n "$GROUP" ] && id="${id#"$GROUP--"}"
+    restricted=0
+    [ "$guarded" = 1 ] && is_restricted "$path" && restricted=1
+    month=""
+    [ "$archived" = 1 ] && month="$(awk -F '\t' -v id="$id" '$3 == id { print $1; exit }' <<< "$months")"
+    children=""
+    if [ "$type" = orchestrator ]; then
+      prog="$(child_progress "$path")"
+      children="${prog%%|*}/$(printf '%s' "$prog" | cut -d'|' -f2)"
+    fi
+    printf '%s\n' "$id" "$GROUP" "${type:-coordination}" "$title" "$status" "$archived" "$month" "$audience" "$repos" \
+      "$(normalize_env "$env")" "$sev" "$updated" "$vat" "$ref" "$bon" "$rev" "$rvw" "$deleg" "$restricted" \
+      "$kind|$exp|$owner" "$(open_calls "$path" | awk 'END { print NR }')" "$children" "${path#"$DIR"/}" "$vby"
+  done
+}
+
+# Records on stdin -> the JSON document. With a path, the one record is a `show`, which adds the
+# evidence and the body.
+json_print() { # [doc-path]
+  python3 -I -c 'import json, sys
+schema, path = int(sys.argv[1]), sys.argv[2]
+KEYS = ["id", "group", "type", "title", "status", "archived", "month", "audience", "repos",
+        "environment", "severity", "updated", "verified_at", "external_ref", "blocked_on", "review",
+        "reviewer", "delegated_to", "restricted", "lease", "open_calls", "children", "path",
+        "verified_by"]
+lines = sys.stdin.buffer.read().decode("utf-8", "replace").split("\n")
+docs = []
+for i in range(0, len(lines) - 1, len(KEYS)):
+    d = {k: v or None for k, v in zip(KEYS, lines[i:i + len(KEYS)])}
+    for k in ("archived", "restricted"):
+        d[k] = d[k] == "1"
+    names = (d["repos"] or "").strip("[]").split(",")
+    d["repos"] = [n.strip(" \"\x27") for n in names if n.strip(" \"\x27")]
+    d["open_calls"] = int(d["open_calls"])
+    state, expires, owner = d["lease"].split("|", 2)
+    d["lease"] = {"state": state, "owner": owner, "expires": int(expires)} if state else None
+    if d["children"]:
+        done, total = d["children"].split("/")
+        d["children"] = {"done": int(done), "total": int(total)}
+    if not path:
+        del d["verified_by"]
+    docs.append(d)
+if path:
+    with open(path, "rb") as fh:
+        text = fh.read().decode("utf-8", "replace").splitlines(True)
+    end = next((n for n, l in enumerate(text) if n and l.rstrip("\r\n") == "---"), len(text) - 1)
+    docs[0]["body"] = "".join(text[end + 1:])
+    print(json.dumps({"schema": schema, "handoff": docs[0]}, indent=2))
+else:
+    print(json.dumps({"schema": schema, "handoffs": docs}, indent=2))' "$JSON_SCHEMA" "${1:-}"
+}
+
+list_json() { # external-ref-or-empty
+  local want_ref="$1" g f
+  need_python_for_json
+  # Collected first: a pipe would hide a failure half way behind a document that looks whole.
+  local records
+  records="$(
+    while IFS= read -r g; do
+      GROUP="$g"
+      LOCKS="$(sec_dir "$g")/.locks"
+      each_doc "$g" | while IFS= read -r f; do
+        [ -z "$want_ref" ] || [ "$(meta "$f" external_ref)" = "$want_ref" ] || continue
+        printf '%s\n' "$f"
+      done | json_records 0
+    done <<< "$(search_groups)"
+    printf 'end'
+  )"
+  printf '%s' "${records%end}" | json_print
 }
 
 # --- push-CAS lease transport (ADR 0002) -----------------------------------------------
@@ -8219,13 +8325,13 @@ cmd_index() {
   echo "Wrote $(sec_index)"
 }
 
-cmd_show() { # <id> [--section NAME] [--path]
+cmd_show() { # <id> [--section NAME] [--path] [--json]
   # Find a doc by id, never by path (ADR 0012): a path goes stale when the doc is archived or moved
   # between boards, an id does not. Read-only and offline — no lease, no sync, no index, no
   # migration offer — so a hook can call it on any board. doc_of searches the caller's section,
   # active then archive, which is what makes it group-aware.
-  local usage="usage: handoff show <id> [--section NAME] [--path]"
-  local raw="" section="" want_path=0 id f
+  local usage="usage: handoff show <id> [--section NAME] [--path] [--json]"
+  local raw="" section="" want_path=0 json=0 id f
   while [ $# -gt 0 ]; do
     case "$1" in
       --section)
@@ -8234,6 +8340,7 @@ cmd_show() { # <id> [--section NAME] [--path]
         shift
         ;;
       --path) want_path=1 ;;
+      --json) json=1 ;;
       --*) reject_unknown_flag "$1" ;;
       *)
         [ -z "$raw" ] || die "$usage"
@@ -8244,6 +8351,8 @@ cmd_show() { # <id> [--section NAME] [--path]
   done
   [ -n "$raw" ] || die "$usage"
   [ -n "$section" ] && [ "$want_path" = 1 ] && die "--section and --path are separate reads — pick one"
+  [ "$json" = 1 ] && { [ -n "$section" ] || [ "$want_path" = 1 ]; } \
+    && die "--json, --section and --path are separate reads — pick one"
   id="$(resolve_id "$raw")" || die "unusable id: '$raw' (needs at least one letter or digit)"
   f="$(doc_of "$id")" || no_such "$id"
   warn_schema_forward "$f" # read forward (ADR 0003): a newer doc is shown, with one warning
@@ -8253,6 +8362,13 @@ cmd_show() { # <id> [--section NAME] [--path]
     if is_restricted "$f"; then restricted_banner "$id" "$f" >&2; fi
     printf '%s\n' "$f"
     return 0
+  fi
+  if [ "$json" = 1 ]; then
+    need_python_for_json
+    if is_restricted "$f"; then restricted_banner "$id" "$f" >&2; fi
+    if [ "$f" = "$(arch_file "$id")" ]; then json=1; else json=0; fi
+    printf '%s\n' "$f" | json_records "$json" | json_print "$f"
+    return
   fi
   if is_restricted "$f"; then restricted_banner "$id" "$f"; fi
   if [ -n "$section" ]; then
@@ -8362,10 +8478,10 @@ search_groups() {
   if board_is_grouped && [ -z "$GROUP" ]; then each_group; else printf '%s\n' "$GROUP"; fi
 }
 
-cmd_search() { # WORD... [--month YYYY-MM] [--repo NAME] [--status STATUS] [--limit N]
+cmd_search() { # WORD... [--month YYYY-MM] [--repo NAME] [--status STATUS] [--limit N] [--json]
   # Read-only and offline, like `show`.
-  local usage="usage: handoff search WORD... [--month YYYY-MM] [--repo NAME] [--status STATUS] [--limit N] (-- before a word that starts with a dash)"
-  local words="" month="" repo="" status="" limit=20 flags=1 nl=$'\n'
+  local usage="usage: handoff search WORD... [--month YYYY-MM] [--repo NAME] [--status STATUS] [--limit N] [--json] (-- before a word that starts with a dash)"
+  local words="" month="" repo="" status="" limit=20 json=0 flags=1 nl=$'\n'
   while [ $# -gt 0 ]; do
     if [ "$flags" = 0 ]; then
       words="$words$1$nl"
@@ -8394,6 +8510,7 @@ cmd_search() { # WORD... [--month YYYY-MM] [--repo NAME] [--status STATUS] [--li
         limit="$2"
         shift
         ;;
+      --json) json=1 ;;
       --*) reject_unknown_flag "$1" ;;
       *) words="$words$1$nl" ;;
     esac
@@ -8409,7 +8526,18 @@ cmd_search() { # WORD... [--month YYYY-MM] [--repo NAME] [--status STATUS] [--li
   esac
 
   local rows total=0 group id st archived mon title restricted path match
+  [ "$json" = 0 ] || need_python_for_json
   rows="$(search_rows "$words" "$month" "$repo" "$status")"
+  [ "$json" = 0 ] || {
+    printf '%s' "$rows" | python3 -I -c 'import json, sys
+keys = ["group", "id", "status", "archived", "month", "title", "restricted", "path", "match"]
+rows = [r.split("\t") for r in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n") if r]
+docs = [{k: v or None for k, v in zip(keys, r)} for r in rows[:int(sys.argv[2])]]
+for d in docs:
+    d["archived"], d["restricted"] = d["archived"] == "1", d["restricted"] == "1"
+print(json.dumps({"schema": int(sys.argv[1]), "total": len(rows), "handoffs": docs}, indent=2))' "$JSON_SCHEMA" "$limit"
+    return
+  }
   [ -n "$rows" ] || {
     echo "No handoff matches."
     return
@@ -8711,6 +8839,6 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_locations "$@"
       ;;
-    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] [--force-secret REASON] | scan <file>... | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | search WORD... [--month YYYY-MM] [--repo NAME] [--status S] [--limit N] | ready <bundle> [--json] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id>... | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
+    *) die "usage: handoff [list [--json] | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] [--force-secret REASON] | scan <file>... | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] [--json] | search WORD... [--month YYYY-MM] [--repo NAME] [--status S] [--limit N] [--json] | ready <bundle> [--json] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id>... | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
   esac
 fi

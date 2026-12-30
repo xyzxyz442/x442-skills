@@ -783,6 +783,29 @@ To find one handoff, search instead of reading the lists:
 The handoff files do not move, so a link or a path into `archive/` stays true
 ([ADR 0052](https://github.com/xyzxyz442/x442-skills/blob/main/docs/adr/0052-closed-handoffs-are-indexed-by-month.md)).
 
+## Reading a board from a program
+
+`list`, `show` and `search` take `--json`, so a program never has to parse a table. It needs `python3`.
+Like the text forms, it is read-only and offline.
+
+```bash
+./handoff list --json               # {"schema": 1, "handoffs": [...]} — the live handoffs
+./handoff show rbac-gap --json      # {"schema": 1, "handoff": {...}} — one, live or archived
+./handoff search tenant rbac --json # {"schema": 1, "total": 7, "handoffs": [...]}
+```
+
+- **Check `schema` first.** A change that would break a reader moves the number.
+- An absent value is `null`. `path` is relative to the board.
+- `lease` is `null`, or an object with `state` (`held` or `expired`), `owner` and `expires`. The deadline
+  is in seconds since 1970.
+- `children` is `null`, or `{"done": 1, "total": 3}` on a bundle.
+- `month` is the month index that lists a closed handoff. It is `null` on a live one.
+- `show` adds `verified_by` and `body`, the text after the frontmatter.
+- `total` counts every match, also those that `--limit` leaves out.
+- With no section set, `list --json` covers every section, and `group` names the section.
+- The output can hold the text of a restricted handoff, as `show` does. The field `restricted` marks it,
+  and the same handling rule applies to the program that reads it.
+
 ## Layout
 
 Machinery lives in subfolders; the board root holds only the entry point and the content.

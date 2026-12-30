@@ -27,6 +27,10 @@ and a child read alone has lost its context. Until the bundle closes, a closed c
 **An empty month keeps its file.** Reopening the last handoff of a month leaves nothing to list. The CLI
 deletes no board file, so the file stays and says that the month is empty.
 
+**Another program reads the board as JSON, never from the tables.** `list`, `show` and `search` print one
+object with a `schema` number. A change that breaks a reader moves that number, so the tables stay free to
+change.
+
 ## Considered options
 
 - **A folder for each month.** Rejected. Every lookup by path in the CLI and the hooks would change, and
