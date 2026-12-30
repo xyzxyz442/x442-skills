@@ -34,6 +34,11 @@ cp "$HERE/../setup-handoff.sh" "$ASSETS/mirror-workflow.yml" "$SRC/lint/"
 # No setting of the developer's shell may reach a fixture. With HANDOFF_BOARD_PATH inherited, the CLI
 # under test writes to that real board and pushes. It happened on 2026-12-26.
 for name in $(compgen -v HANDOFF_); do unset "$name"; done
+# A git config in the environment beats the one of a fixture. With core.hooksPath inherited, as in a
+# `run-afk` session, git never runs the pre-push hook that stages a lost race below.
+for name in $(compgen -v GIT_CONFIG_); do
+  case "$name" in GIT_CONFIG_COUNT | GIT_CONFIG_KEY_* | GIT_CONFIG_VALUE_*) unset "$name" ;; esac
+done
 
 # ONE session id per run, pinned here so the suite never inherits the developer's.
 #
