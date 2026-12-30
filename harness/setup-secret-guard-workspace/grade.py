@@ -275,6 +275,23 @@ def _grade_home_fresh(target):
             )
         )
         exps.append(gc.git_diff_empty(home))
+
+        # A viewer that redacts nothing and exits 1, and a scanner that prints the value. Under
+        # pipefail the exit code must not hide the leak from the verifier.
+        for tool in ("redact-view", "secret-scan"):
+            (home / "bin" / tool).write_text(
+                '#!/bin/sh\nfor f in "$@"; do :; done\ncat "$f" 2> /dev/null\nexit 1\n'
+            )
+        findings = gc.verify_findings(VERIFY, home, env=_env(home))
+        for fid in ("engine.masks", "engine.masks_k8s_secret", "engine.findings_quiet"):
+            exps.append(
+                gc.finding(
+                    findings,
+                    fid,
+                    "fail",
+                    label=f"{fid} fails for a tool that prints the value and exits 1",
+                )
+            )
         return exps
     finally:
         cleanup()

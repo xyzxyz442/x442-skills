@@ -17,6 +17,8 @@
 # rewording breaks. Where two outcomes of one check need different remediation, they get different
 # ids (payload.version.behind vs payload.version.ahead) — same rule, applied where it earns itself.
 set -uo pipefail
+# Never send several lines through a pipe into `grep -q`. grep exits at the match, the writer can
+# get SIGPIPE, and pipefail then reports the match as a miss. Use a here-string or `grep -c`.
 
 # Resolve this script's own directory to an ABSOLUTE path BEFORE the cd below. Everything the
 # verifier reads from its own skill (payload.version, merge-hooks.py, splice-agents-block.py, the
@@ -467,7 +469,7 @@ if [ -f "$SCRIPT_DIR/ignore-needs.sh" ]; then
     [ -n "$_nid" ] || continue
     warn "$_nid" "$_nmsg Fix: re-run setup-handoff with --ignore exclude|gitignore, or add '$_nrel' by hand."
   done <<< "$IGNORE_NEEDS"
-  if [ -f "$ROOT/.agents/handoff.local.json" ] && ! printf '%s' "$IGNORE_NEEDS" | grep -q '^repo.ignore.local_config'; then
+  if [ -f "$ROOT/.agents/handoff.local.json" ] && ! grep -q '^repo.ignore.local_config' <<< "$IGNORE_NEEDS"; then
     ok repo.ignore.local_config ".agents/handoff.local.json is ignored"
   fi
 fi
@@ -554,10 +556,10 @@ PY
   fi
   WF_STRAY="" WF_MISSING=""
   for s in $WF_SECTIONS; do
-    printf '%s\n' $BOARD_SECTIONS | grep -qxF "$s" || WF_STRAY="$WF_STRAY $s"
+    grep -qxF "$s" <<< "$(printf '%s\n' $BOARD_SECTIONS)" || WF_STRAY="$WF_STRAY $s"
   done
   for s in $BOARD_SECTIONS; do
-    printf '%s\n' $WF_SECTIONS | grep -qxF "$s" || WF_MISSING="$WF_MISSING $s"
+    grep -qxF "$s" <<< "$(printf '%s\n' $WF_SECTIONS)" || WF_MISSING="$WF_MISSING $s"
   done
   if [ -n "$WF_STRAY" ]; then
     bad board.mirror_workflow.sections "the mirror workflow names section(s) this board does not host:${WF_STRAY} — re-run setup-handoff --with-mirror-workflow"
@@ -573,7 +575,7 @@ PY
   fi
   # A token VALUE in a committed workflow is the one failure here that cannot be undone by editing
   # the file, so it is checked rather than trusted: every GH_TOKEN must be a ${{ }} expression.
-  if sed -n 's/^[[:space:]]*GH_TOKEN:[[:space:]]*//p' "$WF" | grep -qv '^\${{.*}}$'; then
+  if [ "$(sed -n 's/^[[:space:]]*GH_TOKEN:[[:space:]]*//p' "$WF" | grep -cv '^\${{.*}}$')" -gt 0 ]; then
     bad board.mirror_workflow.token "the mirror workflow sets GH_TOKEN to something other than a \${{ secrets.* }} expression — a literal token here is committed to history; remove it and rotate it"
   else
     ok board.mirror_workflow.token "the mirror workflow passes its token by reference, never by value"
@@ -667,7 +669,7 @@ if [ -f "$CJ" ] && grep -qE "$HOOK_CMD_RE" "$CJ" 2> /dev/null && is_json "$CJ"; 
   VC_COVERED=yes
   VC_KINDS=$(grep -E "$HOOK_CMD_RE" "$CJ" | grep -oE -- '--kind [a-z-]+' | sed 's/--kind //' | sort -u)
   for k in $(grep -E "$HOOK_CMD_RE" "$ROOT/.github/hooks/handoff.json" 2> /dev/null | grep -oE -- '--kind [a-z-]+' | sed 's/--kind //' | sort -u); do
-    printf '%s\n' "$VC_KINDS" | grep -qx "$k" || VC_COVERED=no
+    grep -qx "$k" <<< "$VC_KINDS" || VC_COVERED=no
   done
 fi
 if [ -f "$SCRIPT_DIR/vscode-hooks.py" ]; then
@@ -753,7 +755,7 @@ if [ -x "$HD/handoff" ]; then
   # with "no such handoff", not fall through to the top-level usage catch-all (which would mean
   # export isn't wired into the dispatch at all).
   out=$("$HD/handoff" export __verify-nonexistent__ --no-claim 2>&1)
-  if printf '%s' "$out" | grep -q 'no such handoff'; then
+  if grep -q 'no such handoff' <<< "$out"; then
     ok cli.export "handoff export responds (recognized subcommand)"
   else
     bad cli.export "handoff export did not respond as expected: $out"
