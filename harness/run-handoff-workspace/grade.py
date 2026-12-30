@@ -428,12 +428,24 @@ def _grade(target, eval_id):
             "lock present: %s" % (doc / ".locks/task-handoff").exists(),
         )
     )
+    # INDEX.md links one month file, and the month file lists the closed doc.
+    month = str(
+        gc.frontmatter(archived).get("verified_at") if archived.is_file() else ""
+    )[:7]
     exps.append(
         gc.contains(
             target,
             f"{HD}/INDEX.md",
-            "archive/task-handoff.md",
-            label="INDEX.md regenerated and lists the archived doc",
+            f"(./archive/INDEX-{month}.md)",
+            label="INDEX.md regenerated and links the month file",
+        )
+    )
+    exps.append(
+        gc.contains(
+            target,
+            f"{HD}/archive/INDEX-{month}.md",
+            "(./task-handoff.md)",
+            label="the month file lists the archived doc",
         )
     )
     return exps

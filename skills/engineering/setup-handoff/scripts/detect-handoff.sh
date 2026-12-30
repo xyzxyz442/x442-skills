@@ -92,7 +92,7 @@ count_docs() { # dir -> number of handoff docs (open + archived, excluding READM
     case "$(basename "$sub")" in archive | templates | briefs | scripts | .locks) [ "$sub" = "$d" ] || continue ;; esac
     for f in "$sub"/*.md "$sub"/archive/*.md; do
       [ -f "$f" ] || continue
-      case "$(basename "$f")" in README.md | INDEX.md) continue ;; esac
+      case "$(basename "$f")" in README.md | INDEX.md | INDEX-*.md) continue ;; esac
       n=$((n + 1))
     done
   done
