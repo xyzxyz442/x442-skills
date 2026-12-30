@@ -547,17 +547,18 @@ chk "the verifier accepts it" "pass" "$(vfind "$VS" vscode.hook_source)"
 # match, the writer gets SIGPIPE, and pipefail turns a kind that is there into a missing one. With a
 # short list that is a rare race. A list that no pipe can hold makes it certain.
 cp "$VS/.claude/settings.json" "$VS/claude-settings.json"
-python3 - "$VS/.claude/settings.json" << 'PY'
-import itertools, json, string, sys
-
-cfg = json.load(open(sys.argv[1]))
-names = itertools.islice(itertools.product(string.ascii_lowercase, repeat=4), 20000)
-kinds = " ".join("--kind zz-extra-" + "".join(n) for n in names)
-cfg["hooks"]["Stop"].append(
-    {"hooks": [{"type": "command", "command": "handoff/scripts/hooks.sh " + kinds}]}
-)
-json.dump(cfg, open(sys.argv[1], "w"), indent=2)
-PY
+awk '
+  BEGIN {
+    for (i = 0; i < 20000; i++) {
+      n = i; w = ""
+      for (j = 0; j < 4; j++) { w = w sprintf("%c", 97 + n % 26); n = int(n / 26) }
+      extra = extra "--kind zz-extra-" w " "
+    }
+  }
+  !done && (at = index($0, "--kind ")) { $0 = substr($0, 1, at - 1) extra substr($0, at); done = 1 }
+  { print }
+' "$VS/claude-settings.json" > "$VS/.claude/settings.json"
+chk "a hook command holds the extra kinds" "20000" "$(grep -o 'zz-extra-' "$VS/.claude/settings.json" | wc -l | tr -d ' ')"
 chk "and finds each kind in a list that no pipe can hold" "pass" "$(vfind "$VS" vscode.hook_source)"
 mv "$VS/claude-settings.json" "$VS/.claude/settings.json"
 "$INSTALLER" "$VS" --tools claude,copilot --primary copilot > /dev/null 2>&1
