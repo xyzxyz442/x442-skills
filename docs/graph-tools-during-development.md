@@ -165,7 +165,8 @@ four-tier ladder (first match wins):
 5. **A graph can answer** — the local one **and every in-scope sibling** are searched (the sibling
    list comes from the cross-repo ledger; it is empty unless
    [`register-cross-repo-graph`](../skills/engineering/register-cross-repo-graph/SKILL.md) has run).
-   One allowance per repo per hour:
+   graphify's `graph.json` is read only when the code graph has no answer, because parsing it is
+   slow. One allowance per repo per hour:
    - first grep + graph **hit** → inject the answer, **allow** the grep (a one-shot lesson);
    - first grep + **miss** → allow, and suggest the right tool for next time;
    - later grep + hit → **deny** with the answer inline (this is what kills the grep-retry loop);

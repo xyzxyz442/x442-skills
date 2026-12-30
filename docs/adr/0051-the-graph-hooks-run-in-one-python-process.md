@@ -88,8 +88,9 @@ tool call.
   uses shell syntax will then read differently.
 - `uv` starts the Python of the repo's own `.venv` when there is one. That version then runs the hook.
   The comparison passed on 3.9. A version below 3.9 is not supported.
-- **Skipping `graph.json` is a separate decision.** It removes about 80 to 105 ms from a denied grep. But
-  the answer loses up to five `[graphify]` lines when the code graph has already answered.
+- **`graph.json` is read only when the code graph has no answer.** This is a separate change, accepted
+  on the same day. It removes about 80 to 105 ms from a denied grep. The answer loses up to five
+  `[graphify]` lines.
 - The implementation is its own change, with a new `payload.version` and refreshed fixtures. It
   removes `grep-steer.sh` and `read-nudge.sh`. The shipped code gave the same output as those two on
   the 734 inputs before they were removed, and `test_hook.py` now holds the behavior.

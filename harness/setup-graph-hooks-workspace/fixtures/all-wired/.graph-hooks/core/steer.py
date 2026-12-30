@@ -310,8 +310,10 @@ def grep_steer(cmd):
 
     crg = connect(CRG) if have_crg else None
     local = query_crg(crg, pattern)
-    if have_gfy:
-        local += query_gfy(pattern)
+    # Parsing graph.json is most of a denied call (about 80 ms at 17 MB), so read it only when the
+    # code graph has no answer.
+    if have_gfy and not local:
+        local = query_gfy(pattern)
     target, stale = "", False
     from_siblings = []
     if siblings:

@@ -108,6 +108,11 @@ class GrepSteer(HookCase):
         self.assertIn("No graph hit for 'nothingLikeThis'", first)
         self.assertIsNone(self.grep(self.repo, "rg nothingLikeThis"))
 
+    def test_graphify_adds_nothing_when_the_code_graph_has_answered(self):
+        self.assertNotIn(
+            "docs/parseOrder.md", self.context(self.grep(self.repo, "rg parseOrder"))
+        )
+
     def test_the_answer_covers_a_name_that_only_graphify_knows(self):
         self.grep(self.repo, "rg warmUp")
         self.assertIn("docs/Guide", self.denied(self.grep(self.repo, "rg Guide")))
