@@ -23,6 +23,8 @@ cp "$HERE/handoff" "$HERE/config.sh" "$HERE/dispatcher" "$SRC/"
 # hooks.sh is frozen here too: the session banner is asserted on (tracker drift, ADR 0014), and a
 # test that read the live file would drift out of step with the CLI copy beside it.
 cp "$HERE/tracker-github.sh" "$HERE/hooks.sh" "$SRC/"
+# The board detector counts handoffs, so the archive cases read it too.
+cp "$HERE/../detect-handoff.sh" "$SRC/"
 # The fake tracker adapter lives in the harness, beside the graders that share it (ADR 0011).
 cp "$HERE/../../../../../harness/lib/fake-tracker.sh" "$SRC/"
 cp "$ASSETS"/handoff-*-template.md "$TPL/"
@@ -4267,6 +4269,9 @@ chk_contains "a typo'd flag AFTER a valid one is refused too" \
 # One credential through every write path, in its own file for the same reason.
 # shellcheck disable=SC1091
 . "$HERE/writescan.selftest.sh"
+# The monthly archive index, in its own file for the same reason.
+# shellcheck disable=SC1091
+. "$HERE/archive.selftest.sh"
 
 printf '\n--- %d passed, %d failed ---\n' "$P" "$F"
 [ "$F" -eq 0 ]

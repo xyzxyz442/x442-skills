@@ -480,6 +480,175 @@ each_archive() { # [group] -> archived doc paths
   esac
   for f in "$DIR"/archive/*-handoff.md; do [ -f "$f" ] && printf '%s\n' "$f"; done
 }
+# --- the monthly archive index (ADR 0052) -------------------------------------------------
+# Closed handoffs are listed in one generated file for each month, beside the docs in archive/. The
+# docs never move, so every lookup by path stays true.
+month_index() { # month [group] -> the month file's path; month '*' gives the pattern for all of them
+  local m="$1" g="${2-$GROUP}"
+  case "$LAYOUT" in
+    subfolder) [ -n "$g" ] && {
+      printf '%s' "$DIR/$g/archive/INDEX-$m.md"
+      return
+    } ;;
+    prefix) [ -n "$g" ] && {
+      printf '%s' "$DIR/archive/INDEX-$g--$m.md"
+      return
+    } ;;
+  esac
+  printf '%s' "$DIR/archive/INDEX-$m.md"
+}
+
+# One line for each closed handoff of a section, tab separated, in display order:
+#   MONTH DATE ID STATUS TITLE BUNDLE VERIFIED
+# MONTH is YYYY-MM or "undated". BUNDLE is the closed bundle that lists the doc, or empty, and such a
+# doc takes the month of that bundle. Any field can be empty, so read the lines with awk: `read`
+# folds two tabs into one.
+#
+# The first awk reads every doc in one process, because starting several for each doc made an index
+# run on a long-lived board take seconds. It parses a value exactly as `meta` does, and it also
+# drops a CR. Paths arrive on stdin, so no number of docs can overflow an argument list.
+archive_rows() { # [group]
+  local g="${1-$GROUP}" pfx=""
+  [ "$LAYOUT" = "prefix" ] && [ -n "$g" ] && pfx="$g--"
+  each_archive "$g" | ARCHIVE_PFX="$pfx" awk '
+    function store() {
+      if (key != "") {
+        if (n) val = "[" items "]"
+        if (length(val) > 1 && val ~ /^".*"$/) val = substr(val, 2, length(val) - 2)
+        else if (length(val) > 1 && val ~ /^\047.*\047$/) val = substr(val, 2, length(val) - 2)
+        gsub(/\t/, " ", val)
+        v[key] = val
+      }
+      key = ""; val = ""; items = ""; n = 0
+    }
+    function day(s) {
+      if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) return ""
+      if (substr(s, 6, 2) + 0 < 1 || substr(s, 6, 2) + 0 > 12) return ""
+      return substr(s, 1, 10)
+    }
+    BEGIN { pfx = ENVIRON["ARCHIVE_PFX"]; want = " title type status children verified_at updated " }
+    {
+      path = $0
+      split("", v)
+      nr = 0
+      while ((getline l < path) > 0) {
+        sub(/\r$/, "", l)
+        if (++nr == 1) continue
+        if (l == "---") break
+        if (l ~ /^[ \t]/) {
+          if (key == "") continue
+          sub(/^[ \t]+/, "", l); sub(/[ \t]+$/, "", l)
+          if (l ~ /^-([ \t]|$)/) { sub(/^-[ \t]*/, "", l); items = items (n++ ? ", " : "") l }
+          else if (l != "") val = (val == "" ? l : val " " l)
+          continue
+        }
+        store()
+        if (!match(l, /^[a-z_]+:/)) continue
+        k = substr(l, 1, RLENGTH - 1)
+        if (!index(want, " " k " ") || (k in v)) continue
+        key = k
+        val = substr(l, RLENGTH + 1)
+        sub(/^[ \t]+/, "", val)
+      }
+      store()
+      close(path)
+      id = path
+      sub(/^.*\//, "", id); sub(/\.md$/, "", id)
+      if (pfx != "" && index(id, pfx) == 1) id = substr(id, length(pfx) + 1)
+      d = day(v["verified_at"])
+      if (d == "") d = day(v["updated"])
+      kids = (v["type"] == "orchestrator") ? v["children"] : ""
+      print d "\t" id "\t" v["status"] "\t" v["title"] "\t" v["verified_at"] "\t" v["type"] "\t" kids
+    }' | LC_ALL=C sort -t "$(printf '\t')" -k1,1r -k2,2 | awk -F '\t' '
+    # A roster entry spelled as resolve_id would accept it: the raw spelling, else the canonical id.
+    function known(c) {
+      gsub(/["\047 \t]/, "", c)
+      if (c in at) return c
+      if ((c "-handoff") in at) return c "-handoff"
+      c = tolower(c)
+      gsub(/[^a-z0-9]+/, "-", c); gsub(/^-|-$/, "", c)
+      if (c !~ /-handoff$/) c = c "-handoff"
+      return (c in at) ? c : ""
+    }
+    function month(i) { return date[i] == "" ? "undated" : substr(date[i], 1, 7) }
+    function row(i, m, b) {
+      print m "\t" date[i] "\t" id[i] "\t" status[i] "\t" title[i] "\t" b "\t" verified[i]
+    }
+    {
+      date[NR] = $1; id[NR] = $2; status[NR] = $3; title[NR] = $4; verified[NR] = $5
+      type[NR] = $6; kids[NR] = $7; at[$2] = NR
+    }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (type[i] != "orchestrator") continue
+        list = kids[i]
+        gsub(/^\[|\]$/, "", list)
+        c = split(list, part, ",")
+        for (j = 1; j <= c; j++) {
+          k = known(part[j])
+          if (k == "" || type[at[k]] == "orchestrator") continue
+          if (!(k in owner) || id[i] < owner[k]) owner[k] = id[i]
+        }
+      }
+      for (i = 1; i <= NR; i++) {
+        if (id[i] in owner) continue
+        row(i, month(i), "")
+        if (type[i] != "orchestrator") continue
+        for (j = 1; j <= NR; j++) if ((id[j] in owner) && owner[id[j]] == id[i]) row(j, month(i), id[i])
+      }
+    }'
+}
+
+# Rewrite the month files of the caller's section that changed, and print the month table for its
+# index. A file whose content is already right is not touched: it holds no generation time, so a claim
+# leaves every one of them as it is and its commit carries none. A month that has no handoff left
+# keeps its file, which then says so; the CLI deletes nothing.
+write_archive_indexes() {
+  local pfx="" f have=""
+  [ "$LAYOUT" = "prefix" ] && [ -n "$GROUP" ] && pfx="$GROUP--"
+  # The pattern is split on purpose at the `*`: only that part may expand, never the board's path.
+  local pattern
+  pattern="$(month_index '*')"
+  for f in "${pattern%%\**}"*.md; do
+    [ -f "$f" ] && have="$have$f"$'\n'
+  done
+  archive_rows | ARCHIVE_PFX="$pfx" MONTH_HEAD="${pattern%%\**}" MONTH_FILES="$have" awk -F '\t' '
+    function cell(s) { gsub(/\|/, "", s); return s }
+    function flush(m, rows,   path, text, old, l) {
+      path = head m ".md"
+      text = "<!-- GENERATED by ./handoff index — do not edit by hand. -->\n# Closed handoffs — " m "\n\n"
+      if (rows == "") text = text "No closed handoffs in this month.\n"
+      else text = text "| Handoff | Status | Verified |\n| --- | --- | --- |\n" rows
+      old = ""
+      while ((getline l < path) > 0) old = old l "\n"
+      close(path)
+      if (old != text) { printf "%s", text > path; close(path) }
+    }
+    BEGIN { head = ENVIRON["MONTH_HEAD"]; pfx = ENVIRON["ARCHIVE_PFX"] }
+    {
+      if (!($1 in count)) order[++months] = $1
+      count[$1]++
+      body[$1] = body[$1] "| " ($6 == "" ? "" : "↳ ") "[" cell($5) "](./" pfx $3 ".md) | `" cell($4) "` | " cell($7) " |\n"
+    }
+    END {
+      print "| Month | Handoffs |"
+      print "| --- | --- |"
+      for (i = 1; i <= months; i++) {
+        m = order[i]
+        flush(m, body[m])
+        name = head m ".md"
+        sub(/^.*\//, "", name)
+        print "| [" m "](./archive/" name ") | " count[m] " |"
+      }
+      c = split(ENVIRON["MONTH_FILES"], file, "\n")
+      for (i = 1; i <= c; i++) {
+        m = substr(file[i], length(head) + 1)
+        sub(/\.md$/, "", m)
+        if (m != "undated" && m !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]$/) continue
+        if (!(m in count)) flush(m, "")
+      }
+    }'
+}
 # The groups a shared board hosts (config GROUPS), newline-separated; empty on a flat board.
 each_group() {
   local g
@@ -3871,9 +4040,9 @@ board_changed_paths() { # -> board-relative paths, one per line
 # Is this path one of the generated index files — any section's sub-index or the board-root
 # roll-up? Every spelling is listed, flat and both grouped layouts: a prefix board's sub-index is
 # INDEX-<group>.md, and while that one was missing its regeneration was the uncommitted file the
-# next claim tripped over.
+# next claim tripped over. A month file (ADR 0052) is one too.
 is_generated_index() { # board-relative path
-  case "$1" in INDEX.md | INDEX-*.md | */INDEX.md) return 0 ;; esac
+  case "$1" in INDEX.md | INDEX-*.md | */INDEX.md | archive/INDEX-*.md | */archive/INDEX-*.md) return 0 ;; esac
   return 1
 }
 
@@ -3888,18 +4057,25 @@ is_generated_index() { # board-relative path
 # files, so every write on the board contended with every other. The roll-up is `handoff index`'s
 # alone now, and another section's files are that section's commits' business.
 board_generated_dirty() { # -> board-relative paths, one per line
-  local rel own_index own_drift
+  local rel own_index own_drift own_months
   own_index="$(sec_index)"
   own_index="${own_index#"$DIR"/}"
   own_drift="$(drift_file)"
   own_drift="${own_drift#"$DIR"/}"
+  own_months="$(month_index '*')"
+  own_months="${own_months#"$DIR"/}"
   while IFS= read -r rel; do
     case "$rel" in
+      # Unquoted: the `*` it holds is the pattern for every month of this section.
+      $own_months)
+        printf '%s\n' "$rel"
+        continue
+        ;;
       "$own_index" | "$own_drift")
         printf '%s\n' "$rel"
         continue
         ;;
-      INDEX.md | INDEX-*.md | */INDEX.md | TRACKER-DRIFT.md | TRACKER-DRIFT-*.md | */TRACKER-DRIFT.md)
+      INDEX.md | INDEX-*.md | */INDEX.md | archive/INDEX-*.md | */archive/INDEX-*.md | TRACKER-DRIFT.md | TRACKER-DRIFT-*.md | */TRACKER-DRIFT.md)
         continue # the roll-up, or another section's — never part of this section's lease commit
         ;;
     esac
@@ -3918,6 +4094,11 @@ drop_generated_indexes() {
     is_generated_index "$rel" || continue
     if board_git cat-file -e "HEAD:$rel"; then
       board_git checkout --quiet HEAD -- "$rel"
+    elif board_git cat-file -e "@{upstream}:$rel"; then
+      # New on both sides: two machines each closed the first handoff of a month. Unstaged, our copy
+      # would be an untracked file that git refuses to fast-forward over. The remote's copy equals
+      # the target of the fast-forward, which git accepts, and the rebuild afterwards adds our rows.
+      board_git checkout --quiet '@{upstream}' -- "$rel"
     else
       board_git reset --quiet -- "$rel" # never committed: unstage it and let the rebuild rewrite it
     fi
@@ -7831,14 +8012,7 @@ write_section_index() {
     backlink_block
     echo "## Archive (done / superseded)"
     echo
-    echo "| Handoff | Status | Verified |"
-    echo "| --- | --- | --- |"
-    while IFS= read -r f; do
-      [ -n "$f" ] || continue
-      local base
-      base="$(basename "$f" .md)"
-      echo "| [$(meta_cell "$f" title)](./archive/$base.md) | \`$(meta_cell "$f" status)\` | $(meta_cell "$f" verified_at) |"
-    done < <(each_archive)
+    write_archive_indexes
   } > "$out"
 }
 
