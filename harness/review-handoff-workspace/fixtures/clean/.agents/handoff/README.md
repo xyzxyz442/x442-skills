@@ -101,6 +101,7 @@ the fold. Ids and children are unaffected: they are slugified, which strips colo
 cd .agents/handoff
 ./handoff list                                  # what exists, what's open, who holds what
 ./handoff show rbac-gap --section Verify        # read one doc by id (live or archived), never by path
+./handoff search tenant rbac                    # find a doc by its words, live or archived
 ./handoff new rbac-gap --title "Close RBAC gap" # file a new handoff (or write the .md by hand)
 ./handoff claim rbac-gap "adding policies to the payment module"
 #   ... do the work, updating the doc as you go ...
@@ -590,11 +591,12 @@ Single-repo boards keep it simple: no repo config file at all, identity comes fr
    work is finished but somebody else should look before it closes, `release --for-review` is the
    honest answer: `status` stays `open`, the doc stays on the board, the lease drops so the reviewer
    can claim it, and the row carries `⇤ review` until they close it with `--verified-by`.
-2. **Generated state is generated** and must never be hand-edited: `INDEX.md`, an orchestrator's
-   `## Children` table between its `handoff:children` markers, and `TRACKER-DRIFT.md`. The first two
-   are rebuilt by `./handoff index` from the docs' own frontmatter, and the hooks run it after every
-   doc edit; the third is written by `./handoff mirror` and exists only while the tracker and the
-   board disagree. A hand-maintained tracker is exactly the thing that goes stale.
+2. **Generated state is generated** and must never be hand-edited. A hand-maintained tracker is
+   exactly the thing that goes stale.
+   - `INDEX.md`, the month indexes and an orchestrator's `## Children` table come from `./handoff index`.
+     It reads the docs' own frontmatter, and the hooks run it after every doc edit.
+   - `TRACKER-DRIFT.md` comes from `./handoff mirror`. It exists only while the tracker and the board
+     disagree.
 
 ## Authoring a doc: redact, suggest, link
 
@@ -751,6 +753,59 @@ field it did not touch, precisely so nobody mistakes an executor's account for a
 every other handoff on the board — the reviewer runs it after reproducing the evidence themselves,
 not after reading that someone else claims to have done so.
 
+## Closed handoffs, by month
+
+`INDEX.md` shows live work and one line for each month of closed work. Each line links a **month
+index**, such as `archive/INDEX-2026-12.md`. A prefix board names the group too, as in
+`archive/INDEX-auth--2026-12.md`.
+
+- The month is the month of `verified_at`, or of `updated` when `verified_at` holds no date. A handoff
+  with neither is in `INDEX-undated.md`.
+- The newest handoff is first. The children of a closed bundle follow it, marked `↳`, in its month.
+- A month index is written only when its content changes, so a claim never touches one.
+- When the last handoff of a month is reopened, the file stays and says that the month is empty.
+
+To find one handoff, search instead of reading the lists:
+
+```bash
+./handoff search tenant rbac # every word must occur, in any order
+./handoff search --month 2026-12 --repo acme-api
+./handoff search "exact phrase" --status done --limit 5
+```
+
+- A word is literal text, and case is ignored. Put `--` before a word that starts with a dash.
+- Live handoffs come first, then closed ones, newest first. The default limit is 20.
+- A hit shows the first line of the text that holds one of the words.
+- Search reads your section. With no section set, it reads all of them.
+- Comments in a handoff are not searched, because the template puts the same ones in every handoff.
+- A restricted handoff matches on its id and title only, and shows none of its text.
+
+The handoff files do not move, so a link or a path into `archive/` stays true
+([ADR 0052](https://github.com/xyzxyz442/x442-skills/blob/main/docs/adr/0052-closed-handoffs-are-indexed-by-month.md)).
+
+## Reading a board from a program
+
+`list`, `show` and `search` take `--json`, so a program never has to parse a table. It needs `python3`.
+Like the text forms, it is read-only and offline.
+
+```bash
+./handoff list --json               # {"schema": 1, "handoffs": [...]} — the live handoffs
+./handoff show rbac-gap --json      # {"schema": 1, "handoff": {...}} — one, live or archived
+./handoff search tenant rbac --json # {"schema": 1, "total": 7, "handoffs": [...]}
+```
+
+- **Check `schema` first.** A change that would break a reader moves the number.
+- An absent value is `null`. `path` is relative to the board.
+- `lease` is `null`, or an object with `state` (`held` or `expired`), `owner` and `expires`. The deadline
+  is in seconds since 1970.
+- `children` is `null`, or `{"done": 1, "total": 3}` on a bundle.
+- `month` is the month a closed handoff is listed in, as `YYYY-MM` or `undated`. It is `null` on a live one.
+- `show` adds `verified_by` and `body`, the text after the frontmatter.
+- `total` counts every match, also those that `--limit` leaves out.
+- With no section set, `list --json` covers every section, and `group` names the section.
+- The output can hold the text of a restricted handoff, as `show` does. The field `restricted` marks it,
+  and the same handling rule applies to the program that reads it.
+
 ## Layout
 
 Machinery lives in subfolders; the board root holds only the entry point and the content.
@@ -771,6 +826,7 @@ Machinery lives in subfolders; the board root holds only the entry point and the
 │   └── handoff-brief-template.md        # scaffold for `handoff export`
 ├── *-handoff.md            # open + blocked handoffs
 ├── archive/*-handoff.md    # done / superseded
+├── archive/INDEX-*.md      # GENERATED — one list of closed handoffs for each month
 ├── briefs/*.brief.md       # rendered by `export`, committed for the executor to pull
 └── .locks/                 # live leases (gitignored)
 ```

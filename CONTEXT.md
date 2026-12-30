@@ -100,6 +100,11 @@ agents, or repositories coordinates through. The board of record is a git reposi
 remote.
 _Avoid_: tracker, backlog, queue
 
+**Month index**:
+The generated list of the handoffs that one group closed in one month. The index of the board links
+it, and the handoffs that it lists stay where they are.
+_Avoid_: archive bundle, archive folder
+
 **Dedicated board**:
 A board in its own repository, owned by no member repository. Distinguished from an
 **in-repo board**, which lives inside the single repository it serves.

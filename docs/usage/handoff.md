@@ -369,6 +369,17 @@ handoff show auth-rewrite-brief                  # the whole doc, live or archiv
 handoff show rbac-gap --section Verify           # one section
 ```
 
+When you do not know the id, search the live and closed handoffs. Every word must occur:
+
+```text
+handoff search tenant rbac                       # live first, then closed, newest first
+handoff search --month 2026-12 --repo acme-api   # filters work with or without words
+```
+
+To browse instead, open `INDEX.md` and follow a month to its list of closed handoffs.
+
+`list`, `show` and `search` also take `--json`, for a dashboard or a script that reads the board.
+
 Ask a bundle which of its children can start now, and what each one would cost in LLM calls. The
 command only reads:
 

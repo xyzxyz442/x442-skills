@@ -720,11 +720,11 @@ doc_id_under() { # path board-root -> the id, INDEX, TRACKER-DRIFT, or fail
   # config never match, so they need no blacklist). A grouped board adds a subfolder level
   # ($DIR/<group>/<id>-handoff.md) or a prefixed flat name ($DIR/<group>--<id>-handoff.md, already
   # covered by the flat pattern). The generated indexes — board roll-up ($DIR/INDEX.md), prefix
-  # sub-index ($DIR/INDEX-<group>.md), subfolder sub-index ($DIR/<group>/INDEX.md) — are gated so the
-  # pretool handler can deny hand-edits of any generated index. The tracker-drift report (ADR 0014)
+  # sub-index ($DIR/INDEX-<group>.md), subfolder sub-index ($DIR/<group>/INDEX.md), month file (archive/INDEX-*.md,
+  # ADR 0052) — are gated so the pretool handler can deny hand-edits of any generated index. The tracker-drift report (ADR 0014)
   # is generated the same way and gated for the same reason.
   case "$p" in
-    "$root"/INDEX.md | "$root"/INDEX-*.md | "$root"/*/INDEX.md)
+    "$root"/INDEX.md | "$root"/INDEX-*.md | "$root"/*/INDEX.md | "$root"/archive/INDEX-*.md | "$root"/*/archive/INDEX-*.md)
       printf 'INDEX'
       return 0
       ;;
