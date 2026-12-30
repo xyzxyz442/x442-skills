@@ -454,15 +454,16 @@ if [ -f pyproject.toml ] && grep -q '^\[tool\.poetry' pyproject.toml 2> /dev/nul
 fi
 # CI: read each workflow without its comment lines and without `uv pip`, which is uv. A pip,
 # pipx, Poetry or Pipenv command warns even beside setup-uv; setup-python warns only without it.
+# Here-strings, not `printf | grep -q`: under pipefail that can report a match as a miss.
 CI_PIP=""
 CI_UV=""
 for wf in .github/workflows/*.yml .github/workflows/*.yaml; do
   [ -f "$wf" ] || continue
   body=$(grep -v '^[[:space:]]*#' "$wf" | sed 's/uv pip //g')
   has_uv=0
-  printf '%s\n' "$body" | grep -q 'astral-sh/setup-uv' && has_uv=1
-  if printf '%s\n' "$body" | grep -Eq 'pip[0-9.]* install|python[0-9.]* -m pip|pipx |poetry install|pipenv install' \
-    || { [ "$has_uv" = 0 ] && printf '%s\n' "$body" | grep -q 'actions/setup-python'; }; then
+  grep -q 'astral-sh/setup-uv' <<< "$body" && has_uv=1
+  if grep -Eq 'pip[0-9.]* install|python[0-9.]* -m pip|pipx |poetry install|pipenv install' <<< "$body" \
+    || { [ "$has_uv" = 0 ] && grep -q 'actions/setup-python' <<< "$body"; }; then
     CI_PIP="${CI_PIP:+$CI_PIP }$wf"
   elif [ "$has_uv" = 1 ]; then
     CI_UV="${CI_UV:+$CI_UV }$wf"
