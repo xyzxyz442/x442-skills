@@ -91,7 +91,7 @@ case "$BUILD" in never | missing | force) : ;; *)
   exit 2
   ;;
 esac
-want() { case ",$TOOLS," in *",$1,"*) return 0 ;; *) return 1 ;; esac }
+want() { case ",$TOOLS," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 want crg || want graphify || {
   echo "ERROR: --tools must include crg and/or graphify" >&2
   exit 2
@@ -223,7 +223,7 @@ print(next((r.get("path","") for r in d["registry"] if r.get("alias")==a), ""))'
 
       # A sibling refreshes its own graph.db only if setup-graph-hooks wired a post-commit hook
       # there. Without it, its graph silently drifts behind its code and our cross-repo reads go
-      # stale — grep-steer now advises-not-denies on a stale sibling, but the block still advertises
+      # stale — the grep steer now advises-not-denies on a stale sibling, but the block still advertises
       # an alias that answers from an out-of-date graph. Name the two ways to keep it current now,
       # rather than let the user discover the drift as a [warn]/[FAIL] in the verifier later.
       if [ ! -d "$fpath/.graph-hooks" ]; then

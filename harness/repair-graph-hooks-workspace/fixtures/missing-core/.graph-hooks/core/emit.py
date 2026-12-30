@@ -20,8 +20,11 @@
 #                 context          -> hookSpecificOutput.additionalContext
 #   GitHub Copilot preToolUse deny -> {"permissionDecision":"deny","permissionDecisionReason":...}
 #                 (no context injection on preToolUse; sessionStart uses additionalContext)
-#   Antigravity   UNVERIFIED — best-effort mirror of Claude/Gemini; not activated by the
-#                 installer until its contract is confirmed (TODO(antigravity-hooks)).
+#   Antigravity   PreToolUse deny  -> {"decision":"deny","reason":...}  (top level)
+#                 (no context channel on PreToolUse -> say nothing, like Copilot)
+#                 SessionStart     -> {"injectSteps":[{"systemMessage":{"systemMessage":...}}]}
+#                 Confirmed against agy 1.4.7 (embedded hooks reference and a live probe,
+#                 2026-12-08). Empty stdout is accepted on every event.
 #
 # Self-test:  python3 emit.py --selftest
 import argparse
@@ -76,14 +79,18 @@ def translate(n, tool: str, event: str) -> dict:
             if context:
                 out["additionalContext"] = context
 
-    elif tool == "antigravity":  # UNVERIFIED — see module header
-        if decision == "deny":
-            out["permissionDecision"] = "deny"
-            out["permissionDecisionReason"] = reason
-        elif context:
-            out["hookSpecificOutput"] = {"additionalContext": context}
-        if sysmsg:
-            out["systemMessage"] = sysmsg
+    elif tool == "antigravity":
+        if event == "pretool":
+            if decision == "deny":
+                out["decision"] = "deny"
+                out["reason"] = reason
+            # context-only on PreToolUse has no channel -> allow silently
+        else:  # session
+            steps = [
+                {"systemMessage": {"systemMessage": m}} for m in (context, sysmsg) if m
+            ]
+            if steps:
+                out["injectSteps"] = steps
 
     return out
 
@@ -179,6 +186,25 @@ def _selftest() -> int:
     # raising hook is a broken tool call, which is worse than an unsteered one.
     for bad in (None, [], "", 3, "deny"):
         assert translate(bad, "claude", "pretool") == {}, repr(bad)
+
+    # Antigravity (agy 1.4.7, probe 2026-12-08): PreToolUse deny is a TOP-LEVEL decision and
+    # reason. PreToolUse has no context channel, so context-only advice says nothing (the Copilot
+    # precedent). SessionStart context rides in injectSteps.
+    got = translate(deny, "antigravity", "pretool")
+    assert got == {"decision": "deny", "reason": "use the graph"}, got
+    assert "permissionDecision" not in json.dumps(got)
+    assert translate(ctx, "antigravity", "pretool") == {}
+    assert translate(ctx, "antigravity", "session") == {
+        "injectSteps": [{"systemMessage": {"systemMessage": "graph says X"}}]
+    }
+    assert translate(
+        {"context": "graph says X", "systemMessage": "hi"}, "antigravity", "session"
+    ) == {
+        "injectSteps": [
+            {"systemMessage": {"systemMessage": "graph says X"}},
+            {"systemMessage": {"systemMessage": "hi"}},
+        ]
+    }
 
     print("emit.py selftest: OK")
     return 0

@@ -7,7 +7,8 @@
 # Reads the tool's hook JSON on stdin, runs the shared behavior core, and emits that
 # tool's hook JSON on stdout. ALL per-tool protocol knowledge lives in core/extract.py
 # (stdin field names) and core/emit.py (stdout JSON shape); ALL behavior lives in
-# core/*.sh. This wrapper is intentionally thin and stable so its command string never
+# core/. The pre-tool kinds run on every tool call, so hook.py answers them in one
+# process (ADR 0051). This wrapper is intentionally thin and stable so its command string never
 # changes across versions — Claude Code de-dupes identical command strings, so a home
 # install and a repo install collapse to a SINGLE fire instead of double-running.
 #
@@ -32,26 +33,20 @@ done
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 CORE="$DIR/core"
-INPUT="$(cat 2> /dev/null || true)"
 
 case "$KIND" in
-  pretool-shell)
-    CMD="$(printf '%s' "$INPUT" | python3 "$CORE/extract.py" --tool "$TOOL" --field command 2> /dev/null || true)"
-    [ -z "$CMD" ] && exit 0
-    printf '%s' "$CMD" | bash "$CORE/grep-steer.sh" \
-      | python3 "$CORE/emit.py" --tool "$TOOL" --event pretool 2> /dev/null || true
-    ;;
-  pretool-read)
-    T="$(printf '%s' "$INPUT" | python3 "$CORE/extract.py" --tool "$TOOL" --field readtarget 2> /dev/null || true)"
-    [ -z "$T" ] && exit 0
-    printf '%s' "$T" | bash "$CORE/read-nudge.sh" \
-      | python3 "$CORE/emit.py" --tool "$TOOL" --event pretool 2> /dev/null || true
+  pretool-shell | pretool-read)
+    # Not exec: a missing python3 would exit 127, and Copilot denies the tool call on any non-zero
+    # exit of a preToolUse command.
+    python3 -I "$DIR/hook.py" --tool "$TOOL" --kind "$KIND" 2> /dev/null || true
     ;;
   sessionstart)
+    cat > /dev/null 2>&1 || true # the payload is not used; drain it so the tool's write succeeds
     bash "$CORE/session-context.sh" \
       | python3 "$CORE/emit.py" --tool "$TOOL" --event session 2> /dev/null || true
     ;;
   endturn)
+    cat > /dev/null 2>&1 || true
     # Heavy refresh — wired for the primary tool only (see setup-graph-hooks.sh --primary).
     bash "$CORE/graph-refresh.sh" 2> /dev/null || true
     ;;

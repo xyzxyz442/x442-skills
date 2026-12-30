@@ -187,7 +187,7 @@ while IFS=$'\t' read -r alias fpath has_db stale writable ignored; do
   if [ "$stale" = "1" ]; then
     # A stale sibling is a warning in general, but a FAIL when the AGENTS.md block advertises the
     # alias: agents route to a graph that predates the sibling's HEAD, so a "0 failed" here would
-    # certify hooks that hand out expired cross-repo answers. grep-steer advises-not-denies on a
+    # certify hooks that hand out expired cross-repo answers. The grep steer advises-not-denies on a
     # stale sibling at runtime, but the advertised-yet-stale state is still a real defect to fix.
     if printf ' %s ' "$BLOCK_ALIASES" | grep -q " $alias "; then
       bad repo.graph_stale.advertised "$alias is advertised in AGENTS.md but its graph is stale (HEAD newer than graph.db) — agents get expired cross-repo answers; refresh in that repo: code-review-graph update"
@@ -325,18 +325,18 @@ print(" ".join(sorted(e["alias"] for e in d["effective"] if e["has_crg_db"] or e
 fi
 
 # ---- steering: do the hooks actually route a cross-repo grep to the graph? ---------------------
-# The regression this exists for: grep-steer used to query only the LOCAL graph, so a grep into a
+# The regression this exists for: the grep steer used to query only the LOCAL graph, so a grep into a
 # sibling missed, and a miss reads as "the graph cannot help" — the hook waved through the one path
 # this whole skill exists to prevent. Assert it no longer passes silently.
 section "Cross-repo steering:"
-STEER="$ROOT/.graph-hooks/core/grep-steer.sh"
+STEER="$ROOT/.graph-hooks/hook.sh"
 if [ ! -f "$STEER" ]; then
-  warn steer.present "no .graph-hooks/core/grep-steer.sh — run setup-graph-hooks.sh to get graph-first steering"
+  warn steer.present "no .graph-hooks/hook.sh — run setup-graph-hooks.sh to get graph-first steering"
 else
   if [ -f "$ROOT/.graph-hooks/core/cross-repo-scope.sh" ]; then
-    ok steer.cross_repo_scope "grep-steer can see the cross-repo scope"
+    ok steer.cross_repo_scope "the grep steer can see the cross-repo scope"
   else
-    bad steer.cross_repo_scope "grep-steer predates cross-repo support (no core/cross-repo-scope.sh) — greps into a sibling will NOT be steered; re-run setup-graph-hooks.sh"
+    bad steer.cross_repo_scope "the grep steer predates cross-repo support (no core/cross-repo-scope.sh) — greps into a sibling will NOT be steered; re-run setup-graph-hooks.sh"
   fi
 
   # A repo's hooks can be older than its cross-repo scope. That combination silently un-does the
@@ -361,16 +361,18 @@ for e in d["effective"]:
       "SELECT name FROM nodes WHERE kind!='File' AND length(name)>3 LIMIT 1;" 2> /dev/null)"
     if [ -n "$SYM" ]; then
       TH="$(mktemp -d)"
-      OUT="$(cd "$ROOT" && printf '%s' "grep -rn \"$SYM\" $SIB_PATH" \
-        | HOME="$TH" bash "$STEER" 2> /dev/null)"
+      # Through the dispatcher, so the check holds for every payload version.
+      OUT="$(cd "$ROOT" && python3 -I -c 'import json, sys
+print(json.dumps({"tool_input": {"command": "grep -rn \"%s\" %s" % tuple(sys.argv[1:])}}))' "$SYM" "$SIB_PATH" \
+        | HOME="$TH" bash "$STEER" --tool claude --kind pretool-shell 2> /dev/null)"
       rmdir "$TH" 2> /dev/null || true
-      # Assert on the ALIAS TAG, not the symbol name: grep-steer's "No graph hit for '<sym>'" miss
+      # Assert on the ALIAS TAG, not the symbol name: the steer's "No graph hit for '<sym>'" miss
       # message also contains the symbol, so matching the name would pass on the very failure this
       # check exists to catch. Only a real sibling hit is tagged "[<alias>]".
       case "$OUT" in
         *"[$SIB_ALIAS]"*) ok steer.end_to_end "a grep into '$SIB_ALIAS' for '$SYM' is answered from its graph, not left to grep" ;;
         "") bad steer.end_to_end.silent "a grep into '$SIB_ALIAS' passes silently — the graph is not steering the cross-repo path" ;;
-        *) bad steer.end_to_end.local_only "grep-steer answered a cross-repo grep without the '$SIB_ALIAS' graph — it searched only the local one" ;;
+        *) bad steer.end_to_end.local_only "the grep steer answered a cross-repo grep without the '$SIB_ALIAS' graph — it searched only the local one" ;;
       esac
     fi
   fi
