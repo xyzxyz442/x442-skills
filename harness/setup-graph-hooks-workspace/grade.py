@@ -58,7 +58,7 @@ CLAUDE_LOCAL = ".claude/settings.local.json"
 
 
 def _slot_path(repo: Path) -> Path:
-    """Reproduce grep-steer.sh's per-repo-per-hour allowance slot path for `repo`.
+    """Reproduce steer.py's per-repo-per-hour allowance slot path for `repo`.
 
     Mirrors: KEY=md5($PWD)[:8]; SLOT=~/.cache/graph-steer-hook/first-$KEY-$(date +%Y%m%d%H).
     `repo.resolve()` matches bash's $PWD after a real chdir (both are symlink-resolved).

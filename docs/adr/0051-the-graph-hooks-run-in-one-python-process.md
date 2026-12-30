@@ -1,12 +1,12 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-30
 ---
 
 # The graph hooks run in one Python process
 
 The graph hooks run on every tool call. Each call starts `python3` two to seven times from bash, and
-those process starts are most of the cost. We propose one Python process for the whole hook call,
+those process starts are most of the cost. We decided on one Python process for the whole hook call,
 behind the command string that is installed today. A second command string, started through `uv`,
 serves a machine that has no bash. The rewrite uses only the standard library.
 
@@ -54,9 +54,11 @@ tool call.
   `extract.py` and `emit.py` stay as they are, and `hook.py` imports them. The code runs on
   Python 3.9, which is the version that macOS developer tools ship as `/usr/bin/python3`.
 - **The installed command string does not change** on macOS, on Linux and in Git Bash. `hook.sh`
-  becomes a shim that replaces itself with `python3 -I hook.py`. No settings file changes, so a home
-  install and a repo install still count as one handler.
-- **One `uv` string serves a machine without bash.** It holds a short Python loader that finds
+  starts `python3 -I hook.py` for the two `PreToolUse` kinds. It hides an error and exits 0, so a
+  missing `python3` cannot deny a tool call. No settings file changes, so a home install and a repo
+  install still count as one handler.
+- **One `uv` string serves a machine without bash.** The installer does not write it yet, because it
+  has not run on Windows. It holds a short Python loader that finds
   `.graph-hooks/` from `CLAUDE_PROJECT_DIR`, then the git root, then the home folder. It has no `$`,
   backtick or inner double quote, and it ends in `; exit 0`. The same string ran in dash, bash and
   PowerShell 7.7. It exited 0 with `uv` missing, with the hook file missing and after a crash.
@@ -77,6 +79,8 @@ tool call.
 
 ## Consequences
 
+- `steer.py` writes no `__pycache__`, because the hook folder is committed in the user's repo. That
+  costs about 5 ms for each call.
 - `session-context.sh`, `embed-health.sh`, `embed-provider.sh` and `graph-refresh.sh` are bash and
   were not ported. A machine without bash gets the grep and read steers first. The session banner and
   the end-of-turn refresh need their own port.
@@ -86,5 +90,6 @@ tool call.
   The comparison passed on 3.9. A version below 3.9 is not supported.
 - **Skipping `graph.json` is a separate decision.** It removes about 80 to 105 ms from a denied grep. But
   the answer loses up to five `[graphify]` lines when the code graph has already answered.
-- The implementation is its own change, with a new `payload.version` and refreshed fixture boards. The
-  parity test stays as a selftest until the bash cores are removed.
+- The implementation is its own change, with a new `payload.version` and refreshed fixtures. It
+  removes `grep-steer.sh` and `read-nudge.sh`. The shipped code gave the same output as those two on
+  the 734 inputs before they were removed, and `test_hook.py` now holds the behavior.

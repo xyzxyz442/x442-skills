@@ -55,7 +55,7 @@ done
 
 MARK="# graph-hooks-managed"
 VALID="claude gemini copilot antigravity"
-is_valid() { case " $VALID " in *" $1 "*) return 0 ;; *) return 1 ;; esac }
+is_valid() { case " $VALID " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 # normalize TOOLS (comma -> space), validate
 TOOLS_LIST=""
@@ -119,6 +119,10 @@ cp "$HERE/setup-embeddings.sh" .graph-hooks/setup-embeddings.sh
 cp "$HERE/payload.version" .graph-hooks/.version
 find .graph-hooks -type f \( -name '*.sh' -o -name '*.py' \) -exec chmod +x {} +
 echo "  + .graph-hooks/ (cores + dispatcher + copilot wrappers + setup-embeddings.sh + portable-mcp.py)"
+# Payload 15 moved these two into core/steer.py. Nothing runs them now, and this script never deletes.
+for old in core/grep-steer.sh core/read-nudge.sh; do
+  [ -f ".graph-hooks/$old" ] && echo "  ! .graph-hooks/$old is no longer used — remove it with: trash .graph-hooks/$old"
+done
 
 # ---- Layer 1: git post-commit hook (husky-aware), appended idempotently ----------------
 install_hook() {

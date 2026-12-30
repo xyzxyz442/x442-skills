@@ -4,7 +4,7 @@
 # background graph update. Discovers which tools are wired from their config files and
 # fires the shared dispatcher with each tool's stdin shape, exactly as the tool would.
 #
-# Firing the dispatcher for real used to have a second, unnamed side effect: grep-steer.sh grants
+# Firing the dispatcher for real used to have a second, unnamed side effect: the grep steer grants
 # one grep per repo per hour the answer-and-allow treatment, and the probe's grep command took it.
 # The operator ran a check and their next real grep got denied instead. $GRAPH_STEER_CACHE now
 # points the probe at a throwaway slot directory, so it stays on the real code path and spends a
@@ -223,7 +223,7 @@ echo "Repo: $ROOT"
 section "1. Shared layer (.graph-hooks)"
 HOOK=".graph-hooks/hook.sh"
 if [ -f "$HOOK" ]; then [ -x "$HOOK" ] && ok dispatcher.executable "dispatcher present and executable: $HOOK" || warn dispatcher.executable "$HOOK present but not executable (chmod +x)"; else bad dispatcher.present "dispatcher missing: $HOOK"; fi
-for f in core/grep-steer.sh core/read-nudge.sh core/session-context.sh core/graph-refresh.sh core/cross-repo-scope.sh core/extract.py core/emit.py; do
+for f in hook.py core/steer.py core/session-context.sh core/graph-refresh.sh core/cross-repo-scope.sh core/extract.py core/emit.py; do
   if [ -f ".graph-hooks/$f" ]; then [ -x ".graph-hooks/$f" ] && ok core.executable "$f present and executable" || warn core.executable "$f present but not executable"; else bad core.present "$f missing"; fi
 done
 for f in pretool-shell.sh pretool-read.sh sessionstart.sh endturn.sh; do

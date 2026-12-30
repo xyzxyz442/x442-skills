@@ -78,7 +78,7 @@ PY
 
 # Search tier the READ path (semantic_search_nodes_tool) will actually get, judged from the vectors
 # ALREADY in the graph — independent of the write-side resolve() above. Prints one space-separated
-# line consumers (grep-steer, session-context) render as a per-search marker:
+# line consumers (steer.py, session-context) render as a per-search marker:
 #   keyword           no vectors — semantic_search falls back to name matching (the floor)
 #   local  <model>    vectors from CRG's built-in sentence-transformers provider (read by default)
 #   custom <label>    vectors from an external / OpenAI-compatible provider (ollama, hosted)
@@ -86,58 +86,10 @@ PY
 # :11434, "lmstudio" for :1234), else the endpoint host, else the model — a hint for the agent, not
 # something it must parse. Preference order at setup is custom > local > keyword (resolve() above
 # already writes custom-first); this only reports what is live now.
+#
+# The rules live in tier() in steer.py, which the grep steer calls without a second process.
 recorded_tier() {
-  [ -f "$DB" ] || {
-    printf 'keyword\n'
-    return 0
-  }
-  python3 -I - "$DB" << 'PY' 2> /dev/null || printf 'keyword\n'
-import sqlite3, sys
-from urllib.parse import urlparse
-
-
-# See recorded_provider above: ro first (correct on WAL), immutable=1 only when a hot rollback
-# journal makes a read-only open impossible.
-def probe_connect(path, timeout=2):
-    for extra in ("", "&immutable=1"):
-        try:
-            c = sqlite3.connect("file:%s?mode=ro%s" % (path, extra), uri=True, timeout=timeout)
-            c.execute("SELECT count(*) FROM sqlite_master").fetchone()
-            return c
-        except sqlite3.Error:
-            continue
-    raise sqlite3.OperationalError("graph db unreadable")
-
-
-try:
-    c = probe_connect(sys.argv[1])
-    row = c.execute(
-        "SELECT provider, count(*) FROM embeddings GROUP BY provider "
-        "ORDER BY count(*) DESC LIMIT 1"
-    ).fetchone()
-except Exception:
-    row = None
-if not row or not row[0] or not row[1]:
-    print("keyword"); raise SystemExit
-bare, _, detail = row[0].partition(":")   # "openai:qwen3-embedding@http://localhost:11434"
-if bare == "local":
-    print("local " + (detail or "-")); raise SystemExit
-# The MODEL, never the vendor. A port number is not an identity: naming :1234 "lmstudio" is a
-# guess printed as a fact, and it is wrong for everything else that binds the same port — while
-# the model is recorded, is what actually determines retrieval quality, and is what an agent
-# would want to know. Fall back to the endpoint host only when no model was recorded.
-model, _, endpoint = detail.partition("@")
-if model:
-    label = model
-elif endpoint:
-    try:
-        label = urlparse(endpoint).hostname or endpoint
-    except ValueError:  # malformed port in the recorded endpoint
-        label = endpoint
-else:
-    label = bare
-print("custom " + label)
-PY
+  python3 -I "$(dirname "$0")/steer.py" --tier 2> /dev/null || printf 'keyword\n'
 }
 
 resolve() {
