@@ -101,6 +101,7 @@ the fold. Ids and children are unaffected: they are slugified, which strips colo
 cd .agents/handoff
 ./handoff list                                  # what exists, what's open, who holds what
 ./handoff show rbac-gap --section Verify        # read one doc by id (live or archived), never by path
+./handoff search tenant rbac                    # find a doc by its words, live or archived
 ./handoff new rbac-gap --title "Close RBAC gap" # file a new handoff (or write the .md by hand)
 ./handoff claim rbac-gap "adding policies to the payment module"
 #   ... do the work, updating the doc as you go ...
@@ -763,6 +764,21 @@ index**, such as `archive/INDEX-2026-12.md`. A prefix board names the group too,
 - The newest handoff is first. The children of a closed bundle follow it, marked `↳`, in its month.
 - A month index is written only when its content changes, so a claim never touches one.
 - When the last handoff of a month is reopened, the file stays and says that the month is empty.
+
+To find one handoff, search instead of reading the lists:
+
+```bash
+./handoff search tenant rbac # every word must occur, in any order
+./handoff search --month 2026-12 --repo acme-api
+./handoff search "exact phrase" --status done --limit 5
+```
+
+- A word is literal text, and case is ignored. Put `--` before a word that starts with a dash.
+- Live handoffs come first, then closed ones, newest first. The default limit is 20.
+- A hit shows the first line of the text that holds one of the words.
+- Search reads your section. With no section set, it reads all of them.
+- Comments in a handoff are not searched, because the template puts the same ones in every handoff.
+- A restricted handoff matches on its id and title only, and shows none of its text.
 
 The handoff files do not move, so a link or a path into `archive/` stays true
 ([ADR 0052](https://github.com/xyzxyz442/x442-skills/blob/main/docs/adr/0052-closed-handoffs-are-indexed-by-month.md)).

@@ -45,6 +45,16 @@ A path goes stale when a doc is archived or moved to another board; an id does n
 read-only and offline, needs no lease, and looks only in your section. A restricted doc prints the
 same handling banner as `claim`. Resolve `--path` when you need it, and never write it into a doc.
 
+When you do not know the id, search. Do this before you grep `archive/` or read a month index:
+
+```text
+handoff search tenant rbac                          # every word must occur; live first, then newest
+handoff search --month 2026-12 --repo acme-api      # filters work with or without words
+```
+
+A result is one line and one matching line of text, so it costs far less context than the files. Then
+read the one you want with `show`. A restricted handoff matches on its id and title only.
+
 **After your context is compacted, re-read what you hold before you continue.** On Claude Code the
 session-start hook does it for you: it re-injects each held handoff's Current state, Verify,
 Decisions, and Ruled out, and anything it cut ends with the `handoff show` command that prints the

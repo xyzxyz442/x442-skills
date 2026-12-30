@@ -58,6 +58,8 @@ Release when you stop, with an honest status. `done` means **verified against th
 not "the doc says resolved" — it requires `--verified-by`. `blocked` requires `--blocked-on`
 (another handoff id, or "external: ..."). `INDEX.md` is generated; never hand-edit it.
 
+To find old work, run `.agents/handoff/handoff search WORDS` before you grep `archive/`.
+
 ```text
 .agents/handoff/handoff release HANDOFF_ID --status open
 .agents/handoff/handoff release HANDOFF_ID --status blocked --blocked-on OTHER_ID

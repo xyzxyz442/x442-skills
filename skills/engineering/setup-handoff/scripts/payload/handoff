@@ -498,19 +498,12 @@ month_index() { # month [group] -> the month file's path; month '*' gives the pa
   printf '%s' "$DIR/archive/INDEX-$m.md"
 }
 
-# One line for each closed handoff of a section, tab separated, in display order:
-#   MONTH DATE ID STATUS TITLE BUNDLE VERIFIED
-# MONTH is YYYY-MM or "undated". BUNDLE is the closed bundle that lists the doc, or empty, and such a
-# doc takes the month of that bundle. Any field can be empty, so read the lines with awk: `read`
-# folds two tabs into one.
-#
-# The first awk reads every doc in one process, because starting several for each doc made an index
-# run on a long-lived board take seconds. It parses a value exactly as `meta` does, and it also
-# drops a CR. Paths arrive on stdin, so no number of docs can overflow an argument list.
-archive_rows() { # [group]
-  local g="${1-$GROUP}" pfx=""
-  [ "$LAYOUT" = "prefix" ] && [ -n "$g" ] && pfx="$g--"
-  each_archive "$g" | ARCHIVE_PFX="$pfx" awk '
+# awk source that reads the frontmatter of many files in one process. `frontmatter(path)` fills v[]
+# with the keys named in `want` (a string with a space around each key) and leaves the file open after
+# the closing ---, so a caller can read the body next; the caller closes it. It parses a value exactly
+# as `meta` does, and it also drops a CR and turns a tab into a space.
+# shellcheck disable=SC2016
+FRONTMATTER_AWK='
     function store() {
       if (key != "") {
         if (n) val = "[" items "]"
@@ -521,20 +514,15 @@ archive_rows() { # [group]
       }
       key = ""; val = ""; items = ""; n = 0
     }
-    function day(s) {
-      if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) return ""
-      if (substr(s, 6, 2) + 0 < 1 || substr(s, 6, 2) + 0 > 12) return ""
-      return substr(s, 1, 10)
-    }
-    BEGIN { pfx = ENVIRON["ARCHIVE_PFX"]; want = " title type status children verified_at updated " }
-    {
-      path = $0
+    function frontmatter(path,   l, k, nr) {
       split("", v)
-      nr = 0
+      guarded = 0
       while ((getline l < path) > 0) {
         sub(/\r$/, "", l)
         if (++nr == 1) continue
         if (l == "---") break
+        # Anything but the one plain line that `new` writes needs the careful reader, is_restricted.
+        if (tolower(l) ~ /sensitivity/ && l != "sensitivity: normal") guarded = 1
         if (l ~ /^[ \t]/) {
           if (key == "") continue
           sub(/^[ \t]+/, "", l); sub(/[ \t]+$/, "", l)
@@ -551,6 +539,31 @@ archive_rows() { # [group]
         sub(/^[ \t]+/, "", val)
       }
       store()
+    }
+'
+
+# One line for each closed handoff of a section, tab separated, in display order:
+#   MONTH DATE ID STATUS TITLE BUNDLE VERIFIED
+# MONTH is YYYY-MM or "undated". BUNDLE is the closed bundle that lists the doc, or empty, and such a
+# doc takes the month of that bundle. Any field can be empty, so read the lines with awk: `read`
+# folds two tabs into one.
+#
+# The first awk reads every doc in one process, because starting several for each doc made an index
+# run on a long-lived board take seconds. Paths arrive on stdin, so no number of docs can overflow an
+# argument list.
+archive_rows() { # [group]
+  local g="${1-$GROUP}" pfx=""
+  [ "$LAYOUT" = "prefix" ] && [ -n "$g" ] && pfx="$g--"
+  each_archive "$g" | ARCHIVE_PFX="$pfx" awk "$FRONTMATTER_AWK"'
+    function day(s) {
+      if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) return ""
+      if (substr(s, 6, 2) + 0 < 1 || substr(s, 6, 2) + 0 > 12) return ""
+      return substr(s, 1, 10)
+    }
+    BEGIN { pfx = ENVIRON["ARCHIVE_PFX"]; want = " title type status children verified_at updated " }
+    {
+      path = $0
+      frontmatter(path)
       close(path)
       id = path
       sub(/^.*\//, "", id); sub(/\.md$/, "", id)
@@ -8249,6 +8262,171 @@ cmd_show() { # <id> [--section NAME] [--path]
   fi
 }
 
+# Every handoff of the caller's scope that matches, tab separated, in display order and without a
+# limit: GROUP ID STATUS ARCHIVED MONTH TITLE RESTRICTED PATH MATCH. ARCHIVED and RESTRICTED are 0 or
+# 1, MONTH is empty for a live handoff, and MATCH is the first matching line of the text.
+#
+# $1 holds one literal word on each line. The month of a closed handoff comes from archive_rows, so
+# --month and the month index cannot disagree about a child of a bundle.
+search_rows() { # words month repo status
+  local g key group id status archived month title guarded path match in_title restricted
+  while IFS= read -r g; do
+    {
+      each_doc "$g" | sed 's/^/L	/'
+      archive_rows "$g" | sed 's/^/A	/'
+    } | GROUP_NAME="$g" ARCH_HEAD="$(arch_file '' "$g")" WORDS="$1" MONTH="$2" REPO="$3" STATUS="$4" \
+      awk -F '\t' "$FRONTMATTER_AWK"'
+      function hit(text, i,   t, any) {
+        t = tolower(text)
+        for (i = 1; i <= words; i++) if (index(t, word[i])) { seen[i] = 1; any = 1 }
+        return any
+      }
+      function all(   i) { for (i = 1; i <= words; i++) if (!(i in seen)) return 0; return 1 }
+      function in_repo(   list, part, c, i) {
+        if (tolower(v["audience"]) == repo) return 1
+        list = v["repos"]
+        gsub(/[][]/, "", list)
+        c = split(list, part, ",")
+        for (i = 1; i <= c; i++) {
+          gsub(/^[ "\047]+|[ "\047]+$/, "", part[i])
+          if (tolower(part[i]) == repo) return 1
+        }
+        return 0
+      }
+      BEGIN {
+        want = " title status audience repos updated note external_ref blocked_on verified_by "
+        words = 0
+        c = split(ENVIRON["WORDS"], given, "\n")
+        for (i = 1; i <= c; i++) if (given[i] != "") word[++words] = tolower(given[i])
+        repo = tolower(ENVIRON["REPO"]); status = tolower(ENVIRON["STATUS"]); wanted = ENVIRON["MONTH"]
+        head = ENVIRON["ARCH_HEAD"]; sub(/\.md$/, "", head)
+      }
+      {
+        closed = ($1 == "A")
+        if (wanted != "" && (!closed || $2 != wanted)) next
+        path = closed ? head $4 ".md" : $2
+        id = path; sub(/^.*\//, "", id); sub(/\.md$/, "", id)
+        if (closed) id = $4
+        else if (index(id, ENVIRON["GROUP_NAME"] "--") == 1) id = substr(id, length(ENVIRON["GROUP_NAME"]) + 3)
+        frontmatter(path)
+        if ((status != "" && tolower(v["status"]) != status) || (repo != "" && !in_repo())) { close(path); next }
+        split("", seen)
+        hit(id); hit(v["title"])
+        in_title = all()
+        hit(v["note"]); hit(v["external_ref"]); hit(v["blocked_on"]); hit(v["verified_by"])
+        first = ""; comment = 0; fence = ""
+        # The comments of the doc template are not text: they name passwords and tokens in every doc.
+        while (words && (getline l < path) > 0) {
+          sub(/\r$/, "", l)
+          if (!comment && match(l, /^ ? ? ?(```|~~~)/)) {
+            mark = substr(l, RLENGTH, 1)
+            if (fence == "") fence = mark; else if (fence == mark) fence = ""
+          }
+          if (fence == "") {
+            if (comment) {
+              if (!(e = index(l, "-->"))) continue
+              l = substr(l, e + 3); comment = 0
+            }
+            while ((s = index(l, "<!--")) > 0) {
+              rest = substr(l, s + 4)
+              if (!(e = index(rest, "-->"))) { l = substr(l, 1, s - 1); comment = 1; break }
+              l = substr(l, 1, s - 1) substr(rest, e + 3)
+            }
+          }
+          if (hit(l) && first == "") first = l
+        }
+        close(path)
+        if (!all()) next
+        gsub(/\t/, " ", first); sub(/^ +/, "", first); sub(/ +$/, "", first)
+        date = closed ? $3 : substr(v["updated"], 1, 10)
+        print closed "\t" date "\t" ENVIRON["GROUP_NAME"] "\t" id "\t" v["status"] "\t" (closed ? $2 : "") "\t" v["title"] "\t" guarded "\t" in_title "\t" path "\t" first
+      }'
+  done < <(search_groups) \
+    | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2r -k3,4 | tr '\t' '\037' \
+    | while IFS=$'\037' read -r archived key group id status month title guarded in_title path match; do
+      restricted=0
+      # The scanner above only says "look closer". A handoff that cannot be read as normal is
+      # restricted, so its text neither matches nor shows. The title is on the board anyway (ADR 0005).
+      if [ "$guarded" = 1 ] && is_restricted "$path"; then
+        [ "$in_title" = 1 ] || continue
+        restricted=1
+        match=""
+      fi
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$group" "$id" "$status" "$archived" "$month" "$title" \
+        "$restricted" "${path#"$DIR"/}" "${match:0:160}"
+    done
+}
+
+# The sections a board-wide read covers: the caller's own, or all of them when none is set.
+search_groups() {
+  if board_is_grouped && [ -z "$GROUP" ]; then each_group; else printf '%s\n' "$GROUP"; fi
+}
+
+cmd_search() { # WORD... [--month YYYY-MM] [--repo NAME] [--status STATUS] [--limit N]
+  # Read-only and offline, like `show`.
+  local usage="usage: handoff search WORD... [--month YYYY-MM] [--repo NAME] [--status STATUS] [--limit N] (-- before a word that starts with a dash)"
+  local words="" month="" repo="" status="" limit=20 flags=1 nl=$'\n'
+  while [ $# -gt 0 ]; do
+    if [ "$flags" = 0 ]; then
+      words="$words$1$nl"
+      shift
+      continue
+    fi
+    case "$1" in
+      --) flags=0 ;;
+      --month)
+        require_value --month "$#" "${2:-}"
+        month="$2"
+        shift
+        ;;
+      --repo)
+        require_value --repo "$#" "${2:-}"
+        repo="$2"
+        shift
+        ;;
+      --status)
+        require_value --status "$#" "${2:-}"
+        status="$2"
+        shift
+        ;;
+      --limit)
+        require_value --limit "$#" "${2:-}"
+        limit="$2"
+        shift
+        ;;
+      --*) reject_unknown_flag "$1" ;;
+      *) words="$words$1$nl" ;;
+    esac
+    shift
+  done
+  [ -n "${words//$nl/}$month$repo$status" ] || die "$usage"
+  case "$month" in
+    '' | [0-9][0-9][0-9][0-9]-0[1-9] | [0-9][0-9][0-9][0-9]-1[0-2]) ;;
+    *) die "--month takes a month as YYYY-MM, not '$month'" ;;
+  esac
+  case "$limit" in
+    '' | *[!0-9]* | 0*) die "--limit takes a number from 1, not '$limit'" ;;
+  esac
+
+  local rows total=0 group id st archived mon title restricted path match
+  rows="$(search_rows "$words" "$month" "$repo" "$status")"
+  [ -n "$rows" ] || {
+    echo "No handoff matches."
+    return
+  }
+  printf '%-44s %-9s %-8s %s\n' ID STATUS MONTH TITLE
+  while IFS=$'\037' read -r group id st archived mon title restricted path match; do
+    total=$((total + 1))
+    [ "$total" -le "$limit" ] || continue
+    [ -z "$GROUP" ] && [ -n "$group" ] && id="$group/$id"
+    [ "$restricted" = 1 ] && title="$title [restricted]"
+    [ "$archived" = 1 ] || mon=live
+    printf '%-44s %-9s %-8s %s\n' "$id" "$st" "$mon" "$title"
+    [ -z "$match" ] || printf '    %s\n' "$match"
+  done <<< "$(printf '%s\n' "$rows" | tr '\t' '\037')"
+  [ "$total" -le "$limit" ] || echo "$((total - limit)) more — narrow the words or use --limit N"
+}
+
 # Where a `plan:` value is read. An in-repo board reads it from its repository root. A dedicated
 # board has no such root, so the base is the checkout the caller stands in: the workers of a fan-out
 # read the plan from there too.
@@ -8519,6 +8697,10 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_show "$@"
       ;;
+    search)
+      shift
+      cmd_search "$@"
+      ;;
     ready)
       shift
       cmd_ready "$@"
@@ -8529,6 +8711,6 @@ if [ -z "${HANDOFF_NO_MAIN:-}" ]; then
       shift
       cmd_locations "$@"
       ;;
-    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] [--force-secret REASON] | scan <file>... | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | ready <bundle> [--json] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id>... | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
+    *) die "usage: handoff [list | new <id> [--type coordination|standalone|--standalone] [--sensitivity normal|restricted] [opts] | import <file> [--id ID] [--title T] [--type ...] [--force-secret REASON] | scan <file>... | export <id> [--to WHO] [--out DIR] [--branch NAME] [--no-claim] | show <id> [--section NAME] [--path] | search WORD... [--month YYYY-MM] [--repo NAME] [--status S] [--limit N] | ready <bundle> [--json] | claim <id> [note] | touch <id> | move <id> --to <board> [--to-remote host/owner] | mirror [--dry-run] | export <id> --to-issue | import --result --from-issue <id> | checkpoint <id> [\"current state\"] | release <id> --status open|blocked|done [--verified-by ...] [--blocked-on ...] [--run-verify] | approve <id> --decision approve|approve-with-changes|reject [--note TEXT] | verify-approval <id>... | children <parent> | children add [--stub]|rm <parent> <child> | migrate [--yes] [--dry-run] | reap [--force] | index | locations [--move] | --which]" ;;
   esac
 fi
