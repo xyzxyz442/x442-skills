@@ -40,8 +40,8 @@ flowchart TD
 
     subgraph hooks[".graph-hooks/ (shared cores)"]
         SC["session-context.sh<br/>(cheatsheet on start)"]
-        GS["grep-steer.sh<br/>(before grep/find)"]
-        RN["read-nudge.sh<br/>(before reading source)"]
+        GS["grep steer, steer.py<br/>(before grep/find)"]
+        RN["read nudge, steer.py<br/>(before reading source)"]
         GR["graph-refresh.sh<br/>(end of turn)"]
         XS["cross-repo-scope.sh<br/>(which siblings may I read?)"]
     end
@@ -154,7 +154,7 @@ graph — not a thing to do to someone while they are opening a session.
 
 ### 2. Before a grep/find — grep steering
 
-When the assistant (or you, through it) runs a search command, `grep-steer.sh` applies a
+When the assistant (or you, through it) runs a search command, `steer.py` applies a
 four-tier ladder (first match wins):
 
 1. **Not a search command** (`grep`/`rg`/`find`/`fd`/`ack`/`ag`) → pass silently.
@@ -163,9 +163,10 @@ four-tier ladder (first match wins):
    silently.
 4. **No graph at all** — none local, and no in-scope sibling → pass silently.
 5. **A graph can answer** — the local one **and every in-scope sibling** are searched (the sibling
-   list comes from `cross-repo-scope.sh`; it is empty unless
+   list comes from the cross-repo ledger; it is empty unless
    [`register-cross-repo-graph`](../skills/engineering/register-cross-repo-graph/SKILL.md) has run).
-   One allowance per repo per hour:
+   graphify's `graph.json` is read only when the code graph has no answer, because parsing it is
+   slow. One allowance per repo per hour:
    - first grep + graph **hit** → inject the answer, **allow** the grep (a one-shot lesson);
    - first grep + **miss** → allow, and suggest the right tool for next time;
    - later grep + hit → **deny** with the answer inline (this is what kills the grep-retry loop);
@@ -192,7 +193,7 @@ flowchart TD
     t3 -->|yes| pass3[pass silently]
     t3 -->|no| t4{"any graph built?<br/>local OR an<br/>in-scope sibling"}
     t4 -->|no| pass4[pass silently]
-    t4 -->|yes| q["query the local graph<br/>AND every in-scope sibling<br/>(cross-repo-scope.sh)"]
+    t4 -->|yes| q["query the local graph<br/>AND every in-scope sibling"]
     q --> slot{first grep<br/>this hour?}
     slot -->|"first + hit"| a1["inject answer,<br/>ALLOW (one-shot)"]
     slot -->|"first + miss"| a2["ALLOW, suggest<br/>the right tool"]
@@ -204,7 +205,7 @@ flowchart TD
 ### 3. Before reading source — read nudge
 
 When the assistant is about to `Read`/glob a **source file** (`.py`, `.ts`, `.go`, `.rs`, …),
-`read-nudge.sh` injects a reminder to prefer the graph tools for _understanding_ code, while
+`steer.py` injects a reminder to prefer the graph tools for _understanding_ code, while
 explicitly noting: **read raw files to modify or debug specific code.** It only nudges — it
 never blocks a read — and it ignores the graph artifacts themselves.
 
@@ -489,8 +490,8 @@ they survive every later repo-local install. Both generations then run, and they
 | Behavior           | `.graph-hooks` (current)     | Predecessor (user-level) | Result when both fire                                   |
 | ------------------ | ---------------------------- | ------------------------ | ------------------------------------------------------- |
 | Session cheatsheet | `session-context.sh`         | `graph-cheatsheet.py`    | Two cheatsheets, the old one teaching stale routing     |
-| Read nudge         | `read-nudge.sh`              | `read-glob-nudge.sh`     | The nudge is injected twice per read                    |
-| Grep steer         | `grep-steer.sh`              | `smart-grep-hook.sh`     | Two independent hourly allowances                       |
+| Read nudge         | `steer.py`                   | `read-glob-nudge.sh`     | The nudge is injected twice per read                    |
+| Grep steer         | `steer.py`                   | `smart-grep-hook.sh`     | Two independent hourly allowances                       |
 | End-of-turn        | `graph-refresh.sh`           | `stop-graph-update.sh`   | Two concurrent refreshes — neither sees the other's PID |
 | `embed`            | gated on `embed-provider.sh` | bare `embed` (`local`)   | Provider flip-flop — see below                          |
 
@@ -647,7 +648,7 @@ sequenceDiagram
 ```
 
 Two things are worth separating here. **Reaching the sibling's graph is enforced** — path 1 — because
-`grep-steer.sh` searches every in-scope sibling and denies a repeat grep aimed into one, so the
+the grep steer searches every in-scope sibling and denies a repeat grep aimed into one, so the
 assistant cannot quietly fall back to grepping across the folder boundary. **Staying inside the
 scope is not enforced** — path 2. The tool cannot narrow the search (the registry has no per-project
 view), so the **agent** narrows the result, and nothing but the instruction in the block stops it

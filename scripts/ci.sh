@@ -156,6 +156,7 @@ job_installer() {
   step "merge.py --selftest" skills/engineering/setup-graph-hooks/scripts/config python3 -I merge.py --selftest || rc=1
   step "emit.py --selftest" skills/engineering/setup-graph-hooks/scripts/graph-hooks/core python3 -I emit.py --selftest || rc=1
   step "extract.py --selftest" skills/engineering/setup-graph-hooks/scripts/graph-hooks/core python3 -I extract.py --selftest || rc=1
+  step "test_hook.py" skills/engineering/setup-graph-hooks/scripts python3 -I test_hook.py || rc=1
   step "merge-hooks.py --selftest" skills/engineering/setup-handoff/scripts python3 -I merge-hooks.py --selftest || rc=1
   step "merge-consent-hook.py --selftest" skills/engineering/setup-delegate-agent/scripts python3 -I merge-consent-hook.py --selftest || rc=1
   step "splice.py --selftest (delegate)" skills/engineering/setup-delegate-agent/scripts/manifest python3 -I splice.py --selftest || rc=1

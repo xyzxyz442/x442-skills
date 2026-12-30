@@ -27,14 +27,20 @@ or graph is absent, so it is safe on any repo, with or without the tools install
    `AGENTS.md`. Because every tool's entry
    file `@AGENTS.md`-imports (set up by `initial-project`), the routing block reaches all
    tools with no per-tool edit.
-2. **Shared behavior cores (one source of truth).** The behaviors live once, protocol-free,
-   under `.graph-hooks/core/`: `grep-steer.sh` (steer grep/find to the graph), `read-nudge.sh`
-   (prefer graph tools over reading source), `session-context.sh` (inject a query cheatsheet),
-   `graph-refresh.sh` (the incremental `update`, repo-global-locked), and `cross-repo-scope.sh`
-   (which sibling repos this repo may read — silent unless
-   [`register-cross-repo-graph`](../register-cross-repo-graph/SKILL.md) has run, so the other three
-   need no feature flag). A single `.graph-hooks/hook.sh --tool <t> --kind <k>` dispatcher runs
-   them; `core/extract.py` and `core/emit.py` hold the entire per-tool stdin/stdout protocol table.
+2. **Shared behavior cores (one source of truth).** The behaviors live once, protocol-free, under
+   `.graph-hooks/core/`:
+   - `steer.py` — steer grep/find to the graph, and prefer graph tools over reading source.
+   - `session-context.sh` — inject a query cheatsheet.
+   - `graph-refresh.sh` — the incremental `update`, repo-global-locked.
+   - `cross-repo-scope.sh` — which sibling repos this repo may read. It is silent unless
+     [`register-cross-repo-graph`](../register-cross-repo-graph/SKILL.md) has run, so the others need
+     no feature flag.
+
+   A single `.graph-hooks/hook.sh --tool <t> --kind <k>` dispatcher runs them. The pre-tool kinds fire
+   on every tool call, so `hook.py` answers them in one process
+   ([ADR 0051](../../../docs/adr/0051-the-graph-hooks-run-in-one-python-process.md)).
+   `core/extract.py` and `core/emit.py` hold the entire per-tool stdin/stdout protocol table.
+
 3. **Per-tool hook config.** For each chosen tool, `config/render.py` emits that tool's native
    hook config and the installer merges it in (replacing only the hooks subtree, never
    clobbering user keys). Only the **primary** tool gets the end-of-turn refresh.
@@ -50,7 +56,7 @@ flowchart TD
     subgraph l2["2. Shared behavior cores"]
         D["hook.sh --tool &lt;t&gt; --kind &lt;k&gt;<br/>(the one dispatcher)"]
         X["extract.py / emit.py<br/>(per-tool stdin/stdout protocol)"]
-        C["core/: grep-steer · read-nudge<br/>session-context · graph-refresh<br/>cross-repo-scope"]
+        C["core/: steer<br/>session-context · graph-refresh<br/>cross-repo-scope"]
     end
 
     subgraph l1["1. Universal (always installed)"]
@@ -71,7 +77,7 @@ flowchart TD
 ```
 
 The point of the middle layer is that a behavior is written **once**. Adding a fourth tool means a
-new row in the protocol table and a new config renderer — never a fourth copy of `grep-steer`. Only
+new row in the protocol table and a new config renderer — never a fourth copy of the grep steer. Only
 one tool is named `--primary`, so N wired tools still produce exactly one refresh per turn.
 
 ### Per-tool support
@@ -151,8 +157,8 @@ If either fails, report it and stop. Do not partially apply.
 Beyond the two preconditions above (`AGENTS.md` at root, and a git working tree), the installer,
 verifier, and hooks need:
 
-- **Hard runtime:** `bash`, `python3` (stdlib only — `json`, `sqlite3`, `argparse`; 3.7+ for
-  `subprocess.run(capture_output=True)`), and `git`. The graph read path uses `sqlite3` with FTS5
+- **Hard runtime:** `bash`, `python3` (stdlib only — `json`, `sqlite3`, `argparse`; 3.9 or
+  later), and `git`. The graph read path uses `sqlite3` with FTS5
   when available and falls back to `LIKE` otherwise. No `node` or `jq` (husky is only _detected_, never executed).
 - **Optional graph tools — dormant until built, never required to install the hooks:**
   `uv tool install code-review-graph` (MCP tools + graph search), and `uv tool install graphifyy` (note

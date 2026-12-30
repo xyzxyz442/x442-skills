@@ -23,7 +23,7 @@
       "kind": "pre-state",
       "prompt": "Something deleted part of my .graph-hooks wiring and greps are no longer steered. Fix it.",
       "fixture": "fixtures/missing-core",
-      "expected_output": "Repair TARGET (agent-required): a core behavior script (.graph-hooks/core/grep-steer.sh) is missing, so verify-graph-hooks.sh FAILS its presence check. After repair-graph-hooks reinstalls the shared cores, verify reports 0 failed and grep-steer.sh is present and executable. Grading the raw fixture fails by design."
+      "expected_output": "Repair TARGET (agent-required): a core behavior script (.graph-hooks/core/steer.py) is missing, so verify-graph-hooks.sh FAILS its presence check. After repair-graph-hooks reinstalls the shared cores, verify reports 0 failed and steer.py is present and executable. Grading the raw fixture fails by design."
     }
   ]
 }

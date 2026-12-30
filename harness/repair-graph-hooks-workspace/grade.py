@@ -38,7 +38,7 @@ REPO = gc.repo_root(HERE)
 VERIFY = REPO / "skills/engineering/setup-graph-hooks/scripts/verify-graph-hooks.sh"
 
 CLAUDE_CONFIG = ".claude/settings.local.json"
-GREP_STEER = ".graph-hooks/core/grep-steer.sh"
+STEER = ".graph-hooks/core/steer.py"
 
 
 def grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
@@ -64,7 +64,7 @@ def _grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
         exps.append(gc.json_roundtrip(target, CLAUDE_CONFIG))
     elif eval_id == "missing-core":
         # Post-repair, the deleted core behavior must be reinstalled.
-        exps.append(gc.file_exists(target, GREP_STEER))
+        exps.append(gc.file_exists(target, STEER))
     return exps
 
 
