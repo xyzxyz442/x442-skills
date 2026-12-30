@@ -172,8 +172,10 @@ if [ -x "$SCAN" ] && [ -x "$VIEW" ]; then
   else
     ok "engine.no_false_positive" "an ordinary config passes clean"
   fi
-  # The value must never survive into the viewer's output.
-  if "$VIEW" "${TMP}/sample-config" 2> /dev/null | grep -q 'not-a-real-password-000'; then
+  # The value must never survive into the output of a tool. `leaks` takes the output as text: under
+  # pipefail a tool that prints the value and exits non-zero would read as no match in a pipeline.
+  leaks() { grep -q "$2" <<< "$1"; } # output pattern
+  if leaks "$("$VIEW" "${TMP}/sample-config" 2> /dev/null || true)" 'not-a-real-password-000'; then
     bad "engine.masks" "the viewer printed a value it should have redacted"
   else
     ok "engine.masks" "the viewer redacts the value"
@@ -184,7 +186,7 @@ if [ -x "$SCAN" ] && [ -x "$VIEW" ]; then
     bad "engine.passthrough" "the viewer rewrote a file with nothing to redact"
   fi
   # Findings name the rule, never the value.
-  if "$SCAN" "${TMP}/sample-config" 2> /dev/null | grep -q 'not-a-real-password-000'; then
+  if leaks "$("$SCAN" "${TMP}/sample-config" 2> /dev/null || true)" 'not-a-real-password-000'; then
     bad "engine.findings_quiet" "a finding echoed the value it matched"
   else
     ok "engine.findings_quiet" "findings name the rule, not the value"
@@ -193,12 +195,12 @@ if [ -x "$SCAN" ] && [ -x "$VIEW" ]; then
   # block scalar that the viewer then printed verbatim, because nothing in it was redacted.
   if ! "$SCAN" --quiet "${TMP}/values.yaml" > /dev/null 2>&1; then
     bad "engine.masks_helm" "a Helm values file holding credentials was reported clean"
-  elif "$VIEW" "${TMP}/values.yaml" 2> /dev/null | grep -q 'not-a-real-password-00[12]'; then
+  elif leaks "$("$VIEW" "${TMP}/values.yaml" 2> /dev/null || true)" 'not-a-real-password-00[12]'; then
     bad "engine.masks_helm" "the viewer printed a Helm env value or block scalar it should have redacted"
   else
     ok "engine.masks_helm" "Helm env name/value pairs and block scalars are detected and redacted"
   fi
-  if "$VIEW" "${TMP}/manifest.yaml" 2> /dev/null | grep -q 'bm90LWEtcmVhbC0wMDM='; then
+  if leaks "$("$VIEW" "${TMP}/manifest.yaml" 2> /dev/null || true)" 'bm90LWEtcmVhbC0wMDM='; then
     bad "engine.masks_k8s_secret" "the viewer printed a Kubernetes Secret's data value"
   else
     ok "engine.masks_k8s_secret" "a Kubernetes Secret's data values are redacted"

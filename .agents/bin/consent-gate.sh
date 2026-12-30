@@ -219,6 +219,13 @@ if [ -z "$SCAN" ]; then
   DEGRADED_NOTE=" [DEGRADED -- the shared credential engine is not installed, so this decision came from a path-name regex that cannot see file contents. Install it with the setup-secret-guard skill.]"
 fi
 
+# matches <text> <regex> -- true when a line of the text matches. It counts and does not use
+# `grep -q`, which exits at the first match: a command larger than the pipe then gives the writer a
+# SIGPIPE, pipefail reports a miss, and the rule below does not fire.
+matches() {
+  [ "$(printf '%s' "$1" | grep -cE -- "$2")" -gt 0 ]
+}
+
 # is_credential <path> -- true when this file holds a credential. Content-aware where the engine
 # resolves, path-shaped where it does not. Never prints anything: the caller names the rule.
 is_credential() {
@@ -226,7 +233,7 @@ is_credential() {
   if [ -n "$SCAN" ] && [ -f "$1" ]; then
     "$SCAN" --quiet "$1" > /dev/null 2>&1 && return 0
   fi
-  printf '%s' "$1" | grep -qE "$SECRET_RE"
+  matches "$1" "$SECRET_RE"
 }
 
 # Credential-shaped paths. Deliberately short: a floor, matched against the intersection of what
@@ -437,12 +444,12 @@ if [ -n "$CMD" ]; then
 
   if runs delegate-run; then
     # Recording consent and dry runs never reach a backend.
-    printf '%s' "$CMD" | grep -qE -- '--(approve|dry-run)([[:space:]]|=|$)' && exit 0
+    matches "$CMD" '--(approve|dry-run)([[:space:]]|=|$)' && exit 0
     # (3, dispatch-bound) a dispatch that names a credential is refused outright. The path
     # regex catches a path that is not on this machine at all; the engine catches a file that
     # is here and holds a credential under an innocuous name. A dispatch is rare and
     # irreversible, so it is worth spawning the scanner for the files it actually names.
-    if printf '%s' "$CMD" | grep -qE "$SECRET_RE"; then
+    if matches "$CMD" "$SECRET_RE"; then
       decide deny "This dispatch names a credential-shaped path. Secrets are never sent to a delegated agent — that exposure is not yours to consent to on its behalf. Remove the path from the brief."
     fi
     if [ -n "$SCAN" ]; then
@@ -458,7 +465,7 @@ if [ -n "$CMD" ]; then
       done
     fi
     # (1) consent
-    printf '%s' "$CMD" | grep -qE -- '--approved([[:space:]]|=)' || decide deny \
+    matches "$CMD" '--approved([[:space:]]|=)' || decide deny \
       "This dispatch has no recorded consent. Assess the task first (fit, size, party, risk), ask the user, then record it: delegate-run --approve TASK_ID --class CLASS --allow '<tools>'. See the run-delegate-agent skill."
     exit 0
   fi
@@ -471,7 +478,7 @@ if [ -n "$CMD" ]; then
   # python3 is missing the thing this rule was standing down for cannot mask anything either,
   # and yielding to it would leave the read unguarded by anyone. Yield only to a guard that
   # can actually run.
-  if { [ -z "$SCAN" ] || [ "$HAVE_PY" -eq 0 ]; } && printf '%s' "$CMD" | grep -qE "$SECRET_RE"; then
+  if { [ -z "$SCAN" ] || [ "$HAVE_PY" -eq 0 ]; } && matches "$CMD" "$SECRET_RE"; then
     decide ask "This command reads a credential-shaped path. Anything it prints enters this transcript, which persists to disk and cannot be redacted afterwards. Allow only if you meant to."
   fi
 fi

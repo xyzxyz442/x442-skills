@@ -263,6 +263,14 @@ printf 'jobs:\n  t:\n    steps:\n      - run: poetry install\n' > "$WF"
 chk "a poetry install in CI warns" warn "$(verify_level "$D" ci.python_uv)"
 printf 'jobs:\n  t:\n    steps:\n      - run: pipenv install --dev\n' > "$WF"
 chk "a pipenv install in CI warns" warn "$(verify_level "$D" ci.python_uv)"
+# A workflow that no pipe can hold: through a pipe into `grep -q` the verifier loses each match.
+FILLER="$(awk 'BEGIN { for (i = 0; i < 24000; i++) print "      - run: npm ci" }')"
+printf 'jobs:\n  t:\n    steps:\n      - uses: astral-sh/setup-uv@v6\n%s\n' "$FILLER" > "$WF"
+chk "setup-uv is found in a large workflow" pass "$(verify_level "$D" ci.python_uv)"
+printf 'jobs:\n  t:\n    steps:\n      - run: pip install ruff\n%s\n' "$FILLER" > "$WF"
+chk "a pip install is found in a large workflow" warn "$(verify_level "$D" ci.python_uv)"
+printf 'jobs:\n  t:\n    steps:\n      - uses: actions/setup-python@v5\n%s\n' "$FILLER" > "$WF"
+chk "setup-python is found in a large workflow" warn "$(verify_level "$D" ci.python_uv)"
 rm -f "$WF"
 
 echo

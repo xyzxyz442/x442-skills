@@ -1698,6 +1698,22 @@ GATE_COMMANDS = (
 )
 
 
+# No pipe can hold these lines. A rule that sends the command through a pipe into `grep -q` then loses
+# its match every time: grep exits, the writer gets SIGPIPE, and pipefail reports a miss.
+FILLER = "\necho filler" * 12000
+LARGE_COMMANDS = (
+    ("allow", "", "a dispatch with consent", f"{R} --task f --approved t"),
+    ("allow", "", "recording consent", f"{R} --approve t --class c"),
+    ("ask", "credential-shaped path", "a read of a protected path", "cat .env"),
+    (
+        "deny",
+        "credential-shaped path",
+        "a dispatch that names a credential path",
+        f"{R} --task secrets/x --approved t",
+    ),
+)
+
+
 def _grade_gate_commands(target, eval_id):
     """Rule 2 of the gate, on both lanes: with python3, and on the degraded one without it."""
     _install(target, eval_id)
@@ -1720,7 +1736,11 @@ def _grade_gate_commands(target, eval_id):
         ),
         ("degraded", {"PATH": str(base), "HOME": str(base)}),
     ):
-        for want, why, cmd in GATE_COMMANDS:
+        cases = [(want, "", why, cmd) for want, why, cmd in GATE_COMMANDS]
+        cases += [
+            (w, r, f"{why}, large", c + FILLER) for w, r, why, c in LARGE_COMMANDS
+        ]
+        for want, reason, why, cmd in cases:
             payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}})
             p = subprocess.run(
                 ["/bin/bash", str(gate), "--tool", "claude"],
@@ -1739,8 +1759,8 @@ def _grade_gate_commands(target, eval_id):
             exps.append(
                 gc.expectation(
                     f"{lane}: {why} -> {want}",
-                    got == want and p.returncode == 0,
-                    f"{got}, exit {p.returncode} {p.stderr.strip()[-160:]}: {cmd}",
+                    got == want and reason in out and p.returncode == 0,
+                    f"{got}, exit {p.returncode} {p.stderr.strip()[-160:]}: {cmd[:200]}",
                 )
             )
     shutil.rmtree(base, ignore_errors=True)
@@ -1984,6 +2004,19 @@ def _grade_dispatch(target, eval_id):
             line[:160],
         )
     )
+
+    for mode, want, why in (
+        (
+            "escalate-large",
+            "misrouted",
+            "a request for wider scope in a large question",
+        ),
+        ("toolcall-large", "blocked", "a tool call as text in a large result"),
+    ):
+        out, _, line = d(["--prompt", "refactor", "--approved", "t1"], mode=mode)
+        exps.append(
+            gc.expectation(f"{why} is {want}", out.get("status") == want, line[:160])
+        )
 
     out, _, line = d(["--prompt", "x", "--approved", "t1"], mode="prose")
     exps.append(

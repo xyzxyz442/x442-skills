@@ -207,6 +207,38 @@ class AbEval(unittest.TestCase):
             r = self.ab("--run", "--max-cost", "5")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_a_grader_writes_no_hook_into_the_folder_of_its_caller(self):
+        # An AFK run sets core.hooksPath through these variables. A grader that runs an
+        # installer in a scratch repo would then write into the guard of that run.
+        hooks = self.tmp / "hooks"
+        hooks.mkdir()
+        # It writes only into this scratch folder. Without the inherited setting, git names the
+        # hooks folder of the checkout that runs the test.
+        self.write(
+            "harness/demo-workspace/grade.py",
+            "import subprocess\n"
+            "found = subprocess.run(['git', 'config', 'core.hooksPath'], text=True,\n"
+            "    capture_output=True).stdout.strip()\n"
+            f"if found == {str(hooks)!r}:\n"
+            "    open(found + '/post-commit', 'a').write('x')\n" + GRADER,
+        )
+        self.commit()
+        settings = {
+            "GIT_CONFIG_PARAMETERS": {
+                "GIT_CONFIG_PARAMETERS": f"'core.hooksPath'='{hooks}'"
+            },
+            "GIT_CONFIG_COUNT": {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "core.hooksPath",
+                "GIT_CONFIG_VALUE_0": str(hooks),
+            },
+        }
+        for name, env in settings.items():
+            with self.subTest(name), mock.patch.dict(os.environ, env):
+                r = self.ab("--run", "--max-cost", "5")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(list(hooks.iterdir()), [])
+
     # --- refusals: exit 2, no session ---
 
     def refused(self, text, *args, code=2, mode=""):
