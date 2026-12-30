@@ -129,6 +129,23 @@ class GrepSteer(HookCase):
                 self.assertIsNone(self.grep(self.repo, command))
         self.context(self.grep(self.repo, "grep -rn parseOrder src"))
 
+    def test_a_quote_that_never_closes_does_not_hide_the_search_before_it(self):
+        self.grep(self.repo, "rg warmUp")
+        for command in (
+            "grep -rn parseOrder src # don't",
+            "grep -rn 'parseOrder' src # don't",
+            "grep -rn parseOrder src; cat << EOF\nit's here\nEOF",
+        ):
+            with self.subTest(command):
+                reason = self.denied(self.grep(self.repo, command))
+                self.assertIn("src/parseOrder.ts:7", reason)
+
+    def test_a_quote_that_never_closes_does_not_change_the_term(self):
+        self.grep(self.repo, "rg warmUp")
+        for command in ('grep -rn "total cost" src # don\'t', "grep -rn 'total src"):
+            with self.subTest(command):
+                self.assertIsNone(self.grep(self.repo, command))
+
     def test_a_repo_without_a_graph_is_left_alone(self):
         self.assertIsNone(self.grep(make_repo("bare"), "grep -rn parseOrder src"))
 
