@@ -198,6 +198,11 @@ clone: a run from a second worktree waits for the first to end. Every workflow j
 [`scripts/ci.sh`](scripts/ci.sh), so the local and the GitHub runs execute the same steps. A red
 `main` is fixed with a new commit, not a revert.
 
+Each step of `scripts/ci.sh` runs with traps in its environment: a scratch board, a git hooks folder,
+a stub `agy` and an empty `HOME`. A `TRAP` line means that a suite took a setting from its caller. Fix
+the suite: clear the setting there, or set its own. To find the cause of a red job, run it once with
+`CI_TRAPS=off`.
+
 To edit an existing skill: change `SKILL.md` in place; don't fork into a `v2/` directory.
 
 ## References

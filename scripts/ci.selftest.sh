@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# ci.selftest.sh — how scripts/ci.sh picks the base of the payload-version range.
+# ci.selftest.sh — how scripts/ci.sh picks the base of the payload-version range, takes the
+# --linux lock, and sets the traps of a suite.
 #
 # On a push, the workflow passes the commit before the push as CI_BASE. After a force-push that
 # commit is not in the fetched history, and `git diff BASE...HEAD` used to fail the job. The cases
@@ -117,14 +118,62 @@ else
   chk "the takeover is reported" yes "$(has "$(cat "$T/C.out")" "took over")"
 fi
 
-# A shell that names a real handoff board: the suites would write their test documents to it. The
-# fake `bash`, first on PATH, stands for a suite and prints the settings that it inherits.
-mkdir -p "$T/envbin"
-printf '#!/bin/sh\nenv | sed -n "s/^\\(HANDOFF_[A-Z_]*\\)=.*/leaked \\1/p"\necho suite ran\n' > "$T/envbin/bash"
-chmod +x "$T/envbin/bash"
-OUT="$(HANDOFF_BOARD_PATH="$T/board" HANDOFF_GROUP=g PATH="$T/envbin:$PATH" /bin/bash "$HERE/ci.sh" no-rm 2>&1)"
+# Each job runs with traps in its environment. The fake `bash`, first on PATH, stands for a suite: it
+# prints the settings that it inherits, then runs the leak that the case names in $LEAK.
+mkdir -p "$T/envbin" "$T/home" "$T/board" "$T/callerbin"
+cat > "$T/envbin/bash" << 'STUB'
+#!/bin/sh
+echo "suite ran"
+echo "board=${HANDOFF_BOARD_PATH:-none} group=${HANDOFF_GROUP:-none}"
+echo "home=$HOME entries=$(ls -A "$HOME" | wc -l | tr -d ' ') xdg=${XDG_CONFIG_HOME:-none}"
+eval "${LEAK:-:}"
+STUB
+printf '#!/bin/sh\necho "the real agy ran"\n' > "$T/callerbin/agy"
+chmod +x "$T/envbin/bash" "$T/callerbin/agy"
+suite() { # leak -> sets OUT and RC; the caller's shell names a board, a group, a HOME and an agy
+  OUT="$(LEAK="$1" HANDOFF_BOARD_PATH="$T/board" HANDOFF_GROUP=g HOME="$T/home" \
+    XDG_CONFIG_HOME="$T/home/.config" PATH="$T/envbin:$T/callerbin:$PATH" \
+    /bin/bash "$HERE/ci.sh" no-rm 2>&1)"
+  RC=$?
+}
+touch "$T/home/.profile"
+
+suite :
+chk "a suite with no leak passes" 0 "$RC"
 chk "the fake suite ran" yes "$(has "$OUT" "suite ran")"
-chk "a job inherits no handoff setting" no "$(has "$OUT" "leaked HANDOFF_")"
+chk "a suite does not get the board of the caller" no "$(has "$OUT" "board=$T/board")"
+chk "a suite gets a trap board" no "$(has "$OUT" "board=none")"
+chk "a suite gets no other handoff setting" yes "$(has "$OUT" "group=none")"
+chk "a suite does not get the HOME of the caller" no "$(has "$OUT" "home=$T/home ")"
+chk "a suite gets an empty HOME" yes "$(has "$OUT" "entries=0 xdg=none")"
+
+suite 'echo x > "$HANDOFF_BOARD_PATH/leak.md"'
+chk "a write to the board of the environment fails the job" 1 "$RC"
+chk "the report names the suite and the trap board" yes "$(has "$OUT" "TRAP verify-no-rm changed the board folder")"
+chk "the report names the file" yes "$(has "$OUT" "leak.md")"
+
+# A leak that the suite cleans up again, such as a claim and a release.
+suite 'sleep 1; echo x > "$HANDOFF_BOARD_PATH/leak.md"; rm -f "$HANDOFF_BOARD_PATH/leak.md"'
+chk "a write that the suite removes again fails the job" 1 "$RC"
+
+suite 'echo x > "$(git config core.hooksPath)/post-commit"'
+chk "a write to the hooks folder of the environment fails the job" 1 "$RC"
+chk "the report names the trap hooks folder" yes "$(has "$OUT" "TRAP verify-no-rm changed the hooks folder")"
+
+suite 'agy -p hello || true'
+chk "a call of agy fails the job" 1 "$RC"
+chk "the report names the suite and the call" yes "$(has "$OUT" "TRAP verify-no-rm called agy -p hello")"
+chk "the agy of the caller did not run" no "$(has "$OUT" "the real agy ran")"
+
+# A red job needs a run without the traps, to find the cause.
+export CI_TRAPS=off
+suite 'agy -p hello'
+chk "CI_TRAPS=off runs the job without the traps" "0 yes" "$RC $(has "$OUT" "the real agy ran")"
+chk "CI_TRAPS=off still clears the board of the caller" yes "$(has "$OUT" "board=none")"
+chk "CI_TRAPS=off is reported" yes "$(has "$OUT" "traps are off")"
+CI_TRAPS=no suite :
+chk "an unknown CI_TRAPS value is refused" 2 "$RC"
+unset CI_TRAPS
 
 echo "ci.selftest: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
