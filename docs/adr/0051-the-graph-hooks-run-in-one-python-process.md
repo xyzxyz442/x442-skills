@@ -33,6 +33,9 @@ Linux was a Debian 12 container on the same machine. The first two rows never re
 their last column differs from the third only by noise. `/usr/bin/time -p` over 20 calls on macOS
 gave 84, 123 and 416 ms today, and 26, 26 and 138 ms for the prototype.
 
+The shipped code was measured later in the same way on macOS, with the `graph.json` skip. It took 41,
+47 and 71 ms, against 104, 143 and 328 ms for the bash cores in the same run.
+
 ### How each tool starts a hook
 
 - **Claude Code** runs a handler once when more than one settings file defines the same handler. It
