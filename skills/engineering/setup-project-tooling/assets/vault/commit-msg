@@ -1,0 +1,16 @@
+#!/bin/sh
+# x442-payload-version: setup-project-tooling 22
+# Check the commit message with commitlint. The rules are in .tooling/commitlint.config.mjs.
+# A fresh clone needs this once: pnpm --dir .tooling run install:dev
+
+# Obsidian starts git without the PATH of a terminal.
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+export PATH
+
+file="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+tooling="$(git rev-parse --show-toplevel)/.tooling"
+if [ ! -x "$tooling/node_modules/.bin/commitlint" ]; then
+  echo "The commit message check is not installed. Run: pnpm --dir .tooling run install:dev" >&2
+  exit 1
+fi
+cd "$tooling" && exec ./node_modules/.bin/commitlint --edit "$file"
