@@ -157,8 +157,8 @@ If either fails, report it and stop. Do not partially apply.
 Beyond the two preconditions above (`AGENTS.md` at root, and a git working tree), the installer,
 verifier, and hooks need:
 
-- **Hard runtime:** `bash`, `python3` (stdlib only — `json`, `sqlite3`, `argparse`; 3.7+ for
-  `subprocess.run(capture_output=True)`), and `git`. The graph read path uses `sqlite3` with FTS5
+- **Hard runtime:** `bash`, `python3` (stdlib only — `json`, `sqlite3`, `argparse`; 3.9 or
+  later), and `git`. The graph read path uses `sqlite3` with FTS5
   when available and falls back to `LIKE` otherwise. No `node` or `jq` (husky is only _detected_, never executed).
 - **Optional graph tools — dormant until built, never required to install the hooks:**
   `uv tool install code-review-graph` (MCP tools + graph search), and `uv tool install graphifyy` (note

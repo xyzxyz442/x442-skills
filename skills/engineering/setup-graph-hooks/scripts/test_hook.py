@@ -238,6 +238,49 @@ class NeverInTheWay(HookCase):
         self.grep(repo, "rg warmUp")
         self.assertIsNone(self.grep(repo, "rg total"))
 
+    def test_a_broken_sibling_ledger_only_loses_the_siblings(self):
+        repo = make_repo("bad-ledger", ["total"], ["total"])
+        entry = {"in_scope_aliases": ["a"], "crg_registered": ["not an object"]}
+        number = {
+            "in_scope_aliases": ["a"],
+            "crg_registered": [{"alias": "a", "path": 5}],
+        }
+        nameless = {"in_scope_aliases": [None], "crg_registered": [{"path": "/x"}]}
+        self.grep(repo, "rg warmUp")
+        for ledger in (
+            [],
+            None,
+            "text",
+            entry,
+            number,
+            {"in_scope_aliases": [["a"]]},
+            nameless,
+        ):
+            with self.subTest(ledger):
+                path = repo / ".code-review-graph" / "cross-repo-state.json"
+                path.write_text(json.dumps(ledger))
+                self.assertIn(
+                    "src/total.ts:7", self.denied(self.grep(repo, "rg total"))
+                )
+
+    def test_an_old_slot_that_cannot_be_removed_does_not_renew_the_allowance(self):
+        (Path(self.cache) / "first-dead-2020010100").mkdir()
+        self.context(self.grep(self.repo, "rg total"))
+        self.denied(self.grep(self.repo, "rg total"))
+
+    def test_the_slots_of_earlier_hours_are_swept(self):
+        old = Path(self.cache) / "first-dead-2020010100"
+        old.write_text("")
+        self.grep(self.repo, "rg total")
+        self.assertFalse(old.exists())
+
+    def test_a_cache_that_cannot_be_written_never_blocks(self):
+        for _ in range(2):
+            out = self.grep(
+                self.repo, "rg total", GRAPH_STEER_CACHE=str(HOOKS / "hook.py")
+            )
+            self.context(out)
+
     def test_no_python_on_the_path_passes(self):
         bin_dir = SCRATCH / "no-python"
         bin_dir.mkdir()

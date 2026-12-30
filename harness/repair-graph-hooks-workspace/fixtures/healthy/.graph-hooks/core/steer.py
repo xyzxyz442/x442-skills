@@ -56,25 +56,26 @@ def scope():
     - The ledger ACCUMULATES. An alias that left the scope stays in crg_registered until --prune,
       so filter by in_scope_aliases, or the hook reads a repo the AGENTS.md fence has dropped.
     - Skip a sibling with no graph.db. It cannot answer, and the AGENTS.md block leaves it out too.
+
+    A ledger of the wrong shape costs the siblings only: the local graph still answers.
     """
     root = repo_root()
     if not root:
         return []
+    ledger_path = os.path.join(root, ".code-review-graph", "cross-repo-state.json")
     try:
-        with open(
-            os.path.join(root, ".code-review-graph", "cross-repo-state.json"),
-            encoding="utf-8",
-        ) as f:
+        with open(ledger_path, encoding="utf-8") as f:
             ledger = json.load(f)
-    except (OSError, ValueError):
+        allowed = set(ledger.get("in_scope_aliases") or [])
+        siblings = [
+            (repo["alias"], repo["path"], os.path.join(repo["path"], CRG))
+            for repo in ledger.get("crg_registered") or []
+            if repo.get("alias") and repo["alias"] in allowed and repo.get("path")
+        ]
+    except (OSError, ValueError, TypeError, AttributeError):
         return []
-    allowed = set(ledger.get("in_scope_aliases") or [])
     found = []
-    for repo in ledger.get("crg_registered") or []:
-        alias, path = repo.get("alias"), repo.get("path")
-        if not alias or not path or alias not in allowed:
-            continue
-        db = os.path.join(path, CRG)
+    for alias, path, db in siblings:
         if not os.path.exists(db):
             continue
         # Stale means that a commit landed after the graph was built, so an answer may be wrong.
@@ -255,18 +256,21 @@ def first_this_hour():
     )
     hour = time.strftime("%Y%m%d%H")
     slot = os.path.join(cache, f"first-{key}-{hour}")
-    first = not os.path.exists(slot)
     try:
         os.makedirs(cache, exist_ok=True)
-        # Sweep the slots of earlier hours, or the directory grows without bound.
+        with open(slot, "x", encoding="utf-8"):
+            pass
+    except OSError:  # the slot is taken, or the cache cannot be written
+        return not os.path.exists(slot)
+    # Sweep the slots of earlier hours, or the directory grows without bound. This comes after the
+    # slot exists: a parallel call may remove a file first, and that must not cost the slot.
+    try:
         for name in os.listdir(cache):
             if name.startswith("first-") and not name.endswith(f"-{hour}"):
                 os.remove(os.path.join(cache, name))
-        with open(slot, "a", encoding="utf-8"):
-            pass
     except OSError:
         pass
-    return first
+    return True
 
 
 def deny(text):

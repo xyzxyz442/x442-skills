@@ -226,6 +226,13 @@ if [ -f "$HOOK" ]; then [ -x "$HOOK" ] && ok dispatcher.executable "dispatcher p
 for f in hook.py core/steer.py core/session-context.sh core/graph-refresh.sh core/cross-repo-scope.sh core/extract.py core/emit.py; do
   if [ -f ".graph-hooks/$f" ]; then [ -x ".graph-hooks/$f" ] && ok core.executable "$f present and executable" || warn core.executable "$f present but not executable"; else bad core.present "$f missing"; fi
 done
+# hook.py needs 3.9, and hook.sh hides its error so that a hook never blocks a tool call. On an older
+# python3 the steering would stop with no message, so say it here.
+if python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2> /dev/null; then
+  ok python.version "python3 is 3.9 or later"
+else
+  bad python.version "python3 is missing or older than 3.9 — the pre-tool graph hooks stay silent"
+fi
 for f in pretool-shell.sh pretool-read.sh sessionstart.sh endturn.sh; do
   [ -f ".graph-hooks/copilot/$f" ] && ok copilot.hooks "copilot/$f present" || warn copilot.hooks "copilot/$f missing (copilot hooks would no-op)"
 done
