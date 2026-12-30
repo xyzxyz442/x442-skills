@@ -8399,6 +8399,12 @@ search_rows() { # words month repo status
         for (i = 1; i <= words; i++) if (index(t, word[i])) { seen[i] = 1; any = 1 }
         return any
       }
+      # Every id ends in -handoff, so a match that lies inside that suffix says nothing.
+      function hit_id(   t, n, p, i) {
+        t = tolower(id); n = length(t)
+        if (t ~ /-handoff$/) n -= 8
+        for (i = 1; i <= words; i++) { p = index(t, word[i]); if (p && p <= n) seen[i] = 1 }
+      }
       function all(   i) { for (i = 1; i <= words; i++) if (!(i in seen)) return 0; return 1 }
       function in_repo(   list, part, c, i) {
         if (tolower(v["audience"]) == repo) return 1
@@ -8429,7 +8435,7 @@ search_rows() { # words month repo status
         frontmatter(path)
         if ((status != "" && tolower(v["status"]) != status) || (repo != "" && !in_repo())) { close(path); next }
         split("", seen)
-        hit(id); hit(v["title"])
+        hit_id(); hit(v["title"])
         in_title = all()
         hit(v["note"]); hit(v["external_ref"]); hit(v["blocked_on"]); hit(v["verified_by"])
         first = ""; comment = 0; fence = ""
@@ -8478,8 +8484,19 @@ search_rows() { # words month repo status
         match=""
       fi
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$group" "$id" "$status" "$archived" "$month" "$title" \
-        "$restricted" "${path#"$DIR"/}" "${match:0:160}"
+        "$restricted" "${path#"$DIR"/}" "$(cut_text "$match" 160)"
     done
+}
+
+# The first LIMIT characters of a text. A C locale counts bytes there, so the cut can end inside a
+# character: drop the bytes of the last one.
+cut_text() { # text limit
+  local t="${1:0:$2}" probe="é"
+  if [ "$t" != "$1" ] && [ "${#probe}" -gt 1 ]; then
+    while [[ "$t" == *[$'\200'-$'\277'] ]]; do t="${t%?}"; done
+    t="${t%[$'\300'-$'\377']}"
+  fi
+  printf '%s' "$t"
 }
 
 # The sections a board-wide read covers: the caller's own, or all of them when none is set.
