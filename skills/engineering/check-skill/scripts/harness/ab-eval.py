@@ -24,7 +24,6 @@ import argparse
 import importlib.util
 import json
 import math
-import os
 import re
 import shlex
 import shutil
@@ -200,9 +199,9 @@ def keep_outputs(copy: Path, tree: Path, outputs: Path, case: str) -> Path:
 def grade_run(ws: Path, case: str, target: Path, run_dir: Path) -> dict | None:
     out = run_dir / "grading.json"
     cmd = [sys.executable, "-I", str(ws / "grade.py"), str(target), case]
-    # A grader that drives the handoff CLI must never follow HANDOFF_BOARD_PATH to a real board.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("HANDOFF_")}
-    subprocess.run([*cmd, "--out", str(out)], capture_output=True, text=True, env=env)
+    subprocess.run(
+        [*cmd, "--out", str(out)], capture_output=True, text=True, env=gc.grader_env()
+    )
     return json.loads(out.read_text(encoding="utf-8")) if out.is_file() else None
 
 

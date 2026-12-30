@@ -341,6 +341,23 @@ def payload_cli(start: Path) -> Path:
     return repo_root(start) / "skills/engineering/setup-handoff/scripts/payload/handoff"
 
 
+# What no grader may inherit. HANDOFF_BOARD_PATH points the handoff CLI at a real board. A git config
+# in the environment beats the one of a scratch repo: `run-afk` sets core.hooksPath this way, and an
+# installer under test then writes into the guard folder of that run.
+NOT_INHERITED = (
+    "HANDOFF_",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_KEY_",
+    "GIT_CONFIG_VALUE_",
+    "GIT_CONFIG_PARAMETERS",
+)
+
+
+def grader_env() -> dict[str, str]:
+    """The environment for a grader process: the one of the caller, without NOT_INHERITED."""
+    return {k: v for k, v in os.environ.items() if not k.startswith(NOT_INHERITED)}
+
+
 _HARNESS_GIT_ENV = {
     "GIT_AUTHOR_NAME": "x442-harness",
     "GIT_AUTHOR_EMAIL": "harness@x442.local",
