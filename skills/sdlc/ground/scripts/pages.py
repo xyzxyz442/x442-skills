@@ -15,6 +15,8 @@ from pathlib import Path
 
 import kmap
 
+# The files at the root of a vault that hold rules for an agent. Their text is not knowledge.
+AGENT_FILES = ("agents.md", "antigravity.md", "claude.md", "gemini.md")
 PAGE_ID = re.compile(r"KB-[0-9a-z]{6}")
 _KEY = re.compile(r"""^\s*["']?([\w-]+)["']?\s*:\s*(.*)$""")
 _ITEM = re.compile(r"^\s*-\s+(.*)$")
@@ -111,6 +113,8 @@ def _files(root: Path, patterns: list[str]) -> list[Path]:
         for name in files:
             f = Path(folder, name)
             if name.startswith(".") or f.suffix.lower() != ".md":
+                continue
+            if Path(folder) == root and name.casefold() in AGENT_FILES:
                 continue
             # A symlink can point out of the vault, or at an excluded page inside it.
             # A named pipe would hang the read.
