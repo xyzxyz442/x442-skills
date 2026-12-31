@@ -775,6 +775,9 @@ To find one handoff, search instead of reading the lists:
 
 - A word is literal text, and case is ignored. Put `--` before a word that starts with a dash.
 - Live handoffs come first, then closed ones, newest first. The default limit is 20.
+- A word is matched against the id, the title, the text, and the fields `note`, `external_ref`,
+  `blocked_on` and `verified_by`. The `-handoff` at the end of an id does not count.
+- A word is not matched against `audience`, `repos`, `severity` or `type`. `--repo` covers the first two.
 - A hit shows the first line of the text that holds one of the words.
 - Search reads your section. With no section set, it reads all of them.
 - Comments in a handoff are not searched, because the template puts the same ones in every handoff.
