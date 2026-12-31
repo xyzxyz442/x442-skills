@@ -6,15 +6,15 @@ description: >-
   automation (release-it), including migrating off commitizen and standard-version, or a Python
   project and its CI from pip, Poetry or Pipenv to uv. Detects the
   language and recommends a category for you to confirm, then applies a common base plus
-  per-language config. Fully supports Python, Node/TypeScript (strict), Rust, Go and Unity
-  projects; other languages get the common base to customize.
+  per-language config. Fully supports Python, Node/TypeScript (strict), Rust, Go, Unity and
+  Obsidian vaults; other languages get the common base to customize.
 ---
 
 # setup-project-tooling
 
 > **Status: beta.** Usable on Node/TypeScript, Python, Rust, Go and Unity repos, with one rough edge
 > — there is no installer script, so every merge below is applied by the agent from this body.
-> Review the diff before committing it.
+> Review the diff before committing it. A knowledge vault is the exception: it has a script.
 
 Scaffold a project's dev tooling to match what it actually is. Detect the language(s), **recommend a
 category for the user to confirm** (frontend / backend / library / other), then wire tooling in two
@@ -93,9 +93,12 @@ Read the repo first. **Detect** the package manager and language from filesystem
 | Language        | `tsconfig.json`/`*.ts`→**Node/TypeScript**; `pyproject.toml`/`*.py`→**Python**; `*.sql` alongside Python→**Python-stream**                      | fully supported  |
 | Language        | `Cargo.toml` at the root→**Rust**; `go.mod` at the root→**Go**                                                                                  | fully supported  |
 | Language        | `ProjectSettings/ProjectVersion.txt` + `Assets/`→**Unity** (checked **before** C#)                                                              | fully supported  |
+| Not code        | `.claude-obsidian.json` with `"vault": "."`, or `.obsidian/` with no project file→**Knowledge vault** (checked **first**)                       | fully supported  |
 | Language        | `*.csproj`/`*.sln`→C#; `Chart.yaml`→Helm; anything else                                                                                         | common base only |
 | Framework       | `next` dep→Next.js, `@nestjs/*` dep→NestJS, `react` dep→React                                                                                   | Node/TS touches  |
 
+- **Knowledge vault → stop here.** Follow [references/vault.md](references/vault.md), and skip every other step
+  of this file.
 - **Category → always confirm.** Present the detected category as a recommendation and let the user
   choose. In Claude Code, use `AskUserQuestion` with options **frontend / backend / library / other**,
   the detected one first and marked "(Recommended)". Inference hint: Next/React→frontend,
@@ -579,6 +582,13 @@ before C#). Never regenerate the `.gitignore` body from the base templates, and 
 existing `.gitattributes`.
 
 Full procedure: [references/unity.md](references/unity.md).
+
+### Knowledge vault
+
+Apply when Step 1 detects a git repo of notes. It replaces the common base, and it is not an addition to it.
+Commit linting goes in a hidden `.tooling/` folder, and nothing formats a note.
+
+Full procedure: [references/vault.md](references/vault.md).
 
 ### Everything else → common base only
 

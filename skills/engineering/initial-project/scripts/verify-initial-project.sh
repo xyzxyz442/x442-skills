@@ -130,7 +130,7 @@ EOF_FILES
       else
         warn governance.stamp "behind — re-run initial-project (.version '$DIR_STAMP', block marker '$MARK_STAMP', payload '$PAY_STAMP')"
       fi
-      if python3 -I - AGENTS.md "$PAYLOAD/agents-block.md" << 'PYDRIFT'; then
+      if python3 -I - AGENTS.md "$PAYLOAD/agents-block.md" << 'PYDRIFT'
 import sys
 
 BEGIN, END = "<!-- governance:begin", "<!-- governance:end -->"
@@ -151,6 +151,7 @@ def between(path):
 
 sys.exit(0 if between(sys.argv[1]) == between(sys.argv[2]) else 1)
 PYDRIFT
+      then
         ok governance.drift "the governance block matches the shipped agents-block.md"
       else
         warn governance.drift "governance block edited by hand — re-run initial-project to restore"
@@ -210,6 +211,8 @@ if [ -f "$CP" ]; then
         && ok copilot.vscode.agent_files_locations ".vscode/settings.json lists the repo root in chat.agentFilesLocations" \
         || bad copilot.vscode.agent_files_locations ".vscode/settings.json missing chat.agentFilesLocations \".\": true"
     else bad copilot.vscode.json_valid ".vscode/settings.json is not valid JSON"; fi
+  elif [ -d .obsidian ] && [ ! -f package.json ]; then
+    ok copilot.vscode.present "a vault for Obsidian needs no .vscode/settings.json"
   else warn copilot.vscode.present "Copilot wired but no .vscode/settings.json (root auto-load not configured)"; fi
 fi
 [ "$WIRED" -eq 0 ] && warn tool.any_wired "no tool entry files found yet (CLAUDE.md / GEMINI.md / ANTIGRAVITY.md / copilot-instructions.md)"

@@ -93,7 +93,7 @@ Run these in order from the target project root.
    - **GitHub Copilot** → ensure `.github/copilot-instructions.md` exists and points readers to
      `../AGENTS.md` (the file lives in `.github/`, so the relative link is `../AGENTS.md`), and
      ensure `.vscode/settings.json` lists the project root in `chat.agentFilesLocations`
-     (`".": true`) using the merge-safe procedure below.
+     (`".": true`) using the merge-safe procedure below. In a knowledge vault, skip the settings file.
 6. **Recheck and run the setup chain.** `AGENTS.md` now exists — the shared precondition for the
    four setup skills that chain after this one. Walk them **in the order below**, treating this
    run like a fresh project: for each, recheck its "already-wired" marker _now_ (do not assume a
@@ -102,6 +102,12 @@ Run these in order from the target project root.
    absent, offer to run it (in Claude Code, `AskUserQuestion`, `multiSelect: false`, yes/no,
    default **yes**); on yes, invoke the skill and let its own verifier run; on no, name it as a
    recommended next step. Each chained skill is itself idempotent, so this is safe to repeat.
+
+   **In a knowledge vault, run links 1 and 4 only.** A vault is a repo of notes with
+   `.claude-obsidian.json` or `.obsidian/` at its root, and no project file of a language. It needs no
+   code graph and no handoff board, so do not offer them. There, the marker of link 1 is
+   `.tooling/commitlint.config.mjs`. [`setup-vault`](../setup-vault/SKILL.md) starts this skill for a
+   vault, and its one yes covers these questions.
 
    | Order | Skill                                                        | Already-wired marker (recheck → skip if present)                | What running it wires                                    |
    | ----- | ------------------------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------------------- |
