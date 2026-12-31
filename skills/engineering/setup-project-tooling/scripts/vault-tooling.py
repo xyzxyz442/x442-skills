@@ -10,7 +10,8 @@ settings. Nothing formats a note. The script adds and never removes, and a secon
 nothing.
 
 Each line of the plan is `create|update|keep|extra|stop PATH: REASON`. One `stop` refuses the whole
-plan before the first write. Exit code 0 is done, 1 is a refusal, and 2 is a usage error.
+plan before the first write. Exit code 0 is done, 1 is a refusal, 2 is a usage error, and 3 means
+that the folder is not a vault. verify-project-tooling.sh reads this plan too.
 """
 
 from __future__ import annotations
@@ -360,14 +361,14 @@ def main(argv: list[str]) -> int:
             f"{root} is inside the repo {vault.top}. The tooling of that repo applies there.",
             file=sys.stderr,
         )
-        return 1
+        return 3
     if not is_vault(root) and (apply or not new):
         print(
             f"{root} is not a vault: it has no .claude-obsidian.json of its own, and no .obsidian "
             "folder without a code project beside it. Create or adopt the vault first.",
             file=sys.stderr,
         )
-        return 1
+        return 3
     vault.build()
     for verb, rel, why in vault.plan:
         print(f"{verb:<6} {rel}: {why}")

@@ -131,64 +131,145 @@ PY
 }
 
 echo "Repo: $ROOT"
-section "1. Commit conventions (commitlint)"
-if [ -f commitlint.config.mjs ]; then
-  ok commitlint.config "commitlint.config.mjs present at repo root"
-  # Local commit-msg enforcement, in order: a committed .husky/commit-msg; the scripts/husky.sh
-  # dispatcher installed by a package.json command; or the legacy echo-fragment chain, which is
-  # still accepted so a repo that has not re-run the skill does not fail CI.
-  if [ -f .husky/commit-msg ]; then
-    ok hook.commit_msg ".husky/commit-msg present (committed local hook)"
-  elif [ -f scripts/husky.sh ] && grep -q 'commitlint --edit' scripts/husky.sh && [ -f package.json ] && grep -q 'husky\.sh install' package.json; then
-    ok hook.commit_msg "commit-msg hook generated at install time (scripts/husky.sh install)"
-    if [ -x scripts/husky.sh ]; then
-      ok husky.executable "scripts/husky.sh is executable"
-    else bad husky.executable "scripts/husky.sh is not executable (the generated hooks invoke it directly)"; fi
-  elif [ -f package.json ] && grep -qE '\.husky/commit-msg|commitlint --edit' package.json; then
-    ok hook.commit_msg "commit-msg hook generated at install time (legacy package.json hook chain)"
-    warn hook.legacy_chain "legacy hook chain detected; re-run setup-project-tooling to migrate to scripts/husky.sh"
-  else bad hook.commit_msg "no local commit-msg enforcement (.husky/commit-msg absent and no command generates it)"; fi
+# A knowledge vault (see "Knowledge vault" in SKILL.md) is a git repo of notes. Its section replaces
+# sections 1 to 4 and 6, which are for code. vault-tooling.py owns the list of what a vault needs, so
+# this reads its plan: in a finished vault the plan is empty. The plan is read-only.
+VAULT=0
+VAULT_PLAN=""
+if [ -d .obsidian ] || [ -f .claude-obsidian.json ]; then
+  VAULT_PLAN="$(python3 -I "$SCRIPT_DIR/vault-tooling.py" "$ROOT" 2> /dev/null)"
+  case $? in 0 | 1) VAULT=1 ;; esac
+fi
 
-  # core.hooksPath must name a directory that EXISTS, and one that is TRACKED.
-  #
-  # A hook file present in this checkout proves nothing on its own. core.hooksPath lives in
-  # .git/config and is shared by every worktree of a clone, so if it names a generated,
-  # gitignored directory (husky's own .husky/_ is exactly that), a linked worktree inherits the
-  # setting, finds nothing there, and git runs NO hook — not commit-msg, not pre-commit, not
-  # post-commit. Nothing reports it. Commits land unchecked and look identical to checked ones.
-  #
-  # Both halves matter, so both are checked: a path that does not resolve here is already broken,
-  # and a path that resolves but is gitignored is broken in every worktree but this one.
-  hp="$(git config core.hooksPath 2> /dev/null || true)"
-  if [ -z "$hp" ]; then
-    ok hooks.path "core.hooksPath unset — git uses .git/hooks, which every worktree shares"
-  elif [ ! -d "$hp" ]; then
-    bad hooks.path.missing "core.hooksPath is '$hp' but no such directory exists — git runs NO hook here; fix: re-run setup-project-tooling"
-  elif git check-ignore -q "$hp" 2> /dev/null; then
-    bad hooks.path.ignored "core.hooksPath is '$hp', which is gitignored — hooks run in this checkout but in NO worktree; fix: track it and re-run setup-project-tooling"
+# One finding for each part of the plan. A part that is absent and that the commit check needs is a
+# failure. Everything else still works, so it is a warning.
+vault_part() { # id message path...
+  local id="$1" message="$2" line verb rest path found=0
+  shift 2
+  while IFS= read -r line; do
+    verb="${line%% *}"
+    rest="${line#* }"
+    rest="${rest#"${rest%%[! ]*}"}"
+    for path in "$@"; do
+      case "$rest" in "$path: "*) ;; *) continue ;; esac
+      found=1
+      case "$verb" in
+        stop) bad "$id" "$rest" ;;
+        create)
+          case "$path" in
+            .tooling/* | .husky/*) bad "$id" "$path is missing: $message; re-run setup-project-tooling" ;;
+            *) warn "$id" "$path is missing: $message; re-run setup-project-tooling" ;;
+          esac
+          ;;
+        *) warn "$id" "$rest" ;;
+      esac
+    done
+  done <<< "$VAULT_PLAN"
+  [ "$found" = 1 ] || ok "$id" "$message"
+}
+
+if [ "$VAULT" = 1 ]; then
+  section "1. Knowledge vault"
+  ok vault.detected "knowledge vault (a git repo of notes)"
+  vault_part vault.commitlint "commit message rules in .tooling/" .tooling/commitlint.config.mjs
+  vault_part vault.devdeps "commitlint and its install command in .tooling/package.json" .tooling/package.json
+  vault_part vault.hook ".husky/commit-msg checks each commit message" .husky/commit-msg
+  vault_part vault.ignore ".gitignore keeps keys and runtime state out of git" .gitignore
+  vault_part vault.raw_bytes ".gitattributes keeps sources byte-identical" .gitattributes
+  vault_part vault.agent_files_hidden "Obsidian hides the agent files" \
+    .obsidian/app.json .obsidian/appearance.json .obsidian/snippets/hide-project-files.css
+  # A stop on the settings of a plugin is about a key. The line on a backup message is not.
+  KEYS="$(grep '^stop *\.obsidian/plugins/' <<< "$VAULT_PLAN" | sed 's/^stop *//')"
+  if [ -z "$KEYS" ]; then
+    ok vault.keys "git commits no plugin settings that hold a credential"
+  elif grep -qv 'no secret scanner is installed' <<< "$KEYS"; then
+    bad vault.keys "$KEYS"
   else
-    ok hooks.path "core.hooksPath is '$hp' — present and tracked, so worktrees get the hooks too"
+    warn vault.keys "$KEYS"
   fi
-else
-  bad commitlint.config "commitlint.config.mjs missing at repo root"
+  VAULT_PLAN="$(grep -v '^stop *\.obsidian/plugins/' <<< "$VAULT_PLAN")"
+  vault_part vault.backup_message "automatic backups have a message that commitlint accepts" \
+    .obsidian/plugins/obsidian-git/data.json
+  EXTRA="$(sed -n 's/^extra *\(.*\): a tool for code.*/\1/p' <<< "$VAULT_PLAN" | tr '\n' ' ')"
+  if [ -z "$EXTRA" ]; then
+    ok vault.root_tooling "no tools for code"
+  else
+    warn vault.root_tooling "tools for code, which a vault does not need: $EXTRA"
+  fi
+  # The hook is tracked, but git runs it only when this clone names the folder.
+  INSTALLED=0
+  case "$(git config core.hooksPath 2> /dev/null)" in
+    .husky | .husky/ | */.husky) [ -x .tooling/node_modules/.bin/commitlint ] && INSTALLED=1 ;;
+  esac
+  if [ "$INSTALLED" = 1 ]; then
+    ok vault.installed "the commit message check is active in this clone"
+  else
+    warn vault.installed "the commit message check is not active in this clone; run: pnpm --dir .tooling run install:dev"
+  fi
+  check_payload_version \
+    "$(sed -n 's/^# x442-payload-version: [^ ][^ ]* //p' .husky/commit-msg 2> /dev/null | head -1)" \
+    setup-project-tooling
 fi
-# A repo's own pre-commit gates (assets/husky.sh runs them before lint-staged). Optional, so never
-# a failure; one that cannot run is a warning, because the hook skips it and its gates are off.
-if [ -x scripts/husky-pre-commit.local.sh ]; then
-  ok husky.local_pre_commit "scripts/husky-pre-commit.local.sh runs before lint-staged"
-elif [ -e scripts/husky-pre-commit.local.sh ]; then
-  warn husky.local_pre_commit "scripts/husky-pre-commit.local.sh is not executable, so pre-commit skips it — run: chmod +x scripts/husky-pre-commit.local.sh"
-fi
-# This skill has no single payload directory, so its stamp rides as a marker comment in
-# scripts/husky.sh — the one shipped file that is unambiguously ours and always present.
-check_payload_version \
-  "$(sed -n 's/^# x442-payload-version: [^ ][^ ]* //p' scripts/husky.sh 2> /dev/null | head -1)" \
-  setup-project-tooling
 
-section "2. Declared tooling in package.json"
-if [ -f package.json ] && is_json package.json; then
-  ok package_json.valid "package.json is valid JSON"
-  python3 -I - << 'PY' 2> /dev/null
+if [ "$VAULT" = 0 ]; then
+  section "1. Commit conventions (commitlint)"
+  if [ -f commitlint.config.mjs ]; then
+    ok commitlint.config "commitlint.config.mjs present at repo root"
+    # Local commit-msg enforcement, in order: a committed .husky/commit-msg; the scripts/husky.sh
+    # dispatcher installed by a package.json command; or the legacy echo-fragment chain, which is
+    # still accepted so a repo that has not re-run the skill does not fail CI.
+    if [ -f .husky/commit-msg ]; then
+      ok hook.commit_msg ".husky/commit-msg present (committed local hook)"
+    elif [ -f scripts/husky.sh ] && grep -q 'commitlint --edit' scripts/husky.sh && [ -f package.json ] && grep -q 'husky\.sh install' package.json; then
+      ok hook.commit_msg "commit-msg hook generated at install time (scripts/husky.sh install)"
+      if [ -x scripts/husky.sh ]; then
+        ok husky.executable "scripts/husky.sh is executable"
+      else bad husky.executable "scripts/husky.sh is not executable (the generated hooks invoke it directly)"; fi
+    elif [ -f package.json ] && grep -qE '\.husky/commit-msg|commitlint --edit' package.json; then
+      ok hook.commit_msg "commit-msg hook generated at install time (legacy package.json hook chain)"
+      warn hook.legacy_chain "legacy hook chain detected; re-run setup-project-tooling to migrate to scripts/husky.sh"
+    else bad hook.commit_msg "no local commit-msg enforcement (.husky/commit-msg absent and no command generates it)"; fi
+
+    # core.hooksPath must name a directory that EXISTS, and one that is TRACKED.
+    #
+    # A hook file present in this checkout proves nothing on its own. core.hooksPath lives in
+    # .git/config and is shared by every worktree of a clone, so if it names a generated,
+    # gitignored directory (husky's own .husky/_ is exactly that), a linked worktree inherits the
+    # setting, finds nothing there, and git runs NO hook — not commit-msg, not pre-commit, not
+    # post-commit. Nothing reports it. Commits land unchecked and look identical to checked ones.
+    #
+    # Both halves matter, so both are checked: a path that does not resolve here is already broken,
+    # and a path that resolves but is gitignored is broken in every worktree but this one.
+    hp="$(git config core.hooksPath 2> /dev/null || true)"
+    if [ -z "$hp" ]; then
+      ok hooks.path "core.hooksPath unset — git uses .git/hooks, which every worktree shares"
+    elif [ ! -d "$hp" ]; then
+      bad hooks.path.missing "core.hooksPath is '$hp' but no such directory exists — git runs NO hook here; fix: re-run setup-project-tooling"
+    elif git check-ignore -q "$hp" 2> /dev/null; then
+      bad hooks.path.ignored "core.hooksPath is '$hp', which is gitignored — hooks run in this checkout but in NO worktree; fix: track it and re-run setup-project-tooling"
+    else
+      ok hooks.path "core.hooksPath is '$hp' — present and tracked, so worktrees get the hooks too"
+    fi
+  else
+    bad commitlint.config "commitlint.config.mjs missing at repo root"
+  fi
+  # A repo's own pre-commit gates (assets/husky.sh runs them before lint-staged). Optional, so never
+  # a failure; one that cannot run is a warning, because the hook skips it and its gates are off.
+  if [ -x scripts/husky-pre-commit.local.sh ]; then
+    ok husky.local_pre_commit "scripts/husky-pre-commit.local.sh runs before lint-staged"
+  elif [ -e scripts/husky-pre-commit.local.sh ]; then
+    warn husky.local_pre_commit "scripts/husky-pre-commit.local.sh is not executable, so pre-commit skips it — run: chmod +x scripts/husky-pre-commit.local.sh"
+  fi
+  # This skill has no single payload directory, so its stamp rides as a marker comment in
+  # scripts/husky.sh — the one shipped file that is unambiguously ours and always present.
+  check_payload_version \
+    "$(sed -n 's/^# x442-payload-version: [^ ][^ ]* //p' scripts/husky.sh 2> /dev/null | head -1)" \
+    setup-project-tooling
+
+  section "2. Declared tooling in package.json"
+  if [ -f package.json ] && is_json package.json; then
+    ok package_json.valid "package.json is valid JSON"
+    python3 -I - << 'PY' 2> /dev/null
 import json,sys
 d=json.load(open("package.json"))
 dev=d.get("devDependencies",{})
@@ -213,62 +294,63 @@ installs_hooks=any(
 )
 sys.exit(0 if need.issubset(dev) and installs_hooks else 1)
 PY
-  if [ $? -eq 0 ]; then ok devdeps.declared "package.json has commitlint/lint-staged/prettier(+sh) devDeps + a hook-install script"; else bad devdeps.declared "package.json missing commitlint/lint-staged/prettier(+sh) devDeps or a hook-install script"; fi
-else
-  bad package_json.valid "package.json missing or invalid JSON (needed for the Node-rooted tooling)"
-fi
+    if [ $? -eq 0 ]; then ok devdeps.declared "package.json has commitlint/lint-staged/prettier(+sh) devDeps + a hook-install script"; else bad devdeps.declared "package.json missing commitlint/lint-staged/prettier(+sh) devDeps or a hook-install script"; fi
+  else
+    bad package_json.valid "package.json missing or invalid JSON (needed for the Node-rooted tooling)"
+  fi
 
-section "3. Staged-file lint/format (lint-staged)"
-LS=0
-if [ -f package.json ] && is_json package.json; then
-  python3 -I -c "import json,sys; sys.exit(0 if 'lint-staged' in json.load(open('package.json')) else 1)" 2> /dev/null && {
-    ok lintstaged.config "lint-staged config found (package.json key)"
-    LS=1
-  }
-fi
-if [ "$LS" -eq 0 ]; then
-  for f in .lintstagedrc .lintstagedrc.json .lintstagedrc.yaml .lintstagedrc.yml .lintstagedrc.js .lintstagedrc.cjs .lintstagedrc.mjs lint-staged.config.js lint-staged.config.mjs lint-staged.config.cjs; do
-    [ -f "$f" ] && {
-      ok lintstaged.config "lint-staged config found ($f)"
+  section "3. Staged-file lint/format (lint-staged)"
+  LS=0
+  if [ -f package.json ] && is_json package.json; then
+    python3 -I -c "import json,sys; sys.exit(0 if 'lint-staged' in json.load(open('package.json')) else 1)" 2> /dev/null && {
+      ok lintstaged.config "lint-staged config found (package.json key)"
       LS=1
-      break
     }
-  done
-fi
-[ "$LS" -eq 0 ] && bad lintstaged.config "no lint-staged config (package.json 'lint-staged' key or .lintstagedrc* file)"
-# SQL profile: if a .sqlfluff exists it should declare a dialect.
-if [ -f .sqlfluff ]; then
-  if grep -qE '^[[:space:]]*dialect[[:space:]]*=' .sqlfluff; then ok sqlfluff.dialect ".sqlfluff present with a dialect"; else bad sqlfluff.dialect ".sqlfluff present but no dialect set"; fi
-fi
+  fi
+  if [ "$LS" -eq 0 ]; then
+    for f in .lintstagedrc .lintstagedrc.json .lintstagedrc.yaml .lintstagedrc.yml .lintstagedrc.js .lintstagedrc.cjs .lintstagedrc.mjs lint-staged.config.js lint-staged.config.mjs lint-staged.config.cjs; do
+      [ -f "$f" ] && {
+        ok lintstaged.config "lint-staged config found ($f)"
+        LS=1
+        break
+      }
+    done
+  fi
+  [ "$LS" -eq 0 ] && bad lintstaged.config "no lint-staged config (package.json 'lint-staged' key or .lintstagedrc* file)"
+  # SQL profile: if a .sqlfluff exists it should declare a dialect.
+  if [ -f .sqlfluff ]; then
+    if grep -qE '^[[:space:]]*dialect[[:space:]]*=' .sqlfluff; then ok sqlfluff.dialect ".sqlfluff present with a dialect"; else bad sqlfluff.dialect ".sqlfluff present but no dialect set"; fi
+  fi
 
-section "4. Editor + workspace"
-if [ -f .editorconfig ]; then ok editorconfig.present ".editorconfig present"; else bad editorconfig.present ".editorconfig missing"; fi
-if [ -f .prettierrc ]; then
-  if is_json .prettierrc; then ok prettierrc.valid ".prettierrc present and valid JSON"; else bad prettierrc.valid ".prettierrc is not valid JSON"; fi
-else
-  warn prettierrc.present ".prettierrc absent (base Prettier config not written)"
-fi
-if [ -f .prettierignore ]; then ok prettierignore.present ".prettierignore present"; else warn prettierignore.present ".prettierignore absent"; fi
-if [ -f .vscode/settings.json ]; then
-  if is_jsonc .vscode/settings.json; then ok vscode.settings.valid ".vscode/settings.json present and valid JSON"; else bad vscode.settings.valid ".vscode/settings.json is not valid JSON (comments and trailing commas are allowed)"; fi
-else
-  warn vscode.settings.present ".vscode/settings.json absent (editor format-on-save not configured)"
-fi
-if [ -f .vscode/extensions.json ]; then
-  if is_jsonc .vscode/extensions.json; then ok vscode.extensions.valid ".vscode/extensions.json present and valid JSON"; else bad vscode.extensions.valid ".vscode/extensions.json is not valid JSON (comments and trailing commas are allowed)"; fi
-else
-  warn vscode.extensions.present ".vscode/extensions.json absent (no recommended extensions)"
-fi
-if [ -f .vscode/tasks.json ]; then
-  if is_jsonc .vscode/tasks.json; then ok vscode.tasks.valid ".vscode/tasks.json present and valid JSON"; else bad vscode.tasks.valid ".vscode/tasks.json is not valid JSON (comments and trailing commas are allowed)"; fi
-else
-  warn vscode.tasks.present ".vscode/tasks.json absent (no workspace-bootstrap task)"
-fi
-if [ -f initialize.sh ]; then
-  if [ -x initialize.sh ]; then ok initialize.executable "initialize.sh present and executable"; else bad initialize.executable "initialize.sh present but not executable (chmod +x)"; fi
-else
-  warn initialize.present "initialize.sh absent (workspace bootstrap not wired)"
-fi
+  section "4. Editor + workspace"
+  if [ -f .editorconfig ]; then ok editorconfig.present ".editorconfig present"; else bad editorconfig.present ".editorconfig missing"; fi
+  if [ -f .prettierrc ]; then
+    if is_json .prettierrc; then ok prettierrc.valid ".prettierrc present and valid JSON"; else bad prettierrc.valid ".prettierrc is not valid JSON"; fi
+  else
+    warn prettierrc.present ".prettierrc absent (base Prettier config not written)"
+  fi
+  if [ -f .prettierignore ]; then ok prettierignore.present ".prettierignore present"; else warn prettierignore.present ".prettierignore absent"; fi
+  if [ -f .vscode/settings.json ]; then
+    if is_jsonc .vscode/settings.json; then ok vscode.settings.valid ".vscode/settings.json present and valid JSON"; else bad vscode.settings.valid ".vscode/settings.json is not valid JSON (comments and trailing commas are allowed)"; fi
+  else
+    warn vscode.settings.present ".vscode/settings.json absent (editor format-on-save not configured)"
+  fi
+  if [ -f .vscode/extensions.json ]; then
+    if is_jsonc .vscode/extensions.json; then ok vscode.extensions.valid ".vscode/extensions.json present and valid JSON"; else bad vscode.extensions.valid ".vscode/extensions.json is not valid JSON (comments and trailing commas are allowed)"; fi
+  else
+    warn vscode.extensions.present ".vscode/extensions.json absent (no recommended extensions)"
+  fi
+  if [ -f .vscode/tasks.json ]; then
+    if is_jsonc .vscode/tasks.json; then ok vscode.tasks.valid ".vscode/tasks.json present and valid JSON"; else bad vscode.tasks.valid ".vscode/tasks.json is not valid JSON (comments and trailing commas are allowed)"; fi
+  else
+    warn vscode.tasks.present ".vscode/tasks.json absent (no workspace-bootstrap task)"
+  fi
+  if [ -f initialize.sh ]; then
+    if [ -x initialize.sh ]; then ok initialize.executable "initialize.sh present and executable"; else bad initialize.executable "initialize.sh present but not executable (chmod +x)"; fi
+  else
+    warn initialize.present "initialize.sh absent (workspace bootstrap not wired)"
+  fi
+fi # not a vault
 
 section "5. Git hygiene (.gitignore + .gitattributes)"
 if [ -f .gitignore ]; then
@@ -648,32 +730,33 @@ if [ -f go.mod ]; then
   fi
 fi
 
-section "6. Release automation (release-it) — optional per profile"
-if [ -f .release-it.json ]; then
-  if is_json .release-it.json; then ok releaseit.valid ".release-it.json present and valid JSON"; else bad releaseit.valid ".release-it.json is not valid JSON"; fi
-  if [ -f package.json ] && grep -q '"release"' package.json; then ok releaseit.release_script "package.json has a release script"; else bad releaseit.release_script ".release-it.json present but no release script in package.json"; fi
-  # The conventional-changelog plugin writes markdown to whatever `infile` names, extension and
-  # all. An extension-less "CHANGELOG" renders as plain text on GitHub and slips past every
-  # markdown-keyed tool (prettier infers no parser for it, so .prettierignore's CHANGELOG.md entry
-  # never applies). Warn rather than fail: the path is the repo's to choose.
-  INFILE=$(python3 -I -c "
+if [ "$VAULT" = 0 ]; then
+  section "6. Release automation (release-it) — optional per profile"
+  if [ -f .release-it.json ]; then
+    if is_json .release-it.json; then ok releaseit.valid ".release-it.json present and valid JSON"; else bad releaseit.valid ".release-it.json is not valid JSON"; fi
+    if [ -f package.json ] && grep -q '"release"' package.json; then ok releaseit.release_script "package.json has a release script"; else bad releaseit.release_script ".release-it.json present but no release script in package.json"; fi
+    # The conventional-changelog plugin writes markdown to whatever `infile` names, extension and
+    # all. An extension-less "CHANGELOG" renders as plain text on GitHub and slips past every
+    # markdown-keyed tool (prettier infers no parser for it, so .prettierignore's CHANGELOG.md entry
+    # never applies). Warn rather than fail: the path is the repo's to choose.
+    INFILE=$(python3 -I -c "
 import json,sys
 p=json.load(open('.release-it.json')).get('plugins',{}).get('@release-it/conventional-changelog',{})
 print(p.get('infile','') if isinstance(p,dict) else '')" 2> /dev/null)
-  case "$INFILE" in
-    "") : ;;
-    *.md) ok releaseit.changelog_infile "changelog infile is a markdown path ($INFILE)" ;;
-    *) warn releaseit.changelog_infile "changelog infile '$INFILE' has no .md extension — the plugin writes markdown, so it renders as plain text and .prettierignore's CHANGELOG.md entry will not match" ;;
-  esac
-else
-  warn releaseit.present ".release-it.json absent — release automation not wired (skip if intentional)"
-fi
-# Legacy commit/release stack. standard-version is deprecated upstream and release-it covers it;
-# the skill always offers the migration, so a repo that still carries the stack either declined it
-# or has not re-run the skill. Advisory only — keeping it is a legitimate choice.
-LEGACY=""
-if [ -f package.json ]; then
-  LEGACY=$(python3 -I -c "
+    case "$INFILE" in
+      "") : ;;
+      *.md) ok releaseit.changelog_infile "changelog infile is a markdown path ($INFILE)" ;;
+      *) warn releaseit.changelog_infile "changelog infile '$INFILE' has no .md extension — the plugin writes markdown, so it renders as plain text and .prettierignore's CHANGELOG.md entry will not match" ;;
+    esac
+  else
+    warn releaseit.present ".release-it.json absent — release automation not wired (skip if intentional)"
+  fi
+  # Legacy commit/release stack. standard-version is deprecated upstream and release-it covers it;
+  # the skill always offers the migration, so a repo that still carries the stack either declined it
+  # or has not re-run the skill. Advisory only — keeping it is a legitimate choice.
+  LEGACY=""
+  if [ -f package.json ]; then
+    LEGACY=$(python3 -I -c "
 import json,re
 p=json.load(open('package.json'))
 deps={**p.get('dependencies',{}),**p.get('devDependencies',{})}
@@ -681,15 +764,16 @@ legacy=re.compile(r'^(commitizen|standard-version|commit-and-tag-version|convent
 hits=sorted(d for d in deps if legacy.match(d) and d!='conventional-changelog-conventionalcommits')
 if isinstance(p.get('config'),dict) and 'commitizen' in p['config']: hits.append('config.commitizen')
 print(' '.join(hits))" 2> /dev/null)
-fi
-for f in .czrc .cz.json .versionrc .versionrc.json .versionrc.js .versionrc.cjs; do
-  [ -f "$f" ] && LEGACY="${LEGACY:+$LEGACY }$f"
-done
-if [ -n "$LEGACY" ]; then
-  warn legacy.release_tooling "legacy commit/release tooling present ($LEGACY) — re-run setup-project-tooling to migrate to release-it, or ignore if kept on purpose"
-else
-  ok legacy.release_tooling "no commitizen / standard-version leftovers"
-fi
+  fi
+  for f in .czrc .cz.json .versionrc .versionrc.json .versionrc.js .versionrc.cjs; do
+    [ -f "$f" ] && LEGACY="${LEGACY:+$LEGACY }$f"
+  done
+  if [ -n "$LEGACY" ]; then
+    warn legacy.release_tooling "legacy commit/release tooling present ($LEGACY) — re-run setup-project-tooling to migrate to release-it, or ignore if kept on purpose"
+  else
+    ok legacy.release_tooling "no commitizen / standard-version leftovers"
+  fi
+fi # not a vault
 
 echo
 echo "Summary: $P passed, $W warnings, $F failed"

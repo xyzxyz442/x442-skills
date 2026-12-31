@@ -103,13 +103,13 @@ class VaultCase(unittest.TestCase):
             if f.is_file() and ".git/" not in str(f)
         }
 
-    def refused(self, *words: str, path: Path | None = None) -> str:
+    def refused(self, *words: str, path: Path | None = None, code: int = 1) -> str:
         """Both modes refuse, and neither writes."""
         before = self.tree()
         for args in ((), ("--apply",)):
             r = self.run_it(*args, path=path)
             said = r.stdout + r.stderr
-            self.assertEqual(r.returncode, 1, said)
+            self.assertEqual(r.returncode, code, said)
             for word in words:
                 self.assertIn(word, said)
         self.assertEqual(self.tree(), before)
@@ -388,18 +388,18 @@ class Refusals(VaultCase):
         self.git("init", "-q")
         self.write(".obsidian/app.json", "{}")
         self.write("package.json", "{}")
-        self.refused("not a vault")
+        self.refused("not a vault", code=3)
 
     def test_a_code_repo_that_points_to_a_vault_is_not_a_vault(self):
         self.git("init", "-q")
         self.write(".claude-obsidian.json", '{"vault": "../acme-notes"}')
-        self.refused("not a vault")
+        self.refused("not a vault", code=3)
 
     def test_a_vault_inside_another_repo(self):
         self.vault()
         inner = self.root / "docs"
         (inner / ".obsidian").mkdir(parents=True)
-        self.refused("inside the repo", path=inner)
+        self.refused("inside the repo", path=inner, code=3)
 
     def test_a_plain_obsidian_folder_is_a_vault(self):
         self.git("init", "-q")
@@ -411,7 +411,7 @@ class Refusals(VaultCase):
         r = self.run_it(path=new)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("create .husky/commit-msg", r.stdout)
-        self.assertEqual(self.run_it("--apply", path=new).returncode, 1)
+        self.assertEqual(self.run_it("--apply", path=new).returncode, 3)
         self.assertFalse(new.exists())
 
     def test_usage(self):

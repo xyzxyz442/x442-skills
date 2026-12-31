@@ -1,0 +1,7 @@
+/* Hide project configuration in the file explorer. Keep this list the same as userIgnoreFilters in app.json. */
+.nav-file:has(> .nav-file-title:is(
+  [data-path="AGENTS.md"],
+  [data-path="CLAUDE.md"]
+)) {
+  display: none;
+}

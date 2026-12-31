@@ -28,6 +28,8 @@ harness/retro-workspace/fixtures/**
 harness/swarm-handoff-workspace/fixtures/**
 harness/ground-workspace/fixtures/**
 harness/promote-workspace/fixtures/**
+harness/setup-vault-workspace/fixtures/**
+harness/setup-project-tooling-workspace/fixtures/vault-scaffolded/**
 
 # The Unity fixture's .gitattributes is the upstream file verbatim, exactly as the Unity module
 # writes it (and as its prettierignore fragment protects it in a target repo).

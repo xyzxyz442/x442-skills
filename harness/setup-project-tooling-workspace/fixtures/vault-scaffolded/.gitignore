@@ -1,0 +1,22 @@
+# Obsidian and operating-system state
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian-git-data
+.smart-connections/
+.trash/
+.DS_Store
+
+# This file holds an API key and a TLS private key
+.obsidian/plugins/obsidian-local-rest-api/data.json
+
+# Runtime and recovery state of the vault. It can contain note text or source URLs
+.vault-meta/
+
+# Commit linting. The hooks in .husky/ stay tracked
+.tooling/node_modules/
+.husky/_
+
+# Local settings and secrets
+.claude/settings.local.json
+.env
+.tmp

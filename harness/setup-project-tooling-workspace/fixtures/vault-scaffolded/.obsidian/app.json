@@ -1,0 +1,9 @@
+{
+  "newLinkFormat": "absolute",
+  "userIgnoreFilters": [
+    ".raw/",
+    ".vault-meta/",
+    "AGENTS.md",
+    "CLAUDE.md"
+  ]
+}

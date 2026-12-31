@@ -20,11 +20,15 @@ Usage:
     python3 grade.py <produced-project-dir> [eval_id] [--out grading.json]
 
 `eval_id` is one of the ids in evals/evals.json (scaffolded | unity-scaffolded | rust-scaffolded |
-go-scaffolded | fresh | legacy-commitizen). With no eval_id, only the
+go-scaffolded | vault-scaffolded | fresh | legacy-commitizen). With no eval_id, only the
 verifier-wrap assertion runs. Exits 0 iff nothing failed.
 """
 
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -37,6 +41,8 @@ REPO = gc.repo_root(HERE)
 VERIFY = (
     REPO / "skills/engineering/setup-project-tooling/scripts/verify-project-tooling.sh"
 )
+VAULT_TOOLING = VERIFY.with_name("vault-tooling.py")
+GUARD = REPO / "skills/engineering/setup-secret-guard/scripts/payload"
 
 COMMITLINT_CONFIG = "commitlint.config.mjs"
 # The pass-level verifier findings each language post-state fixture must produce.
@@ -50,8 +56,61 @@ LANGUAGE_CHECKS = {
     ),
     "go-scaffolded": ("go.module", "go.tool_pinned", "go.config", "go.lintstaged"),
 }
+VAULT_CHECKS = (
+    "vault.detected",
+    "vault.commitlint",
+    "vault.hook",
+    "vault.devdeps",
+    "vault.ignore",
+    "vault.raw_bytes",
+    "vault.agent_files_hidden",
+    "vault.backup_message",
+    "vault.root_tooling",
+    "gitattributes.eol_lf",
+    "gitignore.husky",
+    "payload.version",
+)
 EDITORCONFIG = ".editorconfig"
 GITATTRIBUTES = ".gitattributes"
+
+
+def grade_vault(target: Path) -> list[gc.Expectation]:
+    """The verifier passes every vault check, and the script finds nothing to do.
+
+    Both read the settings of the plugins, so a scratch HOME gets a secret scanner.
+    """
+    with tempfile.TemporaryDirectory() as home:
+        for name, where in (("secret-scan", "bin"), ("secret_redact.py", "scripts")):
+            folder = Path(home, ".claude", where)
+            folder.mkdir(parents=True)
+            shutil.copy2(GUARD / name, folder / name)
+        env = {**os.environ, "HOME": home}
+        findings = gc.verify_findings(VERIFY, target, env=env)
+        r = subprocess.run(
+            [sys.executable, "-I", str(VAULT_TOOLING), str(target), "--apply"],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+    exps = [gc.finding(findings, fid, "pass") for fid in VAULT_CHECKS]
+    # A fixture has no installed packages, so the hook is not active in it.
+    exps.append(gc.no_findings_at(findings, "warn", ignore={"vault.installed"}))
+    exps.append(
+        gc.expectation(
+            "no section for code is graded",
+            not {"package_json.valid", "lintstaged.config", "editorconfig.present"}
+            & set(findings),
+            ", ".join(sorted(findings)),
+        )
+    )
+    exps.append(
+        gc.expectation(
+            "a second run finds nothing to do",
+            r.returncode == 0 and "has all of its tooling" in r.stdout,
+            r.stdout + r.stderr,
+        )
+    )
+    return exps
 
 
 def grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
@@ -124,6 +183,11 @@ def _grade(target: Path, eval_id: str | None) -> list[gc.Expectation]:
         for fid in LANGUAGE_CHECKS[eval_id]:
             exps.append(gc.finding(findings, fid, "pass"))
         exps.append(gc.no_findings_at(findings, "warn", ignore={"releaseit.present"}))
+    elif eval_id == "vault-scaffolded":
+        # Post-state: the vault mode. Its section replaces the sections for code, so nothing asks
+        # for a package.json at the root, and the script finds nothing left to do.
+        exps += grade_vault(target)
+        exps.append(gc.git_diff_empty(target))
     elif eval_id == "fresh":
         # Pre-state: the post-scaffold markers must appear. Both fail on the raw fixture by design.
         exps.append(gc.file_exists(target, COMMITLINT_CONFIG))
