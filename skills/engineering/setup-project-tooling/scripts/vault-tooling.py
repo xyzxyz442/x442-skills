@@ -84,10 +84,14 @@ def texts(data):
     """The settings that can hold a key: text that is not empty.
 
     The scanner judges a name by its parts, so it also flags `allowPinchZoom`, a number of tokens,
-    an empty `apiKey` and the display of an author.
+    an empty `apiKey` and the display of an author. So "author" goes out of a name, and the rest of
+    the name still counts.
     """
     if isinstance(data, dict):
-        kept = {k: texts(v) for k, v in data.items() if not AUTHOR.search(k)}
+        kept = {}
+        for k, v in data.items():
+            name = AUTHOR.sub("", k)
+            kept[k if name in data or name in kept else name] = texts(v)
         return {k: v for k, v in kept.items() if v}
     if isinstance(data, list):
         return [v for v in map(texts, data) if v]
@@ -193,7 +197,9 @@ class Vault:
         if not said:
             return False
         source, _, pattern = said.split("\t")[0].split(":", 2)
-        return source.endswith(".gitignore") and not pattern.startswith("!")
+        # Git names a file of the vault by a relative path, and `~/.gitignore` by a full one.
+        own = source.endswith(".gitignore") and not os.path.isabs(source)
+        return own and not pattern.startswith("!")
 
     def ignore_lines(self) -> list[str]:
         """The rules that .gitignore lacks."""

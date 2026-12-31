@@ -183,7 +183,7 @@ class NewVault(VaultCase):
         self.assertIn(".raw/** -text", self.read(".gitattributes").splitlines())
 
     def test_a_rule_in_the_users_own_git_config_does_not_count(self):
-        mine = self.home / "ignore"
+        mine = self.home / ".gitignore"
         mine.write_text(".DS_Store\n", encoding="utf-8")
         self.git("config", "core.excludesFile", str(mine))
         self.apply()
@@ -339,7 +339,11 @@ class Keys(VaultCase):
         self.write(self.OTHER, json.dumps(harmless))
         self.apply()
         # A real key beside them still stops, at any depth, as does a password of eight letters.
-        for real in (json.loads(KEY), {"password": "hunter2x"}):
+        for real in (
+            json.loads(KEY),
+            {"password": "hunter2x"},
+            {"authorToken": "hunter2x"},
+        ):
             with self.subTest(list(real)):
                 self.write(self.OTHER, json.dumps({**harmless, "models": [real]}))
                 self.refused("stop   " + self.OTHER)

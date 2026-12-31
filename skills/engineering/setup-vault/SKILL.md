@@ -77,6 +77,7 @@ backup plugin can commit in the middle of the run.
 9. **Check:** `bash SKILL_DIR/scripts/verify-vault.sh VAULT`. Correct each failure before the commit.
 10. **Commit** only the paths that this run wrote, with `chore(setup): initialize the vault`. For a vault that had
     commits, use `chore(setup): finish the vault setup`. Add no remote, and do not push.
+    Leave notes that the owner has not committed to the owner.
 11. **Give the owner the map command** from the next section, with the answers filled in.
 
 These need a yes of their own, because the preview does not cover them:
