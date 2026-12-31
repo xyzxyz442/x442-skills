@@ -201,3 +201,34 @@ chk_contains "the edit gate denies a subfolder month file" \
 hb "$AY" release ay-only --status done --verified-by "file.sh:1" > /dev/null
 hb "$AY" new ay-live --title "Live" > /dev/null
 chk "detect does not count a month file as a handoff" "2" "$(bash "$SRC/detect-handoff.sh" "$AY" 2> /dev/null | sed -n 's/.*docs=\([0-9]*\).*/\1/p' | head -1)"
+
+printf '\nan index of an unchanged board is the same one minute later\n'
+ax_late() { # folder -> a `date` in it whose clock is one minute ahead
+  mkdir -p "$1"
+  # Only a call with one +FORMAT is moved. BSD date takes seconds with -r, and GNU date with -d @.
+  cat > "$1/date" << 'EOS'
+#!/usr/bin/env bash
+if [ $# -eq 1 ] && [ "${1#+}" != "$1" ]; then
+  t=$(($(/bin/date +%s) + 60))
+  /bin/date -r "$t" "$1" 2> /dev/null || /bin/date -d "@$t" "$1"
+else
+  exec /bin/date "$@"
+fi
+EOS
+  chmod +x "$1/date"
+}
+AXL="$(mktemp -d)"
+ax_late "$AXL"
+chk "the late clock is ahead" "yes" \
+  "$([ "$(PATH="$AXL:$PATH" date +%s)" -ge "$(($(date +%s) + 59))" ] && echo yes || echo no)"
+ax_twice() { # board index-file group -> same | changed | failed, after a second run one minute later
+  local first
+  HANDOFF_GROUP="$3" "$1/handoff" index > /dev/null 2>&1 || { echo failed && return; }
+  first="$(cksum < "$1/$2")"
+  HANDOFF_GROUP="$3" PATH="$AXL:$PATH" "$1/handoff" index > /dev/null 2>&1 || { echo failed && return; }
+  [ "$first" = "$(cksum < "$1/$2")" ] && echo same || echo changed
+}
+chk "the index of a flat board" "same" "$(ax_twice "$AXB" INDEX.md "")"
+chk "the index of a flat shared board" "same" "$(ax_twice "$(mkshared)" INDEX.md "")"
+chk "the index of a section" "same" "$(ax_twice "$AS" alpha/INDEX.md alpha)"
+chk "the root index of a board with sections" "same" "$(ax_twice "$AS" INDEX.md "")"
