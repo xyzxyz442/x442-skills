@@ -63,6 +63,21 @@ class VaultCase(unittest.TestCase):
         return next(p.level for p in pages.scan("personal", self.data) if p.rel == rel)
 
 
+class AgentFiles(VaultCase):
+    def test_agent_files_at_the_root_are_not_pages(self):
+        for name in (
+            "AGENTS.md",
+            "claude.md",
+            "ANTIGRAVITY.md",
+            "GEMINI.md",
+            "README.md",
+        ):
+            self.write("personal", name, "rules for topics\n")
+        self.page("personal", "wiki/AGENTS.md", "a note on topics\n")
+        found = sorted(p.rel for p in self.find("topics")[0])
+        self.assertEqual(found, ["README.md", "wiki/AGENTS.md"])
+
+
 class Parse(unittest.TestCase):
     def test_lists_and_scalars(self):
         fields, body = pages.parse(

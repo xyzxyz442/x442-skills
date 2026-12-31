@@ -1,0 +1,36 @@
+{
+  "skill_name": "x442-setup-vault",
+  "skill_path": "skills/engineering/setup-vault",
+  "verify_script": "skills/engineering/setup-vault/scripts/verify-vault.sh",
+  "notes": "claude-obsidian creates the notes of a vault and is a plugin of its own, so the fixture starts after that step. The grader runs the real installers of the chained skills on a scratch copy, so no snapshot of their output can go stale. The scratch HOME holds the secret scanner. Nothing is downloaded, so the finding `vault.installed` of the tooling verifier stays a warning.",
+  "evals": [
+    {
+      "id": "bare",
+      "kind": "post-state",
+      "prompt": "Check this vault.",
+      "fixture": "fixtures/bare-vault",
+      "expected_output": "A vault that claude-obsidian created and that nothing else set up. verify-vault.sh fails, and it names the agent rules, the commit linting and the secret rules as missing."
+    },
+    {
+      "id": "finished",
+      "kind": "post-state",
+      "prompt": "Finish the setup of this vault.",
+      "fixture": "fixtures/bare-vault",
+      "expected_output": "The steps of the skill on the bare vault: the two sections of the template, the governance block, the entry file for Claude Code, the vault mode and the secret rules. verify-vault.sh reports 0 failed, a second run changes nothing, and every note is byte-identical."
+    },
+    {
+      "id": "own-words",
+      "kind": "post-state",
+      "prompt": "Finish the setup of this vault.",
+      "fixture": "fixtures/bare-vault",
+      "expected_output": "A vault whose AGENTS.md already describes its folders under another heading. verify-vault.sh accepts that text, so the skill adds no second description. A file that says nothing about the folders still fails."
+    },
+    {
+      "id": "code-repo",
+      "kind": "post-state",
+      "prompt": "Set up this vault.",
+      "fixture": "fixtures/code-repo",
+      "expected_output": "A code repo that people also open in Obsidian. verify-vault.sh refuses it as not a vault, and vault-tooling.py --apply writes nothing."
+    }
+  ]
+}

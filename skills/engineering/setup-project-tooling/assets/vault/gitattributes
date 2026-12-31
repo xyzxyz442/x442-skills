@@ -1,0 +1,5 @@
+# Vault: store these bytes as they are. Sources never change, transactions carry hashes, and the
+# plugin files come from their authors.
+.raw/** -text
+.vault-meta/** -text
+.obsidian/plugins/** -text

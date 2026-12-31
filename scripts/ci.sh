@@ -146,6 +146,7 @@ job_installer() {
   step "rs-tool.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash rs-tool.selftest.sh || rc=1
   step "go-tool.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash go-tool.selftest.sh || rc=1
   step "husky.selftest.sh" skills/engineering/setup-project-tooling/scripts /bin/bash husky.selftest.sh || rc=1
+  step "test_vault_tooling.py" skills/engineering/setup-project-tooling/scripts python3 -I test_vault_tooling.py || rc=1
   step "setup-embeddings.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash setup-embeddings.selftest.sh || rc=1
   step "verify-graph-hooks.selftest.sh" skills/engineering/setup-graph-hooks/scripts /bin/bash verify-graph-hooks.selftest.sh || rc=1
   step "check-skill.selftest.sh" skills/engineering/check-skill/scripts /bin/bash check-skill.selftest.sh || rc=1

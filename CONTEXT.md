@@ -570,6 +570,11 @@ The file that names each vault and says which folder may read it, and up to whic
 names the one vault that a folder may save to. It lives outside every repo and is never committed.
 _Avoid_: vault config, registry
 
+**Agent file**:
+A file at the root of a **vault** that holds rules for an AI tool, such as `AGENTS.md`. It is not a page, so a
+search of the vault skips it, and Obsidian hides it.
+_Avoid_: config note, project file
+
 **Knowledge place**:
 One entry of the **vault map**: some folders and the vaults that they may read. The nearest entry
 decides alone. Distinguished from a place of the skill routing map, where layers merge.

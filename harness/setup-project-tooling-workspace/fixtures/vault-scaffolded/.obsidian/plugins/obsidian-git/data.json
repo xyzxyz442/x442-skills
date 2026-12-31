@@ -1,0 +1,5 @@
+{
+  "commitMessage": "chore: vault backup {{date}}",
+  "autoCommitMessage": "chore: vault backup {{date}}",
+  "autoSaveInterval": 0
+}
