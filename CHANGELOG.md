@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.29.0](https://github.com/xyzxyz442/x442-skills/compare/v0.28.0...v0.29.0) (2026-12-31)
+
+### 🚀 Features
+
+- **feature:** index closed handoffs by month ([cbe92e4](https://github.com/xyzxyz442/x442-skills/commit/cbe92e4a2eb029b4d2e3a651ef8287e030f33355))
+- **feature:** print handoffs as json ([76c1037](https://github.com/xyzxyz442/x442-skills/commit/76c1037210a0608a4c78f4d307eab794daadf72d))
+- **feature:** search live and closed handoffs ([c5c1a1b](https://github.com/xyzxyz442/x442-skills/commit/c5c1a1b0b38290a6eec331e2f45495497fca6c2a))
+
+### 🐞 Bug Fixes
+
+- **bug:** fail the secret guard check when a tool prints a value and exits 1 ([235035b](https://github.com/xyzxyz442/x442-skills/commit/235035bf0069ac59726cee85e66339be128d1147))
+- **bug:** find each match in a large file in the graph hooks scripts ([83ace3a](https://github.com/xyzxyz442/x442-skills/commit/83ace3ab85218c55ffcc0eaf72ee73455b69ca6c))
+- **bug:** find each match in a large workflow in the tooling verifier ([5306735](https://github.com/xyzxyz442/x442-skills/commit/53067355f1957f085b657aa66986cd1ef949d27c))
+- **bug:** judge a large command in the consent gate ([7011104](https://github.com/xyzxyz442/x442-skills/commit/7011104f51fa3b776450d6601d19fe20414e8dab))
+- **bug:** judge a large reply of a delegated agent ([d57ab06](https://github.com/xyzxyz442/x442-skills/commit/d57ab06ddcc019a3be0f19bfee7265ab3a22557b))
+- **bug:** keep a separator byte in a title from moving the search fields ([ea74df2](https://github.com/xyzxyz442/x442-skills/commit/ea74df2a15ad4597de0f07931d9b8a1ede8342f3))
+- **bug:** keep restricted text and odd board paths out of trouble ([241c19a](https://github.com/xyzxyz442/x442-skills/commit/241c19af7f9e438cce8eb2b6593e26aaf0afa565))
+- **bug:** keep the build time out of the generated handoff index ([336b28f](https://github.com/xyzxyz442/x442-skills/commit/336b28f431473b83ff4545067178f723638c2fae))
+- **bug:** keep the git settings of the caller out of the a/b graders ([a38a2ce](https://github.com/xyzxyz442/x442-skills/commit/a38a2ce311bb0d14af5666fbbe0d1e9cd2e7a024))
+- **bug:** keep the graph answer when the sibling ledger or a slot is broken ([cb93c34](https://github.com/xyzxyz442/x442-skills/commit/cb93c34937c89db421f05c8d696ed4bb9c436652))
+- **bug:** keep the id suffix out of handoff search and cut a line at a character ([d406bc7](https://github.com/xyzxyz442/x442-skills/commit/d406bc79f102655006a2f304318a10951724e4a8))
+- **bug:** steer a search that comes before an unbalanced quote ([e19e03d](https://github.com/xyzxyz442/x442-skills/commit/e19e03d01cf5cbf5c8f29fce24b4e7f5c0d09efa))
+- **bug:** stop the handoff verifier from missing a match that is there ([3038649](https://github.com/xyzxyz442/x442-skills/commit/3038649759432e6a85c7f85a174ca6eac0b6b6ed))
+- **deps:** patch the js-yaml advisory ([e04b2b1](https://github.com/xyzxyz442/x442-skills/commit/e04b2b1d12e3ad9b87c7314e5945e75e26a60f35))
+
+### 📚 Documentation
+
+- **docs:** add design and plan for the monthly archive index ([986dae6](https://github.com/xyzxyz442/x442-skills/commit/986dae63e37d7742aef1c0e83a5c74a9dd511c68))
+- **docs:** propose one python process for the graph hooks ([b7e75bd](https://github.com/xyzxyz442/x442-skills/commit/b7e75bd0d2a0ab81ac6268b350d0ffc9ca604b29))
+- **docs:** record the shipped graph hook timings in adr 0051 ([2753489](https://github.com/xyzxyz442/x442-skills/commit/27534894546130affe9374aaf6fd2ca3ab729546))
+
+### ⚡ Performance Improvements
+
+- **feature:** answer the pre-tool graph hooks in one python process ([59f7af0](https://github.com/xyzxyz442/x442-skills/commit/59f7af0139fcd46d078e24579cb19535a777862e))
+- **feature:** read graph.json only when the code graph has no answer ([3aa6d98](https://github.com/xyzxyz442/x442-skills/commit/3aa6d98addf4d1a29897d32f3f09fd22955f157f))
+
+### 🧪 Tests
+
+- **ci:** keep the leak cases of the ci selftest inside the traps ([9fb5f97](https://github.com/xyzxyz442/x442-skills/commit/9fb5f97e8781f2b0e8359cc11aed3924a0b37a2e))
+- **ci:** run each ci step with traps in its environment ([c83acc5](https://github.com/xyzxyz442/x442-skills/commit/c83acc5a80c5324d0c5df1361ba12cfbeeb52f11))
+- **test:** build the large hook list of the handoff verifier test as text ([2172244](https://github.com/xyzxyz442/x442-skills/commit/217224474793cca159d083fcd15e6886230834c3))
+- **test:** keep the git settings of the caller out of the handoff cli selftest ([2e50cc6](https://github.com/xyzxyz442/x442-skills/commit/2e50cc63a2c070db3a18e3166837bf75e78f1185))
+- **test:** make the claim month-file tests able to fail ([966c41c](https://github.com/xyzxyz442/x442-skills/commit/966c41c7ed45d498affc00582f8b3567dc1ddf1a))
+- **test:** read closed handoffs from the month file ([efadba4](https://github.com/xyzxyz442/x442-skills/commit/efadba4ee79f34d860f0dceec71272a2b269fe3a))
+
 ## [0.28.0](https://github.com/xyzxyz442/x442-skills/compare/v0.27.0...v0.28.0) (2026-12-29)
 
 ### 🚀 Features
