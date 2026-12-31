@@ -44,6 +44,13 @@ chk "a quoted phrase is one word" "se-dec" "$(se_ids 'line about the tenant')"
 chk "a word that looks like a flag, after --" "No handoff matches." "$(se -- --limit)"
 chk "the title counts" "se-dec" "$(se_ids december)"
 chk "the id counts" "se-nov" "$(se_ids se-nov)"
+chk "the suffix of the id does not count" "No handoff matches." "$(se handoff)"
+chk "nor does a part of it" "No handoff matches." "$(se -- -hand)"
+chk "a full id still finds its handoff" "se-nov" "$(se_ids se-nov-handoff)"
+se_doc "$SEA/se-handoff-text-handoff.md" "In the id" "Nothing." "status: done" "verified_at: 2026-06-02"
+se_doc "$SEA/se-said-handoff.md" "In the text" "The handoff was late." "status: done" "verified_at: 2026-06-01"
+chk "the word handoff matches an id or a text that uses it" "se-handoff-text se-said" "$(se_ids handoff)"
+mv "$SEA/se-handoff-text-handoff.md" "$SEA/se-said-handoff.md" "$SRC/lint/"
 chk "a comment of the template does not match" "No handoff matches." "$(se passphrase)"
 se_doc "$SEA/se-inline-handoff.md" "Inline" $'Write `<!--` to open a comment.\nThe needle is here.\n\n<!-- never closed: haystack\n\n## Next\n\nA thimble.' "status: done" "verified_at: 2026-06-01"
 chk "a comment mark inside a line hides nothing" "se-inline" "$(se_ids needle)"
@@ -88,6 +95,20 @@ se_doc "$SEA/se-long-handoff.md" "Long" "guava $(printf 'é%.0s' $(seq 1 400))" 
 SE_LEN="$(se guava | sed -n '/^    /s/^    //p' | python3 -I -c 'import sys; print(len(sys.stdin.buffer.read().decode("utf-8", "replace").rstrip("\n")))')"
 # A C locale counts bytes, so the lower bound allows for two bytes in each character.
 chk "a long line is cut at 160 characters" "yes" "$([ "$SE_LEN" -le 160 ] && [ "$SE_LEN" -gt 70 ] && echo yes || echo no)"
+# Two lines of which one has its cut inside a character, whatever the length of the word before it.
+se_doc "$SEA/se-cut1-handoff.md" "Cut" "lemon $(printf 'é%.0s' $(seq 1 400))" "status: done" "verified_at: 2026-07-01"
+se_doc "$SEA/se-cut2-handoff.md" "Cut" "lemons $(printf 'é%.0s' $(seq 1 400))" "status: done" "verified_at: 2026-07-01"
+se_cut() { # locale -> the length of each line in characters, or "broken"
+  LC_ALL="$1" se lemon | python3 -I -c 'import sys
+try: print(*sorted(len(l.strip()) for l in sys.stdin.buffer.read().decode("utf-8").split("\n") if l[:4] == "    "))
+except UnicodeDecodeError: print("broken")'
+}
+# 160 bytes hold 83 characters of each line. The character at the cut may be dropped.
+SE_C="$(se_cut C)"
+chk "in a C locale the cut never ends inside a character" "yes" \
+  "$([[ "$SE_C" =~ ^8[0-9]\ 8[0-9]$ ]] && echo yes || echo "$SE_C")"
+SE_U="$(locale -a 2> /dev/null | grep -iE '^(C|en_US)\.utf-?8$' | head -1)"
+[ -z "$SE_U" ] || chk "in a UTF-8 locale the cut keeps 160 characters" "160 160" "$(se_cut "$SE_U")"
 
 printf '\nhandoff search and restricted handoffs\n'
 se_doc "$SEA/se-hide-handoff.md" "Rotation lychee" "The durian detail." "status: done" "sensitivity: restricted" "verified_at: 2026-07-01"

@@ -714,7 +714,25 @@ chk "roll-up: the rebuild is committed on its own" "chore(other): rebuild the bo
 chk "roll-up: the commit carries only INDEX.md" "INDEX.md" "$(git -C "$RU" show --name-only --format= HEAD)"
 chk "roll-up: and it was pushed" "$(git -C "$RU" rev-parse HEAD)" "$(git -C "$RU_BARE" rev-parse HEAD)"
 RU_HEAD="$(git -C "$RU" rev-parse HEAD)"
-RU_OUT="$(cd "$RU" && bash .rollup-step.sh 2>&1)"
+# The second run is one minute later. The index once held the minute of its build, so each later run
+# committed it with no other change, and this check failed when the minute changed between the runs.
+late_date() { # folder -> a `date` in it whose clock is one minute ahead
+  mkdir -p "$1"
+  # Only a call with one +FORMAT is moved. BSD date takes seconds with -r, and GNU date with -d @.
+  cat > "$1/date" << 'EOS'
+#!/usr/bin/env bash
+if [ $# -eq 1 ] && [ "${1#+}" != "$1" ]; then
+  t=$(($(/bin/date +%s) + 60))
+  /bin/date -r "$t" "$1" 2> /dev/null || /bin/date -d "@$t" "$1"
+else
+  exec /bin/date "$@"
+fi
+EOS
+  chmod +x "$1/date"
+}
+RU_LATE="$(mktemp -d)"
+late_date "$RU_LATE"
+RU_OUT="$(cd "$RU" && PATH="$RU_LATE:$PATH" bash .rollup-step.sh 2>&1)"
 chk_contains "roll-up: an unchanged roll-up commits nothing" "$RU_OUT" "nothing to commit"
 chk "roll-up: and leaves HEAD where it was" "$RU_HEAD" "$(git -C "$RU" rev-parse HEAD)"
 # A workflow rendered before the step existed: the verifier warns, and a re-run is the fix.
