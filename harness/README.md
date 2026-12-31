@@ -33,6 +33,7 @@ harness/
 ├── register-cross-repo-handoff-workspace/
 ├── setup-delegate-agent-workspace/
 ├── setup-secret-guard-workspace/
+├── setup-vault-workspace/
 ├── check-skill-workspace/
 ├── release-announcement-workspace/
 ├── setup-skill-routing-workspace/

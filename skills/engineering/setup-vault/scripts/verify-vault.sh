@@ -58,10 +58,11 @@ if [ -f .claude-obsidian.json ]; then
 else
   warn "no .claude-obsidian.json: adopt the vault with claude-obsidian:wiki"
 fi
-if grep -q '^## Vault$' AGENTS.md 2> /dev/null; then
-  ok "AGENTS.md has the rules of the vault"
+# The owner may describe the folders under any heading, so look for the folders and not for a title.
+if grep -qF '.raw/' AGENTS.md 2> /dev/null && grep -qF 'wiki/' AGENTS.md; then
+  ok "AGENTS.md describes the vault"
 else
-  bad "AGENTS.md has no '## Vault' section"
+  bad "AGENTS.md does not describe the vault: add the sections of agents-vault-section.md"
 fi
 if grep -q 'secret-guard:begin' AGENTS.md 2> /dev/null; then
   ok "AGENTS.md has the secret rules"

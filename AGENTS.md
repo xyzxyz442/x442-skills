@@ -79,6 +79,7 @@ One line per skill, by category. A skill is `beta` unless marked. The
   - `repair-graph-hooks` (`stable`) — smoke-test and repair the graph wiring and state.
   - `register-cross-repo-graph` (`stable`) — read-only graph access to sibling repos.
   - `setup-secret-guard` — redact credential values on the read path.
+  - `setup-vault` — create or finish a knowledge vault in one run.
   - `setup-handoff` — install the lease-based handoff board and its hooks.
   - `run-handoff` — claim, work and release on the board.
   - `delegate-handoff` — hand a handoff to someone off the board.

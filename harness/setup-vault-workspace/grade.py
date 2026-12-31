@@ -8,7 +8,7 @@ Read-only on the fixture, LLM-free, and with no network.
 Usage:
     python3 grade.py <vault> [eval_id] [--out grading.json]
 
-`eval_id` is one of the ids in evals/evals.json (bare | finished | code-repo). With no eval_id, only
+`eval_id` is one of the ids in evals/evals.json (bare | finished | own-words | code-repo). With no eval_id, only
 verify-vault.sh runs. Exits 0 iff nothing failed.
 """
 
@@ -116,6 +116,26 @@ def grade_finished(box: Sandbox) -> list:
     ]
 
 
+def grade_own_words(box: Sandbox) -> list:
+    agents = box.vault / "AGENTS.md"
+    said = []
+    for text in ("Sources are in `.raw/`, and pages are in `wiki/`.", "Be brief."):
+        agents.write_text(f"# AGENTS.md\n\n## The wiki\n\n{text}\n", encoding="utf-8")
+        said.append(box.verify().stdout)
+    return [
+        gc.expectation(
+            "a description in its own words counts",
+            "[PASS] AGENTS.md describes the vault" in said[0],
+            said[0],
+        ),
+        gc.expectation(
+            "a file that does not describe the vault fails",
+            "[FAIL] AGENTS.md does not describe the vault" in said[1],
+            said[1],
+        ),
+    ]
+
+
 def grade_code_repo(box: Sandbox) -> list:
     before = box.tree()
     r = box.verify()
@@ -136,6 +156,7 @@ def grade_code_repo(box: Sandbox) -> list:
 CASES = {
     "bare": grade_bare,
     "finished": grade_finished,
+    "own-words": grade_own_words,
     "code-repo": grade_code_repo,
 }
 

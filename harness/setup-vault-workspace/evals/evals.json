@@ -19,6 +19,13 @@
       "expected_output": "The steps of the skill on the bare vault: the two sections of the template, the governance block, the entry file for Claude Code, the vault mode and the secret rules. verify-vault.sh reports 0 failed, a second run changes nothing, and every note is byte-identical."
     },
     {
+      "id": "own-words",
+      "kind": "post-state",
+      "prompt": "Finish the setup of this vault.",
+      "fixture": "fixtures/bare-vault",
+      "expected_output": "A vault whose AGENTS.md already describes its folders under another heading. verify-vault.sh accepts that text, so the skill adds no second description. A file that says nothing about the folders still fails."
+    },
+    {
       "id": "code-repo",
       "kind": "post-state",
       "prompt": "Set up this vault.",

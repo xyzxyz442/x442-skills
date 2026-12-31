@@ -68,8 +68,9 @@ backup plugin can commit in the middle of the run.
 5. **Create the vault.** Apply the reviewed plan of `claude-obsidian` with its hash. Then run `git init` when the
    folder is not a repo.
 6. **Write the rules of the vault.** Add the sections of
-   [agents-vault-section.md](references/agents-vault-section.md) that `AGENTS.md` lacks. Correct the folder table to
-   the folders that exist. The owner owns this text from now on.
+   [agents-vault-section.md](references/agents-vault-section.md) that `AGENTS.md` lacks. A vault that describes its
+   folders in its own words keeps that text, under any heading. Correct the folder table to the folders that exist.
+   The owner owns this text from now on.
 7. **Run `initial-project`** for the chosen tools. Its chain runs the vault mode and the secret rules. The yes of
    step 4 covers its questions, so do not ask them again.
 8. **Turn the commit check on:** `pnpm --dir .tooling run install:dev`.

@@ -8,7 +8,7 @@ read-only `verify-*.sh` checkers each skill already ships.
 This document is the **contract**; [harness/](../harness/README.md) is the implementation.
 
 - **All porting-checklist steps are done.** The shared library (in the `check-skill` skill), the
-  `.gitignore` entries, `harness/README.md`, and **twenty-five** workspaces. Twenty-four cover every
+  `.gitignore` entries, `harness/README.md`, and **twenty-six** workspaces. Twenty-five cover every
   shipped skill:
   - the project-setup and graph suites: `initial-project-workspace/`,
     `setup-project-tooling-workspace/`, `setup-graph-hooks-workspace/`,
@@ -17,6 +17,7 @@ This document is the **contract**; [harness/](../harness/README.md) is the imple
     `delegate-handoff-workspace/`, `repair-handoff-workspace/` and
     `register-cross-repo-handoff-workspace/`;
   - `setup-secret-guard-workspace/`, `setup-skill-routing-workspace/` and `audit-skills-workspace/`;
+  - `setup-vault-workspace/`, which runs the installers of the chained skills on a bare vault;
   - `setup-delegate-agent-workspace/`, which also grades `register-delegate-agents` and
     `run-delegate-agent`;
   - `check-skill-workspace/`, with one fixture per planted rule, graded through the read-only
@@ -32,7 +33,7 @@ This document is the **contract**; [harness/](../harness/README.md) is the imple
   - `research-workspace/`, which runs the script of `research` with a fake `agy` and grades the format
     of the answer.
 
-  The twenty-fifth workspace, `agents-md-blocks-workspace/`, is the first that names an INVARIANT
+  The twenty-sixth workspace, `agents-md-blocks-workspace/`, is the first that names an INVARIANT
   rather than a skill — see [Cross-skill workspaces](#cross-skill-workspaces). Every grader has been
   exercised against its fixtures — post-state fixtures score 1.00, the unwired pre-states and
   drifted repair targets score 0.00.
