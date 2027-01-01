@@ -16,7 +16,20 @@
 .tooling/node_modules/
 .husky/_
 
-# Local settings and secrets
+# Local settings
 .claude/settings.local.json
-.env
 .tmp
+
+# Files that usually hold a credential
+.mcp.json
+.env
+.env.*
+.git-credentials
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*

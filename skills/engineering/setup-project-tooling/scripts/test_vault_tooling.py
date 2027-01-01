@@ -172,6 +172,18 @@ class NewVault(VaultCase):
         self.assertIn(".raw/a.txt: text: unset", attrs)
         self.assertIn("wiki/a.md: eol: lf", attrs)
 
+    def test_files_that_hold_a_credential_by_name_are_ignored(self):
+        self.write(".gitignore", "*.key\n")
+        self.apply()
+        names = [".mcp.json", ".env.local", ".git-credentials"]
+        names += ["ca.pem", "ca.key", "ca.p12", "ca.pfx"]
+        names += ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"]
+        names += ["inbox/ca.pem"]
+        said = self.git("check-ignore", "--no-index", *names).splitlines()
+        self.assertEqual(said, names)
+        self.assertEqual(self.read(".gitignore").splitlines().count("*.key"), 1)
+        self.assertIn("The vault has all of its tooling", self.apply())
+
     def test_a_last_line_without_a_line_end_stays_whole(self):
         self.write(".gitignore", "drafts/")
         self.write(".gitattributes", "*.md text eol=lf")
