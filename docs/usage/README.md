@@ -29,6 +29,7 @@ Read these in order the first time.
 | [Team and personal boards](handoff-team-and-personal-boards.md) | You work on a team that shares one handoff board and keep a board of your own — where each lives, which work goes on which, and how a draft reaches the team. |
 | [Secret guard](secret-guard.md)                                 | A credential file or a cluster read has to stay usable by an agent without its values landing in a transcript.                                                |
 | [Delegate](delegate.md)                                         | Mechanical, bulky work should run on a cheaper agent, without deciding for the user where their code goes.                                                    |
+| [Knowledge vaults](knowledge-vaults.md)                         | An assistant should read what you already know before a decision, and keep one lesson after the work — with a vault for each audience.                        |
 
 ## Diagrams
 
