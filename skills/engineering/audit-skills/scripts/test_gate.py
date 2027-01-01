@@ -126,14 +126,23 @@ class Gate(unittest.TestCase):
 
     def test_clone_has_a_time_limit(self):
         pidfile = self.tmp / "child.pid"
-        self.fake_git('sleep 30 & echo $! > "%s"; wait' % pidfile)
-        old, gate.CLONE_TIMEOUT = gate.CLONE_TIMEOUT, 1
+        # The child gives up the output pipe. If it kept the pipe, a gate that kills only git would
+        # wait for the child to end by itself, and this test would pass.
+        self.fake_git('sleep 60 >/dev/null 2>&1 & echo $! > "%s"; wait' % pidfile)
+        old = gate.CLONE_TIMEOUT
         try:
-            code, text = self.run_gate("https://example.invalid/acme/pack.git")
+            # On a loaded machine a short limit can end before git has started its child. Such a
+            # run proves nothing, so try again with a longer limit.
+            for gate.CLONE_TIMEOUT in (1, 5, 25):
+                code, text = self.run_gate("https://example.invalid/acme/pack.git")
+                self.assertEqual(code, 2)
+                self.assertIn("timed out", text)
+                if pidfile.is_file() and pidfile.read_text().strip():
+                    break
+            else:
+                self.fail("the fake git never started its child process")
         finally:
             gate.CLONE_TIMEOUT = old
-        self.assertEqual(code, 2)
-        self.assertIn("timed out", text)
         pid = int(pidfile.read_text())
         for _ in range(50):
             try:
