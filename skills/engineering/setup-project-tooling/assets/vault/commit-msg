@@ -1,5 +1,5 @@
 #!/bin/sh
-# x442-payload-version: setup-project-tooling 22
+# x442-payload-version: setup-project-tooling 23
 # Check the commit message with commitlint. The rules are in .tooling/commitlint.config.mjs.
 # A fresh clone needs this once: pnpm --dir .tooling run install:dev
 

@@ -31,7 +31,7 @@ python3 -I SKILL_DIR/scripts/vault-tooling.py VAULT --apply # write the plan
 | `.tooling/package.json`                    | Creates it, or adds the script and the dependencies that it lacks                       |
 | `.tooling/commitlint.config.mjs`           | Creates it from the shared rules. Keeps one that exists                                 |
 | `.husky/commit-msg`                        | Creates it, or replaces an older one of ours. Keeps a hook of someone else, and says so |
-| `.gitignore`, `.gitattributes`             | Adds the missing lines                                                                  |
+| `.gitignore`, `.gitattributes`             | Adds the missing lines, with the usual names of credential files                        |
 | `.obsidian/app.json`, `appearance.json`    | Hides the agent files that exist at the root, together with one CSS snippet             |
 | `.obsidian/plugins/obsidian-git/data.json` | Only when it exists: replaces a backup message that commitlint refuses                  |
 
