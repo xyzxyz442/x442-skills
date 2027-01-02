@@ -1,11 +1,12 @@
 ---
 name: x442-research
 description: >-
-  Use when the user wants web research with a second search engine — "research this with agy", "ask
-  Gemini too", "get a second source", "what did my search miss", "explore what exists for X". Shows
-  the question, sends it once to the Antigravity CLI after a yes, opens the page behind each claim
-  that matters, marks it confirmed, wrong or not verified, and recommends one next step. Not for a
-  known URL, a single quick fact, private topics or code search.
+  Use when the user says "research" or "search for" about a public subject, even without naming a
+  tool — "research X", "search for X", "search the web", "look up X", "explore what exists for X",
+  "get a second source", "what did my search miss", "ask Gemini too", "research this with agy".
+  Shows the question, sends it once to the Antigravity CLI after a yes, opens the page behind each
+  claim that matters, marks it confirmed, wrong or not verified, and recommends one next step. Not
+  for code, files, a vault or past sessions, a known URL, a single quick fact or private topics.
 ---
 
 # x442-research
@@ -15,15 +16,20 @@ what it found. `agy` collects claims, and you decide what is true.
 
 ## When to use
 
-Use it only when the user asks for it. Name the role, and say why it fits.
+The words "research" or "search for" are enough, when the subject is public. The user does not have to
+name `agy` or ask for a second source. Name the role, and say why it fits.
 
 | Role          | When                                                     | What `agy` adds                      |
 | ------------- | -------------------------------------------------------- | ------------------------------------ |
 | First source  | The subject is broad or new, and the names are not known | Candidates that you then narrow down |
 | Second source | You have an answer, and a decision depends on it         | What your own search missed          |
 
-Do not use it for a known URL, one quick fact, a private subject or a question about code. Your own
-tools are faster there, and the question stays on the machine.
+Some requests use the same words, but this skill does not fit them. Do not use it for a known URL, one
+quick fact, a private subject or a question about code. Do not use it to search files, a vault or past
+sessions. Your own tools are faster there, and the question does not go to `agy`.
+
+When nobody can answer, such as in a subagent or an unattended run, do not call `agy`. Use your own
+search, and say that `agy` was not asked.
 
 ## Before the call
 
@@ -33,6 +39,7 @@ tools are faster there, and the question stays on the machine.
 4. On the first call of a session, name what `agy` adds by itself. It sends the user's global
    `~/.gemini/GEMINI.md` and the names of the installed `agy` skills.
 5. Wait for a yes. A changed question needs a new yes.
+6. After a no, use your own search. If the subject is private, do not search the web at all.
 
 ## Run
 
