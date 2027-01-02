@@ -1,11 +1,12 @@
 ---
 name: x442-research
 description: >-
-  Use when the user wants web research with a second search engine — "research this with agy", "ask
-  Gemini too", "get a second source", "what did my search miss", "explore what exists for X". Shows
-  the question, sends it once to the Antigravity CLI after a yes, opens the page behind each claim
-  that matters, marks it confirmed, wrong or not verified, and recommends one next step. Not for a
-  known URL, a single quick fact, private topics or code search.
+  Use when the user says "research" or "search for" about anything outside the repo, even without
+  naming a tool — "research X", "search for X", "search the web", "look up X", "explore what exists
+  for X", "get a second source", "ask Gemini too". Shows the question, sends it once to the
+  Antigravity CLI after a yes, opens the page behind each claim that matters, marks it confirmed,
+  wrong or not verified, and recommends one next step. Not for code or file search, a known URL, a
+  single quick fact or private topics.
 ---
 
 # x442-research
@@ -15,7 +16,8 @@ what it found. `agy` collects claims, and you decide what is true.
 
 ## When to use
 
-Use it only when the user asks for it. Name the role, and say why it fits.
+The words "research" or "search for" are enough, when the subject is outside the repo. The user does
+not have to name `agy` or ask for a second source. Name the role, and say why it fits.
 
 | Role          | When                                                     | What `agy` adds                      |
 | ------------- | -------------------------------------------------------- | ------------------------------------ |
@@ -32,7 +34,7 @@ tools are faster there, and the question stays on the machine.
 3. Show the user the exact question, and say that it goes to Google.
 4. On the first call of a session, name what `agy` adds by itself. It sends the user's global
    `~/.gemini/GEMINI.md` and the names of the installed `agy` skills.
-5. Wait for a yes. A changed question needs a new yes.
+5. Wait for a yes. A changed question needs a new yes. After a no, use your own search.
 
 ## Run
 
