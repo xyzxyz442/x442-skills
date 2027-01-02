@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.30.0](https://github.com/xyzxyz442/x442-skills/compare/v0.29.0...v0.30.0) (2027-01-02)
+
+### 🚀 Features
+
+- **setup:** add the setup-vault skill ([512ca1d](https://github.com/xyzxyz442/x442-skills/commit/512ca1deaa17f1fd337048012460153e39bb4dfd))
+- **setup:** give project tooling a mode for a knowledge vault ([91ecdf6](https://github.com/xyzxyz442/x442-skills/commit/91ecdf68f9346cb23c3fd80e4b1228d1c21dfdc5))
+- **setup:** grade a knowledge vault in the tooling verifier ([3b26db1](https://github.com/xyzxyz442/x442-skills/commit/3b26db1f99d61f48157faacb413dab44d762824b))
+
+### 🐞 Bug Fixes
+
+- **bug:** judge ignore rules and plugin settings of a vault strictly ([9864cf2](https://github.com/xyzxyz442/x442-skills/commit/9864cf2d6a2d6faab31513a1dc9831e828ca4e75))
+- **bug:** keep credential files of a vault out of git ([cdbdccd](https://github.com/xyzxyz442/x442-skills/commit/cdbdccda73252b2bb8d8a0dc46d62be8173c2e34))
+- **bug:** keep the agent files of a vault out of the pages ([d79fe3d](https://github.com/xyzxyz442/x442-skills/commit/d79fe3de73c265b1fbde4fa16e51b6df45affc64))
+- **test:** make the clone time limit test safe on a loaded machine ([2c2a7e9](https://github.com/xyzxyz442/x442-skills/commit/2c2a7e91c9891834955a0aefd874454915f4bb99))
+
+### 📚 Documentation
+
+- **docs:** add a usage guide for knowledge vaults ([3ce2ec0](https://github.com/xyzxyz442/x442-skills/commit/3ce2ec0024cf979c2c5dfef74091bd35fe380d20))
+- **docs:** design and plan the vault setup ([09ba178](https://github.com/xyzxyz442/x442-skills/commit/09ba178fced9c26a91a9c6cc1fbc947cb7599f32))
+- **docs:** record the vault setup and list the new skill ([8726a7e](https://github.com/xyzxyz442/x442-skills/commit/8726a7e46f594add10e411940502c0fe0c7ecd94))
+
 ## [0.29.0](https://github.com/xyzxyz442/x442-skills/compare/v0.28.0...v0.29.0) (2026-12-31)
 
 ### 🚀 Features
