@@ -496,7 +496,8 @@ there. The workflow runs `handoff mirror` once per section the board hosts — o
 board, when it hosts none — on every push to the board's default branch and on demand. It then
 rebuilds the board-root `INDEX.md` and commits it on its own when it changed: a lease commit rebuilds
 only its own section (ADR 0019), so on a board with a remote this step is what keeps the roll-up's
-links current. A board without the workflow keeps its roll-up current by hand, with a board-level
+links current. On a board with no sections, that commit also carries the month files that `INDEX.md`
+links (ADR 0052). A board without the workflow keeps its roll-up current by hand, with a board-level
 `handoff index` and a commit. It checks the
 board out with plain `git` at full history and runs no JavaScript action, so the job needs no Node
 runtime at all.

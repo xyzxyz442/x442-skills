@@ -735,6 +735,36 @@ late_date "$RU_LATE"
 RU_OUT="$(cd "$RU" && PATH="$RU_LATE:$PATH" bash .rollup-step.sh 2>&1)"
 chk_contains "roll-up: an unchanged roll-up commits nothing" "$RU_OUT" "nothing to commit"
 chk "roll-up: and leaves HEAD where it was" "$RU_HEAD" "$(git -C "$RU" rev-parse HEAD)"
+# On a flat board `index` also writes one file for each month of closed work (ADR 0052), and INDEX.md
+# links it. The step committed INDEX.md alone, so the pushed index linked a file the repo did not have.
+FL_BARE="$(mktemp -d)/origin.git"
+git init --quiet --bare "$FL_BARE"
+FL="$(mkgitboard)"
+git -C "$FL" config user.email "test@example.com"
+git -C "$FL" config user.name "test"
+"$INSTALLER" --board-only "$FL" > /dev/null 2>&1
+mkdir -p "$FL/archive"
+printf -- '---\nid: old-handoff\ntitle: Old work\ntype: coordination\nstatus: done\nupdated: 2026-11-03\nverified_at: 2026-11-03\n---\n' \
+  > "$FL/archive/old-handoff.md"
+git -C "$FL" add -A
+git -C "$FL" commit --quiet -m "a closed handoff with no month file"
+git -C "$FL" remote add origin "$FL_BARE"
+git -C "$FL" push --quiet -u origin HEAD 2> /dev/null
+chk "roll-up, flat: the board starts without the month file" "0" \
+  "$(git -C "$FL" ls-files | grep -c 'archive/INDEX-' | tr -d ' ')"
+FL_STEP="$(mktemp -d)/step.sh"
+rollup_step "$WFC" > "$FL_STEP"
+FL_OUT="$(cd "$FL" && bash "$FL_STEP" 2>&1)"
+chk "roll-up, flat: the step exits 0" "0" "$?"
+chk "roll-up, flat: the pushed commit carries the index and the month file it links" \
+  "INDEX.md archive/INDEX-2026-11.md" \
+  "$(git -C "$FL_BARE" show --name-only --format= HEAD | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+chk_contains "roll-up, flat: and that index links the month file" \
+  "$(git -C "$FL_BARE" show HEAD:INDEX.md)" "(./archive/INDEX-2026-11.md)"
+FL_HEAD="$(git -C "$FL" rev-parse HEAD)"
+FL_OUT="$(cd "$FL" && PATH="$RU_LATE:$PATH" bash "$FL_STEP" 2>&1)"
+chk_contains "roll-up, flat: an unchanged board commits nothing" "$FL_OUT" "nothing to commit"
+chk "roll-up, flat: and leaves HEAD where it was" "$FL_HEAD" "$(git -C "$FL" rev-parse HEAD)"
 # A workflow rendered before the step existed: the verifier warns, and a re-run is the fix.
 sed '/name: Rebuild the board-root index/,$d' "$WFC" > "$WFC.tmp" && mv "$WFC.tmp" "$WFC"
 chk "roll-up: a workflow without the step draws a warning" "warn" "$(vfind "$MC" board.mirror_workflow.rollup)"

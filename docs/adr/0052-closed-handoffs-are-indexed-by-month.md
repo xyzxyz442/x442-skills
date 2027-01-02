@@ -46,5 +46,7 @@ change.
   the local rows.
 - Every place that knows an index by its name also knows a month index. These are the lease commit, the
   catch-up, the edit gate and the board detector.
+  - _2027-01-02:_ the mirror workflow was missing from that list. On a board with no sections, its index
+    step committed `INDEX.md` without the month files that it links. The step now commits both.
 - One process reads all closed handoffs, where each one needed several before.
 - An existing board needs no migration. Its first index run writes the files.
